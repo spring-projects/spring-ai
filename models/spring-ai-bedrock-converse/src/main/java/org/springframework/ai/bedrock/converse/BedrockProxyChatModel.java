@@ -444,7 +444,10 @@ public class BedrockProxyChatModel implements ChatModel {
 				}
 			}
 
-			toolConfiguration = ToolConfiguration.builder().tools(bedrockTools).build();
+			toolConfiguration = ToolConfiguration.builder()
+				.tools(bedrockTools)
+				.toolChoice(options.getToolChoice())
+				.build();
 		}
 
 		InferenceConfiguration inferenceConfiguration = InferenceConfiguration.builder()
