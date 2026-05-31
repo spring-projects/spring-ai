@@ -81,6 +81,8 @@ class BedrockChatOptionsTests extends AbstractChatOptionsTests<BedrockChatOption
 		assertThat(options.getTopP()).isNull();
 		assertThat(options.getStopSequences()).isNull();
 		assertThat(options.getOutputSchema()).isNull();
+		assertThat(options.getGuardrailId()).isNull();
+		assertThat(options.getGuardrailVersion()).isNull();
 	}
 
 	@Test
@@ -150,6 +152,46 @@ class BedrockChatOptionsTests extends AbstractChatOptionsTests<BedrockChatOption
 
 		assertThat(options.getRequestParameters()).containsEntry("anthropic_version", "bedrock-2023-05-31");
 		assertThat(options.getRequestParameters().get("output_config")).isEqualTo(Map.of("effort", "low"));
+	}
+
+	@Test
+	void testBuilderWithGuardrailFields() {
+		BedrockChatOptions options = BedrockChatOptions.builder()
+			.guardrailId("test-guardrail-123")
+			.guardrailVersion("Version 1")
+			.build();
+
+		assertThat(options.getGuardrailId()).isEqualTo("test-guardrail-123");
+		assertThat(options.getGuardrailVersion()).isEqualTo("Version 1");
+	}
+
+	@Test
+	void testMutateBuildPreservesGuardrailFields() {
+		BedrockChatOptions original = BedrockChatOptions.builder()
+			.model("test-model")
+			.guardrailId("test-guardrail-123")
+			.guardrailVersion("DRAFT")
+			.build();
+
+		BedrockChatOptions copied = original.mutate().build();
+
+		assertThat(copied.getGuardrailId()).isEqualTo("test-guardrail-123");
+		assertThat(copied.getGuardrailVersion()).isEqualTo("DRAFT");
+		assertThat(copied).isNotSameAs(original).isEqualTo(original);
+	}
+
+	@Test
+	void testMutatePreservesGuardrailFields() {
+		BedrockChatOptions original = BedrockChatOptions.builder()
+			.guardrailId("test-guardrail-123")
+			.guardrailVersion("Version 1")
+			.build();
+
+		BedrockChatOptions mutated = original.mutate().model("new-model").build();
+
+		assertThat(mutated.getGuardrailId()).isEqualTo("test-guardrail-123");
+		assertThat(mutated.getGuardrailVersion()).isEqualTo("Version 1");
+		assertThat(mutated.getModel()).isEqualTo("new-model");
 	}
 
 }

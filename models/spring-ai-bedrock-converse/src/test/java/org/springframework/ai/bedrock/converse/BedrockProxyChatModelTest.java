@@ -342,6 +342,62 @@ class BedrockProxyChatModelTest {
 	}
 
 	// -------------------------------------------------------------------------
+	// Guardrail configuration tests
+	// -------------------------------------------------------------------------
+
+	@Test
+	void shouldIncludeGuardrailConfigWhenBothFieldsAreSet() {
+		BedrockProxyChatModel model = newModel();
+		BedrockChatOptions options = BedrockChatOptions.builder()
+			.model("test-model")
+			.guardrailId("test-guardrail-123")
+			.guardrailVersion("Version 1")
+			.build();
+
+		ConverseRequest request = model.createRequest(new Prompt("hello", options));
+
+		assertThat(request.guardrailConfig()).isNotNull();
+		assertThat(request.guardrailConfig().guardrailIdentifier()).isEqualTo("test-guardrail-123");
+		assertThat(request.guardrailConfig().guardrailVersion()).isEqualTo("Version 1");
+	}
+
+	@Test
+	void shouldNotIncludeGuardrailConfigWhenFieldsAreMissing() {
+		BedrockProxyChatModel model = newModel();
+		BedrockChatOptions options = BedrockChatOptions.builder().model("test-model").build();
+
+		ConverseRequest request = model.createRequest(new Prompt("hello", options));
+
+		assertThat(request.guardrailConfig()).isNull();
+	}
+
+	@Test
+	void shouldNotIncludeGuardrailConfigWhenOnlyGuardrailIdIsSet() {
+		BedrockProxyChatModel model = newModel();
+		BedrockChatOptions options = BedrockChatOptions.builder()
+			.model("test-model")
+			.guardrailId("test-guardrail-123")
+			.build();
+
+		ConverseRequest request = model.createRequest(new Prompt("hello", options));
+
+		assertThat(request.guardrailConfig()).isNull();
+	}
+
+	@Test
+	void shouldNotIncludeGuardrailConfigWhenOnlyGuardrailVersionIsSet() {
+		BedrockProxyChatModel model = newModel();
+		BedrockChatOptions options = BedrockChatOptions.builder()
+			.model("test-model")
+			.guardrailVersion("Version 1")
+			.build();
+
+		ConverseRequest request = model.createRequest(new Prompt("hello", options));
+
+		assertThat(request.guardrailConfig()).isNull();
+	}
+
+	// -------------------------------------------------------------------------
 	// MediaFetcher injection allows restricting media sources (allowlist)
 	// -------------------------------------------------------------------------
 
