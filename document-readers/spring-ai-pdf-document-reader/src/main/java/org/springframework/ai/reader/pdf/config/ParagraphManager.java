@@ -40,6 +40,7 @@ import org.springframework.util.CollectionUtils;
  * representing the table of contents (TOC) of the PDF document.
  *
  * @author Christian Tzolov
+ * @author Dimitar Proynov
  */
 public class ParagraphManager {
 
@@ -101,19 +102,26 @@ public class ParagraphManager {
 	 * added to.
 	 * @param bookmark TOC paragraphs to process.
 	 * @param level Current TOC deepness level.
-	 * @param visited used to prevent infinite recursion
+	 * @param visited outline items already processed, used to detect circular references
 	 * @return Returns a tree of {@link Paragraph}s that represent the PDF document TOC.
 	 * @throws IOException
 	 */
 	protected Paragraph generateParagraphs(Paragraph parentParagraph, PDOutlineNode bookmark, Integer level,
 			Set<COSDictionary> visited) throws IOException {
 
-		PDOutlineItem current = bookmark.getFirstChild();
-		if (level > REASONABLE_DEPTH || (current != null && !visited.add(current.getCOSObject()))) {
-			throw new IllegalStateException("pdf containing circular reference or unreasonable nesting level");
+		if (level > REASONABLE_DEPTH) {
+			throw new IllegalStateException(
+					"PDF outline is nested deeper than the maximum of " + REASONABLE_DEPTH + " levels");
 		}
 
+		PDOutlineItem current = bookmark.getFirstChild();
 		while (current != null) {
+
+			// Track every item, including those reached through next sibling links, so
+			// that sibling cycles are detected and not only child cycles.
+			if (!visited.add(current.getCOSObject())) {
+				throw new IllegalStateException("PDF outline contains a circular reference");
+			}
 
 			int pageNumber = getPageNumber(current);
 			var nextSiblingNumber = getPageNumber(current.getNextSibling());
