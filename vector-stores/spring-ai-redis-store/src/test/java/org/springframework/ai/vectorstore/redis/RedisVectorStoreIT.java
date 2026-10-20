@@ -235,6 +235,44 @@ class RedisVectorStoreIT extends BaseVectorStoreTests {
 	}
 
 	@Test
+	void searchByTextWithTagFilterMatchesValueLiterally() {
+
+		this.contextRunner.run(context -> {
+			RedisVectorStore vectorStore = context.getBean(RedisVectorStore.class);
+
+			var usDocument = new Document("1", "Sample seed document", Map.of("country", "US"));
+			var usEastDocument = new Document("2", "Sample seed document", Map.of("country", "US-EAST"));
+			var bgDocument = new Document("3", "Sample seed document", Map.of("country", "BG"));
+
+			vectorStore.add(List.of(usDocument, usEastDocument, bgDocument));
+
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US'"))
+				.extracting(Document::getId)
+				.containsExactly(usDocument.getId());
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US-EAST'"))
+				.extracting(Document::getId)
+				.containsExactly(usEastDocument.getId());
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US\\-EAST'"))
+				.isEmpty();
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US} | @country:{BG'"))
+				.isEmpty();
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US\\} | @country:{BG'"))
+				.isEmpty();
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US*'"))
+				.isEmpty();
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == US == x | @country:{BG}"))
+				.isEmpty();
+		});
+	}
+
+	@Test
 	void documentUpdate() {
 
 		this.contextRunner.run(context -> {
