@@ -14,9 +14,11 @@
  * limitations under the License.
  */
 
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
@@ -30,11 +32,13 @@ import software.amazon.awssdk.services.s3vectors.model.ListVectorsResponse;
 import software.amazon.awssdk.services.s3vectors.model.QueryVectorsRequest;
 
 import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.ai.vectorstore.s3.DocumentUtils;
 import org.springframework.ai.vectorstore.s3.S3VectorStore;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -203,6 +207,131 @@ class S3VectorStoreTests {
 
 		// Expect: only chunk-1 has a non-null fileId value
 		vectorStore.delete(b.isNotNull("fileId").build());
+
+		ArgumentCaptor<DeleteVectorsRequest> deleteRequestCaptor = ArgumentCaptor.forClass(DeleteVectorsRequest.class);
+		verify(s3VectorsClient).deleteVectors(deleteRequestCaptor.capture());
+		assertThat(deleteRequestCaptor.getValue().keys()).containsExactly("chunk-1");
+	}
+
+	@Test
+	void filterDeleteComparesLargeIntegralMetadataExactly() {
+		// 2^53, 2^53 + 1 and 2^53 + 2: the first two map to the same double
+		S3VectorsClient s3VectorsClient = mock(S3VectorsClient.class);
+		when(s3VectorsClient.listVectors(any(ListVectorsRequest.class))).thenReturn(ListVectorsResponse.builder()
+			.vectors(vector("chunk-1", Map.of("tenantId", 9_007_199_254_740_992L)),
+					vector("chunk-2", Map.of("tenantId", new BigDecimal("9007199254740993"))),
+					vector("chunk-3", Map.of("tenantId", 9_007_199_254_740_994L)))
+			.build());
+		FilterExpressionBuilder builder = new FilterExpressionBuilder();
+
+		S3VectorStore vectorStore = vectorStore(s3VectorsClient);
+
+		vectorStore.delete(builder.eq("tenantId", 9_007_199_254_740_992L).build());
+		vectorStore.delete(builder.in("tenantId", 9_007_199_254_740_993L).build());
+
+		ArgumentCaptor<DeleteVectorsRequest> deleteRequestCaptor = ArgumentCaptor.forClass(DeleteVectorsRequest.class);
+		verify(s3VectorsClient, times(2)).deleteVectors(deleteRequestCaptor.capture());
+		assertThat(deleteRequestCaptor.getAllValues()).extracting(DeleteVectorsRequest::keys)
+			.containsExactly(List.of("chunk-1"), List.of("chunk-2"));
+	}
+
+	@Test
+	void filterDeleteRejectsLargeFloatingPointValuesForIntegralMetadata() {
+		// 9007199254740992.0 (2^53) cannot be told apart from 2^53 + 1 as a double
+		S3VectorsClient s3VectorsClient = mock(S3VectorsClient.class);
+		when(s3VectorsClient.listVectors(any(ListVectorsRequest.class))).thenReturn(ListVectorsResponse.builder()
+			.vectors(vector("chunk-1", Map.of("tenantId", 9_007_199_254_740_993L)))
+			.build());
+		FilterExpressionBuilder builder = new FilterExpressionBuilder();
+
+		S3VectorStore vectorStore = vectorStore(s3VectorsClient);
+
+		for (Filter.Expression filter : List.of(builder.eq("tenantId", 9_007_199_254_740_992.0).build(),
+				builder.ne("tenantId", 9_007_199_254_740_992.0).build(),
+				builder.in("tenantId", 9_007_199_254_740_992.0).build(),
+				builder.nin("tenantId", -9_007_199_254_740_992.0).build(),
+				builder.eq("tenantId", Double.POSITIVE_INFINITY).build(),
+				builder.eq("tenantId", Float.NEGATIVE_INFINITY).build())) {
+			assertThatIllegalArgumentException().isThrownBy(() -> vectorStore.delete(filter))
+				.withMessageNotContaining("9007199254740993");
+		}
+
+		verify(s3VectorsClient, never()).deleteVectors(any(DeleteVectorsRequest.class));
+	}
+
+	@Test
+	void filterDeleteRejectsUnsupportedNumberTypes() {
+		S3VectorsClient s3VectorsClient = mock(S3VectorsClient.class);
+		when(s3VectorsClient.listVectors(any(ListVectorsRequest.class))).thenReturn(ListVectorsResponse.builder()
+			.vectors(vector("chunk-1", Map.of("tenantId", 9_007_199_254_740_993L)))
+			.build());
+		FilterExpressionBuilder builder = new FilterExpressionBuilder();
+
+		S3VectorStore vectorStore = vectorStore(s3VectorsClient);
+
+		for (Filter.Expression filter : List.of(builder.eq("tenantId", new AtomicLong(9_007_199_254_740_992L)).build(),
+				builder.in("tenantId", new AtomicLong(9_007_199_254_740_992L)).build())) {
+			assertThatIllegalArgumentException().isThrownBy(() -> vectorStore.delete(filter))
+				.withMessageContaining("Unsupported Number type");
+		}
+
+		verify(s3VectorsClient, never()).deleteVectors(any(DeleteVectorsRequest.class));
+	}
+
+	@Test
+	void filterDeleteDeletesNothingWhenRejectedOnLaterPage() {
+		S3VectorsClient s3VectorsClient = mock(S3VectorsClient.class);
+		when(s3VectorsClient.listVectors(any(ListVectorsRequest.class))).thenReturn(
+				ListVectorsResponse.builder()
+					.vectors(vector("chunk-1", Map.of("fileId", "file-1")))
+					.nextToken("next-page")
+					.build(),
+				ListVectorsResponse.builder()
+					.vectors(vector("chunk-2", Map.of("fileId", "file-2", "tenantId", 9_007_199_254_740_993L)))
+					.build());
+		FilterExpressionBuilder builder = new FilterExpressionBuilder();
+
+		S3VectorStore vectorStore = vectorStore(s3VectorsClient);
+
+		assertThatIllegalArgumentException().isThrownBy(() -> vectorStore.delete(
+				builder.or(builder.eq("fileId", "file-1"), builder.eq("tenantId", 9_007_199_254_740_992.0)).build()));
+
+		verify(s3VectorsClient, times(2)).listVectors(any(ListVectorsRequest.class));
+		verify(s3VectorsClient, never()).deleteVectors(any(DeleteVectorsRequest.class));
+	}
+
+	@Test
+	void filterDeleteComparesSmallFloatingPointValuesWithIntegralMetadata() {
+		S3VectorsClient s3VectorsClient = mock(S3VectorsClient.class);
+		when(s3VectorsClient.listVectors(any(ListVectorsRequest.class))).thenReturn(ListVectorsResponse.builder()
+			.vectors(vector("chunk-1", Map.of("page", 1)), vector("chunk-2", Map.of("page", 2)),
+					vector("chunk-3", Map.of("page", 9_007_199_254_740_991L)))
+			.build());
+		FilterExpressionBuilder builder = new FilterExpressionBuilder();
+
+		S3VectorStore vectorStore = vectorStore(s3VectorsClient);
+
+		vectorStore.delete(builder.eq("page", 1.0).build());
+		vectorStore.delete(builder.ne("page", 1.0).build());
+		vectorStore.delete(builder.eq("page", 9_007_199_254_740_991.0).build());
+
+		ArgumentCaptor<DeleteVectorsRequest> deleteRequestCaptor = ArgumentCaptor.forClass(DeleteVectorsRequest.class);
+		verify(s3VectorsClient, times(3)).deleteVectors(deleteRequestCaptor.capture());
+		assertThat(deleteRequestCaptor.getAllValues()).extracting(DeleteVectorsRequest::keys)
+			.containsExactly(List.of("chunk-1"), List.of("chunk-2", "chunk-3"), List.of("chunk-3"));
+	}
+
+	@Test
+	void filterDeleteComparesDecimalMetadataByValue() {
+		S3VectorsClient s3VectorsClient = mock(S3VectorsClient.class);
+		when(s3VectorsClient.listVectors(any(ListVectorsRequest.class))).thenReturn(ListVectorsResponse.builder()
+			.vectors(vector("chunk-1", Map.of("score", new BigDecimal("0.1"))),
+					vector("chunk-2", Map.of("score", new BigDecimal("0.2"))))
+			.build());
+
+		S3VectorStore vectorStore = vectorStore(s3VectorsClient);
+
+		vectorStore.delete(new FilterExpressionBuilder().eq("score", 0.1).build());
 
 		ArgumentCaptor<DeleteVectorsRequest> deleteRequestCaptor = ArgumentCaptor.forClass(DeleteVectorsRequest.class);
 		verify(s3VectorsClient).deleteVectors(deleteRequestCaptor.capture());
