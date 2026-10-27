@@ -16,6 +16,8 @@
 
 package org.springframework.ai.vectorstore.s3;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
@@ -37,6 +39,9 @@ final class S3VectorStoreFilterExpressionEvaluator {
 
 	private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
 		.withZone(ZoneOffset.UTC);
+
+	// 2^53: from here on, not every integer can be represented as a double
+	private static final double MAX_EXACT_DOUBLE_INTEGER = 0x1p53;
 
 	boolean evaluate(Filter.Expression expression, Map<String, Object> metadata) {
 		return evaluateExpression(expression, metadata);
@@ -127,7 +132,7 @@ final class S3VectorStoreFilterExpressionEvaluator {
 			return 1;
 		}
 		if (metaVal instanceof Number n1 && filterVal instanceof Number n2) {
-			return Double.compare(n1.doubleValue(), n2.doubleValue());
+			return compareNumbers(n1, n2);
 		}
 		if (Objects.equals(metaVal, filterVal)) {
 			return 0;
@@ -145,6 +150,60 @@ final class S3VectorStoreFilterExpressionEvaluator {
 		}
 		throw new IllegalArgumentException("Cannot compare values of types %s and %s"
 			.formatted(metaVal.getClass().getName(), filterVal.getClass().getName()));
+	}
+
+	private static int compareNumbers(Number n1, Number n2) {
+		BigDecimal d1 = toBigDecimal(n1);
+		BigDecimal d2 = toBigDecimal(n2);
+		if (d1 != null && d2 != null) {
+			return d1.compareTo(d2);
+		}
+		assertSupported(n1, d1);
+		assertSupported(n2, d2);
+		if ((d1 != null && isLargeFloatingPoint(n2)) || (d2 != null && isLargeFloatingPoint(n1))) {
+			throw new IllegalArgumentException(
+					"Cannot compare a floating point value with a magnitude of 2^53 or more to an integral value, "
+							+ "since such floating point values cannot represent every integer. Use an integral type "
+							+ "such as Long or a BigDecimal instead.");
+		}
+		return Double.compare(n1.doubleValue(), n2.doubleValue());
+	}
+
+	private static void assertSupported(Number number, @Nullable BigDecimal exact) {
+		if (exact == null && !(number instanceof Double) && !(number instanceof Float)) {
+			throw new IllegalArgumentException("Unsupported Number type: " + number.getClass());
+		}
+	}
+
+	private static boolean isLargeFloatingPoint(Number number) {
+		if (number instanceof Double || number instanceof Float) {
+			double value = number.doubleValue();
+			// includes infinities, which would otherwise match finite values beyond the
+			// double range
+			return !Double.isNaN(value) && Math.abs(value) >= MAX_EXACT_DOUBLE_INTEGER;
+		}
+		return false;
+	}
+
+	/**
+	 * Converts integral numbers and {@link BigDecimal} values exactly, so that distinct
+	 * integral values beyond the {@code double} mantissa (2^53) are not considered equal.
+	 * Returns {@code null} for floating point values, which are compared with
+	 * {@code double} precision, and for unsupported {@link Number} types, which are
+	 * rejected. Comparing a floating point value of 2^53 or more, or an infinite one,
+	 * with an integral value is rejected, since the result would be ambiguous.
+	 */
+	private static @Nullable BigDecimal toBigDecimal(Number number) {
+		if (number instanceof BigDecimal bigDecimal) {
+			return bigDecimal;
+		}
+		if (number instanceof BigInteger bigInteger) {
+			return new BigDecimal(bigInteger);
+		}
+		if (number instanceof Long || number instanceof Integer || number instanceof Short || number instanceof Byte) {
+			return BigDecimal.valueOf(number.longValue());
+		}
+		return null;
 	}
 
 	private List<?> asList(Object value, Filter.Expression expression) {
