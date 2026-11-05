@@ -59,6 +59,8 @@ public class McpServerStreamableHttpWebMvcAutoConfiguration {
 			.mcpEndpoint(serverProperties.getMcpEndpoint())
 			.keepAliveInterval(serverProperties.getKeepAliveInterval())
 			.disallowDelete(serverProperties.isDisallowDelete())
+			.maxSessions(serverProperties.getMaxSessions())
+			.sessionIdleTimeout(serverProperties.getSessionIdleTimeout())
 			.build();
 	}
 

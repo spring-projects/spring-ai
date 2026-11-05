@@ -99,6 +99,8 @@ All streamable-HTTP properties are prefixed with `spring.ai.mcp.server.streamabl
 |`mcp-endpoint` |Custom MCP endpoint path |`/mcp`
 |`keep-alive-interval` |Connection keep-alive interval |`null` (disabled)
 |`disallow-delete` |Disallow delete operations |`false`
+|`max-sessions` |Maximum number of concurrent sessions. Initialization requests beyond this limit are rejected with HTTP 503 |`10000`
+|`session-idle-timeout` |Duration of inactivity after which a session is evicted. Set to `0` to disable idle eviction |`30m` (twice `keep-alive-interval` if that is `30m` or more)
 |===
 
 == Features and Capabilities
@@ -334,6 +336,45 @@ spring:
 
 NOTE: Currently, for streamable-http servers, the keep-alive mechanism is available only for the link:https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#listening-for-messages-from-the-server[Listening for Messages from the Server (SSE)] connection.
 
+
+== Session Limits
+
+Every successful `initialize` request creates a server-side session that is kept until the client sends a `DELETE` request or the session is evicted.
+The server limits the number of concurrent sessions with `max-sessions` and evicts sessions that receive no requests for `session-idle-timeout`.
+Any `GET`, `POST` or `DELETE` request that resolves to a session counts as activity.
+Clients that hold a session idle for longer than the timeout receive HTTP 404 and have to initialize a new session.
+
+[source,yaml]
+----
+spring:
+  ai:
+    mcp:
+      server:
+        streamable-http:
+          max-sessions: 5000
+          session-idle-timeout: 10m
+----
+
+When `keep-alive-interval` is set, `session-idle-timeout` must be greater than it.
+If idle eviction is disabled, sessions are only released when the client sends a `DELETE` request, so abandoned sessions permanently occupy slots until `max-sessions` is reached.
+
+NOTE: These defaults are applied by the Spring AI MCP server starters only.
+If you build `WebMvcStreamableServerTransportProvider` or `WebFluxStreamableServerTransportProvider` yourself, for example to replace the auto-configured bean, the builder defaults apply: idle eviction is disabled and `maxSessions` is `100000`.
+Set both explicitly when using the builder:
+
+[source,java]
+----
+@Bean
+public WebMvcStreamableServerTransportProvider transport() {
+    return WebMvcStreamableServerTransportProvider.builder()
+        .maxSessions(10_000)
+        .sessionIdleTimeout(Duration.ofMinutes(30))
+        .build();
+}
+----
+
+WARNING: These limits reduce the impact of abandoned sessions, but they are not a substitute for authentication or rate limiting.
+An MCP endpoint that is reachable by untrusted clients should be protected, for example with Spring Security or a gateway.
 
 == Usage Examples
 

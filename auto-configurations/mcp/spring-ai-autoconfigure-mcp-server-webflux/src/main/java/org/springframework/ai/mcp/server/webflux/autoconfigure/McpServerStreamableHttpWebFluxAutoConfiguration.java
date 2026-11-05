@@ -58,6 +58,8 @@ public class McpServerStreamableHttpWebFluxAutoConfiguration {
 			.messageEndpoint(serverProperties.getMcpEndpoint())
 			.keepAliveInterval(serverProperties.getKeepAliveInterval())
 			.disallowDelete(serverProperties.isDisallowDelete())
+			.maxSessions(serverProperties.getMaxSessions())
+			.sessionIdleTimeout(serverProperties.getSessionIdleTimeout())
 			.build();
 	}
 
