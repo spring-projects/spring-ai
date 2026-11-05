@@ -693,6 +693,10 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 		/**
 		 * Sets the maximum supported sessions for this provider. If not set defaults to
 		 * 100_000.
+		 * <p>
+		 * Note that this default is higher than the one applied by the Spring AI MCP
+		 * server starters (10,000). When the provider is built programmatically, consider
+		 * setting a limit that fits the expected number of clients.
 		 * @param maxSessions - maximum allowed sessions for this provider
 		 * @return this builder instance
 		 * @throws IllegalArgumentException if maximum sessions is not positive number
@@ -716,6 +720,12 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 		 * {@code sessionIdleTimeout} must be greater than the keep-alive interval so that
 		 * a connected client answering pings is not evicted before it can respond;
 		 * otherwise {@link #build()} throws.
+		 * <p>
+		 * Idle eviction is disabled by default. Unlike the Spring AI MCP server starters,
+		 * which default to 30 minutes, a provider built programmatically keeps sessions
+		 * until the client sends a DELETE request, so abandoned sessions occupy slots
+		 * until {@link #maxSessions(long)} is reached. Configure a timeout unless clients
+		 * are trusted to terminate their sessions.
 		 * @param sessionIdleTimeout the maximum idle duration before eviction, or null to
 		 * disable idle eviction (the default)
 		 * @return this builder instance
