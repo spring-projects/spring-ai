@@ -78,6 +78,30 @@ class WebMvcStreamableServerTransportProviderTests {
 	}
 
 	@Test
+	void oversizedRequestIsRejected() {
+		WebMvcStreamableServerTransportProvider provider = WebMvcStreamableServerTransportProvider.builder()
+			.maxRequestSize(INITIALIZE_REQUEST.length() - 1)
+			.build();
+		AtomicInteger sessionFactoryCalls = new AtomicInteger();
+		provider.setSessionFactory(initializeRequest -> {
+			sessionFactoryCalls.incrementAndGet();
+			throw new IllegalStateException("must not be called");
+		});
+
+		WebTestClient client = MockMvcWebTestClient.bindToRouterFunction(provider.getRouterFunction()).build();
+
+		client.post()
+			.uri("/mcp")
+			.contentType(MediaType.APPLICATION_JSON)
+			.accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+			.bodyValue(INITIALIZE_REQUEST)
+			.exchange()
+			.expectStatus()
+			.isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
+		assertThat(sessionFactoryCalls).hasValue(0);
+	}
+
+	@Test
 	void buildRejectsSessionIdleTimeoutNotGreaterThanKeepAliveInterval() {
 		assertThatThrownBy(() -> WebMvcStreamableServerTransportProvider.builder()
 			.keepAliveInterval(Duration.ofSeconds(2))
