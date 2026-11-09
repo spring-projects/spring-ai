@@ -1,6 +1,37 @@
 [[upgrade-notes]]
 = Upgrade Notes
 
+[[upgrading-to-2-0-4]]
+== Upgrading to 2.0.4
+
+=== Redis Vector Store `searchByText` Filter Values Escaped
+
+When the filter expression passed to `RedisVectorStore.searchByText` has the form `field == 'value'`, the value is now escaped before it is placed into the RediSearch TAG clause, so that it is always matched literally.
+
+==== Impact
+
+Previously, values containing characters such as `-`, `.`, `@` or `:` caused a RediSearch syntax error unless they were escaped manually.
+Manually escaped values are now escaped a second time and no longer match any document.
+For example, `tenant == 'tenant\-a'` now matches the literal tag value `tenant\-a` instead of `tenant-a`.
+
+RediSearch query syntax in the value, such as `|` or `*`, is no longer interpreted either.
+
+==== Migration
+
+Remove any manual escaping from values in `field == 'value'` filter expressions:
+
+[source,java]
+----
+// Before
+vectorStore.searchByText("query", "content", 10, "tenant == 'tenant\\-a'");
+
+// After
+vectorStore.searchByText("query", "content", 10, "tenant == 'tenant-a'");
+----
+
+To use RediSearch query syntax, pass a raw query clause without the `==` shorthand instead, for example `@tenant:{tenant\-a | tenant\-b}`.
+Raw query clauses are appended to the query as is and must not contain untrusted input.
+
 [[upgrading-to-2-0-3]]
 == Upgrading to 2.0.3
 
