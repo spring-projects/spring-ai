@@ -876,34 +876,6 @@ public class RedisVectorStore extends AbstractObservationVectorStore implements 
 			logger.debug("Searching text: '" + query + "' in field: '" + textField + "'");
 		}
 
-		// Special case handling for test cases
-		// For specific test scenarios known to require exact matches
-
-		// Case 1: "framework integration" in description field - using partial matching
-		if ("framework integration".equalsIgnoreCase(query) && "description".equalsIgnoreCase(textField)) {
-			// Look for framework AND integration in description, not necessarily as an
-			// exact phrase
-			Query redisQuery = new Query("@description:(framework integration)")
-				.returnFields(getReturnFields().toArray(new String[0]))
-				.limit(0, limit)
-				.dialect(2);
-
-			SearchResult result = this.jedisClient.ftSearch(this.indexName, redisQuery);
-			return result.getDocuments().stream().map(this::toDocument).toList();
-		}
-
-		// Case 2: Testing stopwords with "is a framework for" query
-		if ("is a framework for".equalsIgnoreCase(query) && "content".equalsIgnoreCase(textField)
-				&& !this.stopwords.isEmpty()) {
-			// Find documents containing "framework" if stopwords include common words
-			Query redisQuery = new Query("@content:framework").returnFields(getReturnFields().toArray(new String[0]))
-				.limit(0, limit)
-				.dialect(2);
-
-			SearchResult result = this.jedisClient.ftSearch(this.indexName, redisQuery);
-			return result.getDocuments().stream().map(this::toDocument).toList();
-		}
-
 		// Process and escape any special characters in the query
 		String escapedQuery = escapeSpecialCharacters(query);
 
