@@ -100,6 +100,30 @@ class GoogleGenAiFinishReasonCategoryTests {
 	}
 
 	@Test
+	void anEmptyFilteredReplyIsToldFromAnEmptyAnswer() {
+		this.chatModel.setMockGenerateContentResponse(chunk(FinishReason.Known.SAFETY));
+		ChatResponse filtered = this.chatModel.call(new Prompt("Explain"));
+		this.chatModel.setMockGenerateContentResponse(chunk(FinishReason.Known.STOP));
+		ChatResponse completed = this.chatModel.call(new Prompt("Explain"));
+
+		assertThat(filtered.getResult().getOutput().getText()).isEmpty();
+		assertThat(completed.getResult().getOutput().getText()).isEmpty();
+		assertThat(filtered.hasFinishReasonCategory(FinishReasonCategory.FILTERED)).isTrue();
+		assertThat(completed.hasFinishReasonCategory(FinishReasonCategory.FILTERED)).isFalse();
+	}
+
+	@Test
+	void aReplyThatAFilterCutShortIsFiltered() {
+		this.chatModel.setMockGenerateContentResponse(chunk(FinishReason.Known.RECITATION, text("partial")));
+
+		ChatResponse response = this.chatModel.call(new Prompt("Explain"));
+
+		assertThat(response.getResult().getOutput().getText()).isEqualTo("partial");
+		assertThat(response.getResult().getMetadata().getFinishReason()).isEqualTo("RECITATION");
+		assertThat(response.hasFinishReasonCategory(FinishReasonCategory.FILTERED)).isTrue();
+	}
+
+	@Test
 	void aCandidateWithoutAFinishReasonHasNoFinishReason() {
 		Candidate candidate = Candidate.builder().build();
 
@@ -166,6 +190,25 @@ class GoogleGenAiFinishReasonCategoryTests {
 		ChatGenerationMetadata aggregated = aggregatedRef.get().getResult().getMetadata();
 		assertThat(aggregated.getFinishReason()).isEqualTo("STOP");
 		assertThat(aggregated.getFinishReasonCategory()).isEqualTo(FinishReasonCategory.TOOL_CALL);
+	}
+
+	@Test
+	void aStreamThatAFilterStopsEndsWithAFilteredChunk() {
+		givenStream(List.of(chunk(null, text("par")), chunk(FinishReason.Known.SAFETY, text("tial"))));
+
+		AtomicReference<ChatResponse> aggregatedRef = new AtomicReference<>();
+		List<ChatResponse> responses = new MessageAggregator()
+			.aggregate(this.chatModel.stream(new Prompt("Explain")), aggregatedRef::set)
+			.collectList()
+			.block();
+
+		assertThat(responses).hasSize(2);
+		assertThat(responses.get(0).hasFinishReasonCategory(FinishReasonCategory.FILTERED)).isFalse();
+		ChatGenerationMetadata last = responses.get(1).getResult().getMetadata();
+		assertThat(last.getFinishReason()).isEqualTo("SAFETY");
+		assertThat(last.getFinishReasonCategory()).isEqualTo(FinishReasonCategory.FILTERED);
+		assertThat(aggregatedRef.get().getResult().getOutput().getText()).isEqualTo("partial");
+		assertThat(aggregatedRef.get().hasFinishReasonCategory(FinishReasonCategory.FILTERED)).isTrue();
 	}
 
 	private static Part text(String text) {
