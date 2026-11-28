@@ -94,6 +94,8 @@ public class MessageAggregator {
 		AtomicReference<Integer> metadataUsagePromptTokensRef = new AtomicReference<>(0);
 		AtomicReference<Integer> metadataUsageGenerationTokensRef = new AtomicReference<>(0);
 		AtomicReference<Integer> metadataUsageTotalTokensRef = new AtomicReference<>(0);
+		AtomicReference<@Nullable Long> metadataUsageCacheReadInputTokensRef = new AtomicReference<>(null);
+		AtomicReference<@Nullable Long> metadataUsageCacheWriteInputTokensRef = new AtomicReference<>(null);
 
 		AtomicReference<PromptMetadata> metadataPromptMetadataRef = new AtomicReference<>(PromptMetadata.empty());
 		AtomicReference<RateLimit> metadataRateLimitRef = new AtomicReference<>(new EmptyRateLimit());
@@ -114,6 +116,8 @@ public class MessageAggregator {
 			metadataUsagePromptTokensRef.set(0);
 			metadataUsageGenerationTokensRef.set(0);
 			metadataUsageTotalTokensRef.set(0);
+			metadataUsageCacheReadInputTokensRef.set(null);
+			metadataUsageCacheWriteInputTokensRef.set(null);
 			metadataPromptMetadataRef.set(PromptMetadata.empty());
 			metadataRateLimitRef.set(new EmptyRateLimit());
 
@@ -170,6 +174,8 @@ public class MessageAggregator {
 							: metadataUsageGenerationTokensRef.get());
 					metadataUsageTotalTokensRef
 						.set(usage.getTotalTokens() > 0 ? usage.getTotalTokens() : metadataUsageTotalTokensRef.get());
+					updateCachedTokenRef(metadataUsageCacheReadInputTokensRef, usage.getCacheReadInputTokens());
+					updateCachedTokenRef(metadataUsageCacheWriteInputTokensRef, usage.getCacheWriteInputTokens());
 				}
 				if (chatResponse.getMetadata().getPromptMetadata() != null
 						&& chatResponse.getMetadata().getPromptMetadata().iterator().hasNext()) {
@@ -196,7 +202,8 @@ public class MessageAggregator {
 		}).doOnComplete(() -> {
 
 			var usage = new DefaultUsage(metadataUsagePromptTokensRef.get(), metadataUsageGenerationTokensRef.get(),
-					metadataUsageTotalTokensRef.get());
+					metadataUsageTotalTokensRef.get(), metadataUsageCacheReadInputTokensRef.get(),
+					metadataUsageCacheWriteInputTokensRef.get());
 
 			var chatResponseMetadata = ChatResponseMetadata.builder()
 				.id(metadataIdRef.get())
@@ -297,14 +304,35 @@ public class MessageAggregator {
 		return group;
 	}
 
+	private static void updateCachedTokenRef(AtomicReference<@Nullable Long> ref, @Nullable Long incoming) {
+		if (incoming != null && (incoming > 0 || ref.get() == null)) {
+			ref.set(incoming);
+		}
+	}
+
 	/**
 	 * Default implementation of {@link Usage} for aggregated streaming responses.
 	 *
 	 * @param promptTokens the prompt tokens
 	 * @param completionTokens the completion tokens
 	 * @param totalTokens the total tokens
+	 * @param cacheReadInputTokens the number of input tokens read from prompt cache, or
+	 * {@code null} if not available
+	 * @param cacheWriteInputTokens the number of input tokens written to prompt cache, or
+	 * {@code null} if not available
 	 */
-	public record DefaultUsage(Integer promptTokens, Integer completionTokens, Integer totalTokens) implements Usage {
+	public record DefaultUsage(Integer promptTokens, Integer completionTokens, Integer totalTokens,
+			@Nullable Long cacheReadInputTokens, @Nullable Long cacheWriteInputTokens) implements Usage {
+
+		/**
+		 * Create a new DefaultUsage without cache token counts.
+		 * @param promptTokens the prompt tokens
+		 * @param completionTokens the completion tokens
+		 * @param totalTokens the total tokens
+		 */
+		public DefaultUsage(Integer promptTokens, Integer completionTokens, Integer totalTokens) {
+			this(promptTokens, completionTokens, totalTokens, null, null);
+		}
 
 		@Override
 		public Integer getPromptTokens() {
@@ -319,6 +347,16 @@ public class MessageAggregator {
 		@Override
 		public Integer getTotalTokens() {
 			return totalTokens();
+		}
+
+		@Override
+		public @Nullable Long getCacheReadInputTokens() {
+			return cacheReadInputTokens();
+		}
+
+		@Override
+		public @Nullable Long getCacheWriteInputTokens() {
+			return cacheWriteInputTokens();
 		}
 
 		@Override
