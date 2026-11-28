@@ -117,7 +117,7 @@ The prefix `spring.ai.google.genai.chat` is the property prefix that lets you co
 | spring.ai.google.genai.chat.thinking-budget | Thinking budget for the thinking process. See <<thinking-config>>. | -
 | spring.ai.google.genai.chat.thinking-level | The level of thinking tokens the model should generate. Valid values: `MINIMAL`, `LOW`, `MEDIUM`, `HIGH`, `THINKING_LEVEL_UNSPECIFIED`; the levels a model accepts differ. See <<thinking-config>>. | -
 | spring.ai.google.genai.chat.include-thoughts | Enable thought signatures for function calling. **Required** for Gemini 3 Pro to avoid validation errors during the tool-call loop. See <<thought-signatures>>. | false
-| spring.ai.google.genai.chat.safety-settings | List of safety settings to control safety filters, as defined by https://ai.google.dev/gemini-api/docs/safety-settings[Google GenAI Safety Settings]. Each safety setting can have a method, threshold, and category. | -
+| spring.ai.google.genai.chat.safety-settings | List of safety settings to control safety filters, as defined by https://ai.google.dev/gemini-api/docs/safety-settings[Google GenAI Safety Settings]. Each safety setting can have a method, threshold, and category. See <<filtered-responses>>. | -
 | spring.ai.google.genai.chat.cached-content-name | The name of cached content to use for this request. When set along with `use-cached-content=true`, the cached content will be used as context. See <<cached-content>>. | -
 | spring.ai.google.genai.chat.use-cached-content | Whether to use cached content if available. When true and `cached-content-name` is set, the system will use the cached content. | false
 | spring.ai.google.genai.chat.auto-cache-threshold | Accepted but not applied yet: the chat model does not cache prompts automatically. See <<cached-content>>. | -
@@ -652,6 +652,32 @@ When the message is sent back to Gemini, every part is replayed as it was receiv
 Reasoning and unknown parts produced by another provider are skipped.
 
 When streaming, every chunk carries the response id and its parts are stamped with a synthesized content block index, so that `MessageAggregator` concatenates consecutive text or thought deltas and keeps the signature Gemini sends on the last delta of a part.
+
+== Filtered Responses [[filtered-responses]]
+
+When a safety filter or a recitation check stops a candidate, Gemini returns it with a finish reason such as `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT` or `SPII`, and its text is empty or cut short.
+`call()` and `stream()` return such a candidate as a `ChatResponse` and do not throw.
+This differs from `GenerateContentResponse.text()` of the Google GenAI SDK, which throws an `IllegalArgumentException` when the finish reason of the first candidate is not `STOP`, `MAX_TOKENS` or `FINISH_REASON_UNSPECIFIED`.
+
+Each candidate is a `Generation`, which finishes in the `FILTERED` xref:chatclient/responses.adoc#finish-reason-categories[finish reason category] when it was filtered.
+This tells a filtered candidate from an empty answer:
+
+[source,java]
+----
+ChatResponse response = chatModel.call(prompt);
+
+for (Generation generation : response.getResults()) {
+    ChatGenerationMetadata metadata = generation.getMetadata();
+    if (metadata.getFinishReasonCategory() == FinishReasonCategory.FILTERED) {
+        String reason = metadata.getFinishReason(); // for example "SAFETY"
+    }
+}
+----
+
+`ChatResponse.hasFinishReasonCategory(FinishReasonCategory.FILTERED)` tells whether any candidate was filtered.
+
+When streaming, the chunk that carries the finish reason, usually the last one, is `FILTERED`, and the stream completes without an error.
+The `entity()` method of `ChatClient` throws a `ContentFilteredException` for a filtered response that it cannot convert.
 
 == Multimodal
 
