@@ -29,7 +29,6 @@ import io.modelcontextprotocol.json.TypeRef;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
 import io.modelcontextprotocol.server.transport.ServerTransportSecurityException;
 import io.modelcontextprotocol.server.transport.ServerTransportSecurityValidator;
-import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpServerSession;
 import io.modelcontextprotocol.spec.McpServerTransport;
@@ -397,20 +396,16 @@ public final class WebMvcSseServerTransportProvider implements McpServerTranspor
 		}
 
 		if (request.param(SESSION_ID).isEmpty()) {
-			return ServerResponse.badRequest()
-				.body(McpError.builder(McpSchema.ErrorCodes.METHOD_NOT_FOUND)
-					.message("Session ID missing in message endpoint")
-					.build());
+			return ErrorResponses.jsonRpcError(this.jsonMapper, HttpStatus.BAD_REQUEST,
+					McpSchema.ErrorCodes.METHOD_NOT_FOUND, "Session ID missing in message endpoint");
 		}
 
 		String sessionId = request.param(SESSION_ID).get();
 		McpServerSession session = this.sessions.get(sessionId);
 
 		if (session == null) {
-			return ServerResponse.status(HttpStatus.NOT_FOUND)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-					.message("Session not found: " + sessionId)
-					.build());
+			return ErrorResponses.jsonRpcError(this.jsonMapper, HttpStatus.NOT_FOUND,
+					McpSchema.ErrorCodes.INTERNAL_ERROR, "Session not found: " + sessionId);
 		}
 
 		try {
@@ -431,17 +426,15 @@ public final class WebMvcSseServerTransportProvider implements McpServerTranspor
 			if (logger.isErrorEnabled()) {
 				logger.error("Failed to deserialize message: " + e.getMessage());
 			}
-			return ServerResponse.badRequest()
-				.body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Invalid message format").build());
+			return ErrorResponses.jsonRpcError(this.jsonMapper, HttpStatus.BAD_REQUEST,
+					McpSchema.ErrorCodes.INVALID_REQUEST, "Invalid message format");
 		}
 		catch (Exception e) {
 			if (logger.isErrorEnabled()) {
 				logger.error("Error handling message: " + e.getMessage());
 			}
-			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-					.message("Internal server error. Check server logs for details.")
-					.build());
+			return ErrorResponses.jsonRpcError(this.jsonMapper, HttpStatus.INTERNAL_SERVER_ERROR,
+					McpSchema.ErrorCodes.INTERNAL_ERROR, "Internal server error. Check server logs for details.");
 		}
 	}
 
