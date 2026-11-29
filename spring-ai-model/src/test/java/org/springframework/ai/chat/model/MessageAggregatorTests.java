@@ -40,6 +40,7 @@ import org.springframework.ai.chat.metadata.EmptyRateLimit;
 import org.springframework.ai.chat.metadata.RateLimit;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.content.Media;
+import org.springframework.ai.support.UsageCalculator;
 import org.springframework.util.MimeTypeUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -404,15 +405,41 @@ class MessageAggregatorTests {
 		assertThat(aggregatedUsage.getCacheWriteInputTokens()).isZero();
 	}
 
+	@Test
+	void cachedTokensOfEveryRoundOfAStreamedToolLoopAreAccumulated() {
+		// gh-7491: each round of a streamed tool loop is aggregated before its usage is
+		// folded into the loop total, so the aggregated usage has to keep the cache
+		// counts of that round.
+		ChatResponse firstRound = aggregateResponse(Flux.just(chunk("", new EmptyRateLimit()),
+				usageOnlyChunk(new DefaultUsage(2023, 20, 2043, null, 1897L, null))));
+		ChatResponse secondRound = aggregateResponse(Flux.just(chunk("Hi", new EmptyRateLimit()),
+				usageOnlyChunk(new DefaultUsage(2201, 20, 2221, null, 2020L, null))));
+
+		ChatResponse loopTotal = UsageCalculator.accumulateResponseUsage(secondRound,
+				UsageCalculator.accumulateResponseUsage(firstRound, null));
+
+		Usage total = loopTotal.getMetadata().getUsage();
+		assertThat(total.getPromptTokens()).isEqualTo(4224);
+		assertThat(total.getCacheReadInputTokens()).isEqualTo(3917L);
+	}
+
+	private static ChatResponse usageOnlyChunk(Usage usage) {
+		return new ChatResponse(List.of(), ChatResponseMetadata.builder().usage(usage).build());
+	}
+
 	private static ChatResponse chunk(String text, Usage usage) {
 		ChatResponseMetadata metadata = ChatResponseMetadata.builder().usage(usage).build();
 		return new ChatResponse(List.of(new Generation(new AssistantMessage(text))), metadata);
 	}
 
-	private static AssistantMessage aggregate(Flux<ChatResponse> responses) {
+	private static ChatResponse aggregateResponse(Flux<ChatResponse> responses) {
 		AtomicReference<ChatResponse> aggregated = new AtomicReference<>();
 		new MessageAggregator().aggregate(responses, aggregated::set).blockLast();
-		return aggregated.get().getResult().getOutput();
+		return aggregated.get();
+	}
+
+	private static AssistantMessage aggregate(Flux<ChatResponse> responses) {
+		return aggregateResponse(responses).getResult().getOutput();
 	}
 
 	private static ToolCallPart toolCallDelta(String arguments) {
