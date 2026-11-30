@@ -17,6 +17,7 @@
 package org.springframework.ai.session.advisor;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -131,6 +132,27 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 	public static final String EVENT_FILTER_CONTEXT_KEY = "chat_memory_event_filter";
 
 	/**
+	 * Context key for metadata stored on the event created in
+	 * {@link #before(ChatClientRequest, AdvisorChain)}, which can contain a user message
+	 * or tool results. The value must be a {@code Map<String, Object>}. When the key is
+	 * absent the event is stored with no application metadata, as before. Only this map
+	 * is stored, not the rest of the advisor context. Set with {@code .advisors(a ->
+	 * a.param(SessionMemoryAdvisor.REQUEST_EVENT_METADATA_CONTEXT_KEY, Map.of("clientMessageId", "message-123")))}.
+	 */
+	public static final String REQUEST_EVENT_METADATA_CONTEXT_KEY = "chat_memory_request_event_metadata";
+
+	/**
+	 * Context key for metadata stored on each event created in
+	 * {@link #after(ChatClientResponse, AdvisorChain)}, which contains an assistant
+	 * message, possibly with tool calls. The value must be a {@code Map<String, Object>}.
+	 * When the key is absent those events are stored with no application metadata, as
+	 * before. Only this map is stored, not the rest of the advisor context. Set with
+	 * {@code .advisors(a ->
+	 * a.param(SessionMemoryAdvisor.RESPONSE_EVENT_METADATA_CONTEXT_KEY, Map.of("requestId", "request-456")))}.
+	 */
+	public static final String RESPONSE_EVENT_METADATA_CONTEXT_KEY = "chat_memory_response_event_metadata";
+
+	/**
 	 * Context key the advisor sets on the request it forwards, and so on the response:
 	 * the id of the event that stores the request's trailing user or tool message; absent
 	 * when none was stored. Lets a caller name the message it sent by the id the log
@@ -206,8 +228,16 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 		String requestEventId = null;
 		if (userMessage != null && shouldPersist(userMessage, sessionId)) {
 			requestEventId = UUID.randomUUID().toString();
-			this.sessionService.appendEvent(
-					SessionEvent.builder().id(requestEventId).sessionId(sessionId).message(userMessage).build());
+			SessionEvent.Builder requestEvent = SessionEvent.builder()
+				.id(requestEventId)
+				.sessionId(sessionId)
+				.message(userMessage);
+			Map<String, Object> requestMetadata = contextMetadata(request.context(),
+					REQUEST_EVENT_METADATA_CONTEXT_KEY);
+			if (requestMetadata != null) {
+				requestEvent.metadata(requestMetadata);
+			}
+			this.sessionService.appendEvent(requestEvent.build());
 		}
 
 		// The forwarded request copies the context, so the id reaches the response too.
@@ -228,14 +258,21 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 		// configured message filter. By default excludes messages that carry no
 		// content — blank text, no tool calls, and no media.
 		List<String> responseEventIds = new ArrayList<>();
+		Map<String, Object> responseMetadata = contextMetadata(response.context(), RESPONSE_EVENT_METADATA_CONTEXT_KEY);
 		if (response.chatResponse() != null) {
 			response.chatResponse().getResults().stream().map(Generation::getOutput).forEach(reply -> {
 				if (!shouldPersist(reply, sessionId)) {
 					return;
 				}
 				String eventId = UUID.randomUUID().toString();
-				this.sessionService
-					.appendEvent(SessionEvent.builder().id(eventId).sessionId(sessionId).message(reply).build());
+				SessionEvent.Builder responseEvent = SessionEvent.builder()
+					.id(eventId)
+					.sessionId(sessionId)
+					.message(reply);
+				if (responseMetadata != null) {
+					responseEvent.metadata(responseMetadata);
+				}
+				this.sessionService.appendEvent(responseEvent.build());
 				responseEventIds.add(eventId);
 			});
 		}
@@ -307,6 +344,29 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 					+ "' must be an EventFilter but was " + requestFilterValue.getClass().getName());
 		}
 		return this.eventFilter.merge(requestEventFilter);
+	}
+
+	/**
+	 * Reads a {@code Map<String, Object>} from the advisor context. A missing key returns
+	 * {@code null} so the caller leaves the event's metadata untouched. A non-map value
+	 * is rejected; null keys and values in the map are skipped.
+	 */
+	private static @Nullable Map<String, Object> contextMetadata(Map<String, @Nullable Object> context, String key) {
+		Object value = context.get(key);
+		if (value == null) {
+			return null;
+		}
+		if (!(value instanceof Map<?, ?> map)) {
+			throw new IllegalArgumentException(
+					"Advisor context value for '" + key + "' must be a Map but was " + value.getClass().getName());
+		}
+		Map<String, Object> metadata = new HashMap<>();
+		map.forEach((k, v) -> {
+			if (k != null && v != null) {
+				metadata.put(String.valueOf(k), v);
+			}
+		});
+		return metadata;
 	}
 
 	/**

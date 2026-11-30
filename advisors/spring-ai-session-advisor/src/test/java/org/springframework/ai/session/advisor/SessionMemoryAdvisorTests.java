@@ -931,6 +931,14 @@ class SessionMemoryAdvisorTests {
 		}).toList();
 	}
 
+	private SessionEvent eventById(String eventId) {
+		return this.sessionService.getEvents(this.sessionId, EventFilter.active())
+			.stream()
+			.filter(event -> event.getId().equals(eventId))
+			.findFirst()
+			.orElseThrow();
+	}
+
 	private static ChatClientRequest buildRequest(String sessionId, String userText) {
 		Prompt prompt = new Prompt(List.of(new UserMessage(userText)));
 		return ChatClientRequest.builder()
@@ -994,6 +1002,87 @@ class SessionMemoryAdvisorTests {
 		this.advisor.before(
 				buildRequestWithMetadata(this.sessionId, "Hi", Map.of(SessionAttributes.AGENT_NAME, "billing")), chain);
 		assertThat(SessionAttributes.agentName(this.sessionService.findById(this.sessionId))).isNull();
+	}
+
+	// --- Per-request event metadata ---
+
+	@Test
+	void beforeStoresRequestEventMetadataFromContext() {
+		AdvisorChain chain = mock(AdvisorChain.class);
+		ChatClientRequest request = ChatClientRequest.builder()
+			.prompt(new Prompt(List.of(new UserMessage("Hello"))))
+			.context(Map.of(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, this.sessionId,
+					SessionMemoryAdvisor.REQUEST_EVENT_METADATA_CONTEXT_KEY, Map.of("clientMessageId", "message-123")))
+			.build();
+
+		ChatClientRequest forwarded = this.advisor.before(request, chain);
+
+		String eventId = (String) forwarded.context().get(SessionMemoryAdvisor.REQUEST_EVENT_ID_CONTEXT_KEY);
+		SessionEvent stored = eventById(eventId);
+		assertThat(stored.getMetadata()).containsEntry("clientMessageId", "message-123");
+	}
+
+	@Test
+	void afterStoresResponseEventMetadataOnEachStoredEvent() {
+		AdvisorChain chain = mock(AdvisorChain.class);
+		this.advisor.before(buildRequest(this.sessionId, "Hello"), chain);
+		ChatClientResponse response = ChatClientResponse.builder()
+			.chatResponse(ChatResponse.builder()
+				.generations(List.of(new Generation(new AssistantMessage("First")),
+						new Generation(new AssistantMessage("Second"))))
+				.build())
+			.context(Map.of(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, this.sessionId,
+					SessionMemoryAdvisor.RESPONSE_EVENT_METADATA_CONTEXT_KEY, Map.of("requestId", "request-456")))
+			.build();
+
+		ChatClientResponse reply = this.advisor.after(response, chain);
+
+		@SuppressWarnings("unchecked")
+		List<String> ids = (List<String>) reply.context().get(SessionMemoryAdvisor.RESPONSE_EVENT_IDS_CONTEXT_KEY);
+		assertThat(ids).hasSize(2);
+		assertThat(eventById(ids.get(0)).getMetadata()).containsEntry("requestId", "request-456");
+		assertThat(eventById(ids.get(1)).getMetadata()).containsEntry("requestId", "request-456");
+	}
+
+	@Test
+	void absentEventMetadataLeavesStoredEventsWithoutApplicationMetadata() {
+		AdvisorChain chain = mock(AdvisorChain.class);
+		ChatClientRequest forwarded = this.advisor.before(buildRequest(this.sessionId, "Hello"), chain);
+		ChatClientResponse reply = this.advisor.after(buildResponse(this.sessionId, "Hi"), chain);
+
+		String requestEventId = (String) forwarded.context().get(SessionMemoryAdvisor.REQUEST_EVENT_ID_CONTEXT_KEY);
+		@SuppressWarnings("unchecked")
+		List<String> responseIds = (List<String>) reply.context()
+			.get(SessionMemoryAdvisor.RESPONSE_EVENT_IDS_CONTEXT_KEY);
+		assertThat(eventById(requestEventId).getMetadata()).doesNotContainKey("clientMessageId");
+		assertThat(eventById(responseIds.get(0)).getMetadata()).doesNotContainKey("requestId");
+	}
+
+	@Test
+	void beforeRejectsRequestEventMetadataValueThatIsNotMap() {
+		ChatClientRequest request = ChatClientRequest.builder()
+			.prompt(new Prompt(List.of(new UserMessage("hello"))))
+			.context(Map.of(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, this.sessionId,
+					SessionMemoryAdvisor.REQUEST_EVENT_METADATA_CONTEXT_KEY, "not a map"))
+			.build();
+
+		assertThatThrownBy(() -> this.advisor.before(request, mock(AdvisorChain.class)))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining(SessionMemoryAdvisor.REQUEST_EVENT_METADATA_CONTEXT_KEY);
+	}
+
+	@Test
+	void afterRejectsResponseEventMetadataValueThatIsNotMap() {
+		ChatClientResponse response = ChatClientResponse.builder()
+			.chatResponse(
+					ChatResponse.builder().generations(List.of(new Generation(new AssistantMessage("Hello")))).build())
+			.context(Map.of(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, this.sessionId,
+					SessionMemoryAdvisor.RESPONSE_EVENT_METADATA_CONTEXT_KEY, "not a map"))
+			.build();
+
+		assertThatThrownBy(() -> this.advisor.after(response, mock(AdvisorChain.class)))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining(SessionMemoryAdvisor.RESPONSE_EVENT_METADATA_CONTEXT_KEY);
 	}
 
 	// --- Event ids on the context (#20) ---
