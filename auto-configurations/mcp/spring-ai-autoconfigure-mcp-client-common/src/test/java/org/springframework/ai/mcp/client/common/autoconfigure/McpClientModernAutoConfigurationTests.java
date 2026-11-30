@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
+import io.micrometer.context.ContextAccessor;
+import io.micrometer.context.ContextRegistry;
 import io.modelcontextprotocol.modern.McpSchema.ElicitFormRequest;
 import io.modelcontextprotocol.modern.McpSchema.ElicitResult;
 import io.modelcontextprotocol.modern.McpSchema.ProgressParams;
@@ -95,6 +97,21 @@ class McpClientModernAutoConfigurationTests {
 				McpToolCallbackAutoConfiguration.class, McpClientModernAutoConfiguration.class));
 
 	@Test
+	void contextRegistryReadsTheReactorContextOnceTheConnectionsAreConfigured() {
+		ContextRegistry registry = ContextRegistry.getInstance();
+		List<ContextAccessor<?, ?>> removed = ModernMcpContextRegistryTests.removeReactorContextAccessors(registry);
+		try {
+			this.contextRunner.withPropertyValues(MODERN_TICKETS_URL, MODERN_TICKETS_PROTOCOL).run(context -> {
+				assertThat(context).hasBean("modernMcpSyncConnections");
+				assertThat(ModernMcpContextRegistry.readsReactorContext(registry)).isTrue();
+			});
+		}
+		finally {
+			ModernMcpContextRegistryTests.restoreReactorContextAccessors(registry, removed);
+		}
+	}
+
+	@Test
 	void onlyConnectionsWithTheModernProtocolBecomeModernConnections() {
 		this.contextRunner.withPropertyValues(MODERN_TICKETS_URL, MODERN_TICKETS_PROTOCOL, LEGACY_BILLING_URL)
 			.run(context -> {
@@ -154,6 +171,17 @@ class McpClientModernAutoConfigurationTests {
 				assertThat(connection.client()).isNotSameAs(connection.client());
 				assertThat(customizer.customized).containsExactly("tickets", "tickets");
 			});
+	}
+
+	@Test
+	void clientsAreBuiltWithTheJsonMapperOfTheApplication() {
+		this.contextRunner.withPropertyValues(MODERN_TICKETS_URL, MODERN_TICKETS_PROTOCOL).run(context -> {
+			SyncModernMcpConnection connection = connections(context.getBean("modernMcpSyncConnections")).get(0);
+
+			// With a client for each request, every thread that resolves the tools builds
+			// a client, whatever its context class loader.
+			assertThat(ServiceLoaderBlindThread.call(connection::client)).isNotNull();
+		});
 	}
 
 	@Test
