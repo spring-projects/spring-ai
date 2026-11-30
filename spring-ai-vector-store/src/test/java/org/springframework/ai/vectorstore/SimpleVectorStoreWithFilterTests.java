@@ -26,6 +26,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -59,6 +62,39 @@ class SimpleVectorStoreWithFilterTests {
 		when(this.mockEmbeddingModel.embed(any(String.class))).thenReturn(new float[] { 0.1f, 0.2f, 0.3f });
 		when(this.mockEmbeddingModel.embed(any(Document.class))).thenReturn(new float[] { 0.1f, 0.2f, 0.3f });
 		this.vectorStore = SimpleVectorStore.builder(this.mockEmbeddingModel).build();
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "==, second", "!=, first", ">, second", ">=, second", "<, first", "<=, first", "in, second",
+			"nin, first" })
+	void shouldDistinguishAdjacentLargeIntegersInFilters(String operator, String expectedId) {
+		long first = 9007199254740992L;
+		long second = first + 1;
+		this.vectorStore.add(List.of(new Document("first", "first document", Map.of("recordId", first)),
+				new Document("second", "second document", Map.of("recordId", second))));
+		long value = switch (operator) {
+			case ">", "<=" -> first;
+			default -> second;
+		};
+		String operand = (operator.equals("in") || operator.equals("nin")) ? "[" + value + "]" : Long.toString(value);
+
+		List<Document> results = this.vectorStore.similaritySearch(SearchRequest.builder()
+			.query("document")
+			.filterExpression("recordId " + operator + " " + operand)
+			.build());
+
+		assertThat(results).extracting(Document::getId).containsExactly(expectedId);
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = { 9007199254740992L, -9007199254740993L, Long.MIN_VALUE, Long.MAX_VALUE - 1 })
+	void shouldDeleteOnlyTheDocumentMatchingALargeInteger(long recordId) {
+		this.vectorStore.add(List.of(new Document("first", "first document", Map.of("recordId", recordId)),
+				new Document("second", "second document", Map.of("recordId", recordId + 1))));
+
+		this.vectorStore.delete("recordId == " + recordId);
+
+		assertThat(this.vectorStore.similaritySearch("document")).extracting(Document::getId).containsExactly("second");
 	}
 
 	@Test
