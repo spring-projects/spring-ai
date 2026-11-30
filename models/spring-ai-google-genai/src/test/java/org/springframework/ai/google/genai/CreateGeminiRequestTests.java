@@ -80,6 +80,34 @@ public class CreateGeminiRequestTests {
 	}
 
 	@Test
+	public void createRequestLeavesUnsetTemperatureAndTopPOut() {
+
+		GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder().model("DEFAULT_MODEL").build();
+		var client = GoogleGenAiChatModel.builder().genAiClient(this.genAiClient).build();
+
+		GeminiRequest request = client.createGeminiRequest(new Prompt("Test message content", options));
+
+		assertThat(request.config().temperature()).isEmpty();
+		assertThat(request.config().topP()).isEmpty();
+	}
+
+	@Test
+	public void createRequestSendsTemperatureAndTopPWhenSet() {
+
+		GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
+			.model("DEFAULT_MODEL")
+			.temperature(0.2)
+			.topP(0.9)
+			.build();
+		var client = GoogleGenAiChatModel.builder().genAiClient(this.genAiClient).build();
+
+		GeminiRequest request = client.createGeminiRequest(new Prompt("Test message content", options));
+
+		assertThat(request.config().temperature()).contains(0.2f);
+		assertThat(request.config().topP()).contains(0.9f);
+	}
+
+	@Test
 	public void createRequestWithSystemMessage() {
 
 		var systemMessage = new SystemMessage("System Message Text");
