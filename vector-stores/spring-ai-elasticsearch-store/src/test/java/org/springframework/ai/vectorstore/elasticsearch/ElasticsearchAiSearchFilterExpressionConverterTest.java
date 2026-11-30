@@ -23,6 +23,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.vectorstore.filter.Filter;
+import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.ai.vectorstore.filter.FilterExpressionConverter;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -167,6 +168,14 @@ class ElasticsearchAiSearchFilterExpressionConverterTest {
 		String vectorExpr = this.converter.convertExpression(
 				new Filter.Expression(EQ, new Filter.Key("foo\tOR\nbar\rbaz\u3000qux"), new Filter.Value("x")));
 		assertThat(vectorExpr).isEqualTo("metadata.foo\\\tOR\\\nbar\\\rbaz\\\u3000qux:\"x\"");
+	}
+
+	@Test
+	public void testInWithTypedListFromBuilder() {
+		List<String> documentIds = List.of("15", "25");
+		String vectorExpr = this.converter
+			.convertExpression(new FilterExpressionBuilder().in("id", documentIds).build());
+		assertThat(vectorExpr).isEqualTo("metadata.id:(\"15\" OR \"25\")");
 	}
 
 }
