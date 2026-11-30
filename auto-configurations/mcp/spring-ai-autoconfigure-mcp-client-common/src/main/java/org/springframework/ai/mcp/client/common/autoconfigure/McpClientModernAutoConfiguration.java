@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
+import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.modern.McpSchema.Implementation;
 import io.modelcontextprotocol.modern.client.McpAsyncClient;
@@ -63,6 +64,7 @@ import org.springframework.ai.mcp.modern.client.SyncModernMcpChangeSubscriber;
 import org.springframework.ai.mcp.modern.client.SyncModernMcpClientScope;
 import org.springframework.ai.mcp.modern.client.SyncModernMcpConnection;
 import org.springframework.ai.mcp.modern.client.SyncModernMcpToolCallCustomizer;
+import org.springframework.beans.factory.BeanClassLoaderAware;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -72,6 +74,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.util.ClassUtils;
 import org.springframework.util.StringUtils;
 
 /**
@@ -163,11 +166,13 @@ import org.springframework.util.StringUtils;
 		McpStreamableHttpClientProperties.class })
 @ConditionalOnProperty(prefix = McpClientCommonProperties.CONFIG_PREFIX, name = "enabled", havingValue = "true",
 		matchIfMissing = true)
-public class McpClientModernAutoConfiguration {
+public class McpClientModernAutoConfiguration implements BeanClassLoaderAware {
 
 	private static final Log logger = LogFactory.getLog(McpClientModernAutoConfiguration.class);
 
 	private static final String DEFAULT_ENDPOINT = "/mcp";
+
+	private static final String CONTEXT_REGISTRY_CLASS_NAME = "io.micrometer.context.ContextRegistry";
 
 	/** The pauses before a listen stream is opened again grow to at least this. */
 	private static final Duration MIN_LISTEN_REOPEN_DELAY = Duration.ofSeconds(1);
@@ -185,6 +190,9 @@ public class McpClientModernAutoConfiguration {
 	 */
 	private static final List<Class<? extends Annotation>> LIST_CHANGED_HANDLER_ANNOTATIONS = List
 		.of(McpToolListChanged.class, McpPromptListChanged.class, McpResourceListChanged.class);
+
+	/** The class loader of the application, which sees the services of its libraries. */
+	private @Nullable ClassLoader beanClassLoader;
 
 	/**
 	 * Creates a transport on the JDK {@code HttpClient} for each modern Streamable HTTP
@@ -243,6 +251,7 @@ public class McpClientModernAutoConfiguration {
 	 * @param streamableProperties the configured connections
 	 * @param commonProperties the common MCP client properties
 	 * @param modernProperties the modern MCP client properties
+	 * @param jsonMapperProvider the JSON mapper of the application, if any
 	 * @param clientCustomizers the customizers of the client builders
 	 * @param handlersRegistry the registry of the annotated client handler methods, if
 	 * the annotation scanner is enabled
@@ -257,12 +266,15 @@ public class McpClientModernAutoConfiguration {
 	public List<SyncModernMcpConnection> modernMcpSyncConnections(
 			ObjectProvider<List<NamedModernClientMcpTransport>> transportsProvider,
 			McpStreamableHttpClientProperties streamableProperties, McpClientCommonProperties commonProperties,
-			McpClientModernProperties modernProperties,
+			McpClientModernProperties modernProperties, ObjectProvider<JsonMapper> jsonMapperProvider,
 			ObjectProvider<McpClientCustomizer<McpClient.SyncBuilder>> clientCustomizers,
 			ObjectProvider<ClientMcpSyncHandlersRegistry> handlersRegistry,
 			ObjectProvider<SyncModernMcpClientScope> clientScopeProvider) {
 
+		loadContextRegistry();
+
 		ClientMcpSyncHandlersRegistry handlers = handlersRegistry.getIfAvailable();
+		McpJsonMapper jsonMapper = mcpJsonMapper(jsonMapperProvider);
 
 		Implementation clientInfo = Implementation.builder(commonProperties.getName(), commonProperties.getVersion())
 			.build();
@@ -287,7 +299,7 @@ public class McpClientModernAutoConfiguration {
 			}
 
 			Supplier<McpSyncClient> clientFactory = () -> buildClient(namedTransport, clientInfo, commonProperties,
-					modernProperties, handlers, customizers);
+					modernProperties, jsonMapper, handlers, customizers);
 			if (parameters != null && parameters.isSharedClient()) {
 				connections.add(SyncModernMcpConnection.shared(connectionInfo, clientFactory.get()));
 			}
@@ -323,6 +335,7 @@ public class McpClientModernAutoConfiguration {
 	 * @param streamableProperties the configured connections
 	 * @param commonProperties the common MCP client properties
 	 * @param modernProperties the modern MCP client properties
+	 * @param jsonMapperProvider the JSON mapper of the application, if any
 	 * @param clientCustomizers the customizers of the client builders
 	 * @param clientScopeProvider the bean that selects the clients of the connections
 	 * with the {@code CUSTOM} client scope, which must be defined if there is such a
@@ -337,13 +350,16 @@ public class McpClientModernAutoConfiguration {
 	public List<AsyncModernMcpConnection> modernMcpAsyncConnections(
 			ObjectProvider<List<NamedModernClientMcpTransport>> transportsProvider,
 			McpStreamableHttpClientProperties streamableProperties, McpClientCommonProperties commonProperties,
-			McpClientModernProperties modernProperties,
+			McpClientModernProperties modernProperties, ObjectProvider<JsonMapper> jsonMapperProvider,
 			ObjectProvider<McpClientCustomizer<McpClient.AsyncBuilder>> clientCustomizers,
 			ObjectProvider<AsyncModernMcpClientScope> clientScopeProvider,
 			ObjectProvider<AsyncModernMcpTransportContextProvider> transportContextProvider,
 			ObjectProvider<ClientMcpAsyncHandlersRegistry> handlersRegistry) {
 
+		loadContextRegistry();
+
 		ClientMcpAsyncHandlersRegistry handlers = handlersRegistry.getIfAvailable();
+		McpJsonMapper jsonMapper = mcpJsonMapper(jsonMapperProvider);
 
 		Implementation clientInfo = Implementation.builder(commonProperties.getName(), commonProperties.getVersion())
 			.build();
@@ -368,7 +384,7 @@ public class McpClientModernAutoConfiguration {
 			}
 
 			Supplier<McpAsyncClient> clientFactory = () -> buildAsyncClient(namedTransport, clientInfo,
-					commonProperties, modernProperties, handlers, customizers);
+					commonProperties, modernProperties, jsonMapper, handlers, customizers);
 			AsyncModernMcpConnection connection;
 			if (parameters != null && parameters.isSharedClient()) {
 				if (callerProvider != null) {
@@ -586,13 +602,45 @@ public class McpClientModernAutoConfiguration {
 		};
 	}
 
+	@Override
+	public void setBeanClassLoader(ClassLoader classLoader) {
+		this.beanClassLoader = classLoader;
+	}
+
+	/**
+	 * Makes sure that the registry of the context-propagation library, with which Reactor
+	 * restores thread locals, reads the Reactor context before a modern connection is
+	 * used. A modern connection sends nothing at startup, so its first request could be
+	 * the first use of that registry, on a thread chosen by the application.
+	 * @see ModernMcpContextRegistry
+	 */
+	private void loadContextRegistry() {
+		ClassLoader classLoader = (this.beanClassLoader != null) ? this.beanClassLoader
+				: McpClientModernAutoConfiguration.class.getClassLoader();
+		if (ClassUtils.isPresent(CONTEXT_REGISTRY_CLASS_NAME, classLoader)) {
+			ModernMcpContextRegistry.load(classLoader);
+		}
+	}
+
+	/**
+	 * The JSON mapper of the modern clients: that of the application, as for the
+	 * transports. A client built without one would look the default up with the
+	 * {@code ServiceLoader} of the thread that builds it, which, with a client for each
+	 * request, is any thread that resolves the tools; the threads of the common
+	 * {@code ForkJoinPool} of an executable jar cannot see it.
+	 */
+	private static McpJsonMapper mcpJsonMapper(ObjectProvider<JsonMapper> jsonMapperProvider) {
+		return new JacksonMcpJsonMapper(jsonMapperProvider.getIfAvailable(JsonMapper::shared));
+	}
+
 	private static McpSyncClient buildClient(NamedModernClientMcpTransport namedTransport, Implementation clientInfo,
 			McpClientCommonProperties commonProperties, McpClientModernProperties modernProperties,
-			@Nullable ClientMcpSyncHandlersRegistry handlers,
+			McpJsonMapper jsonMapper, @Nullable ClientMcpSyncHandlersRegistry handlers,
 			List<McpClientCustomizer<McpClient.SyncBuilder>> clientCustomizers) {
 
 		McpClient.SyncBuilder clientBuilder = McpClient.sync(namedTransport.transport())
 			.clientInfo(clientInfo)
+			.jsonMapper(jsonMapper)
 			.roundTimeout(commonProperties.getRequestTimeout());
 
 		if (modernProperties.getCallTimeout() != null) {
@@ -610,11 +658,13 @@ public class McpClientModernAutoConfiguration {
 
 	private static McpAsyncClient buildAsyncClient(NamedModernClientMcpTransport namedTransport,
 			Implementation clientInfo, McpClientCommonProperties commonProperties,
-			McpClientModernProperties modernProperties, @Nullable ClientMcpAsyncHandlersRegistry handlers,
+			McpClientModernProperties modernProperties, McpJsonMapper jsonMapper,
+			@Nullable ClientMcpAsyncHandlersRegistry handlers,
 			List<McpClientCustomizer<McpClient.AsyncBuilder>> clientCustomizers) {
 
 		McpClient.AsyncBuilder clientBuilder = McpClient.async(namedTransport.transport())
 			.clientInfo(clientInfo)
+			.jsonMapper(jsonMapper)
 			.roundTimeout(commonProperties.getRequestTimeout());
 
 		if (modernProperties.getCallTimeout() != null) {
