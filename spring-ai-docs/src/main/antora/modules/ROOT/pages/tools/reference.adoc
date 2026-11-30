@@ -258,6 +258,10 @@ ToolCallingManager toolCallingManager = ToolCallingManager.builder()
     .excludeToolFromLimit("getCurrentWeather")      // no per-tool limit; still counts toward the total
     .maxTotalToolCalls(150)                         // cap across all tools combined
     .onLimitExceeded(ToolCallLimitBehavior.THROW)   // or RETURN_ERROR_RESPONSE
+    .breachMessage((breach, toolContext) -> {       // optional; default is breach.message()
+        // breach.toolName() is null for the total limit
+        return breach.message() + " Continue in a new turn.";
+    })
     .build();
 ----
 
@@ -278,6 +282,10 @@ Its finish reason is `ToolCallLimitExceededException.FINISH_REASON`, and any too
 
 With `onLimitExceeded(ToolCallLimitBehavior.RETURN_ERROR_RESPONSE)`, the manager instead skips the call and synthesizes an error `ToolResponse` — the same mechanism used for `ToolExecutionException` — so the model is told the limit was reached and the conversation continues instead of terminating.
 This is also the option to reach for if you call `ToolCallingManager.executeToolCalls(...)` directly instead of going through `ToolCallingAdvisor`.
+
+By default the synthesized response text is the built-in breach message.
+Set `breachMessage(...)` to replace that text and to observe the refusal through the call's `ToolContext` (for example to flag that a breach happened without matching the message string).
+The default is preserved when the handler is not set, so existing applications are unchanged.
 
 Configure via properties:
 
