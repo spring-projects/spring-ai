@@ -27,6 +27,7 @@ import org.commonmark.node.Code;
 import org.commonmark.node.FencedCodeBlock;
 import org.commonmark.node.HardLineBreak;
 import org.commonmark.node.Heading;
+import org.commonmark.node.IndentedCodeBlock;
 import org.commonmark.node.ListItem;
 import org.commonmark.node.Node;
 import org.commonmark.node.SoftLineBreak;
@@ -214,18 +215,14 @@ public class MarkdownDocumentReader implements DocumentReader {
 
 		@Override
 		public void visit(FencedCodeBlock fencedCodeBlock) {
-			if (!this.config.includeCodeBlock) {
-				buildAndFlush();
-			}
-
-			translateLineBreakToSpace();
-			this.currentParagraphs.add(fencedCodeBlock.getLiteral());
-			this.currentDocumentBuilder.metadata("category", "code_block");
-			this.currentDocumentBuilder.metadata("lang", fencedCodeBlock.getInfo());
-
-			buildAndFlush();
-
+			visitCodeBlock(fencedCodeBlock.getLiteral(), fencedCodeBlock.getInfo());
 			super.visit(fencedCodeBlock);
+		}
+
+		@Override
+		public void visit(IndentedCodeBlock indentedCodeBlock) {
+			visitCodeBlock(indentedCodeBlock.getLiteral(), "");
+			super.visit(indentedCodeBlock);
 		}
 
 		@Override
@@ -245,6 +242,19 @@ public class MarkdownDocumentReader implements DocumentReader {
 			buildAndFlush();
 
 			return this.documents;
+		}
+
+		private void visitCodeBlock(String literal, String language) {
+			if (!this.config.includeCodeBlock) {
+				buildAndFlush();
+			}
+
+			translateLineBreakToSpace();
+			this.currentParagraphs.add(literal);
+			this.currentDocumentBuilder.metadata("category", "code_block");
+			this.currentDocumentBuilder.metadata("lang", language);
+
+			buildAndFlush();
 		}
 
 		private void buildAndFlush() {
