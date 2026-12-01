@@ -127,6 +127,7 @@ public final class RetrievalAugmentationAdvisor implements BaseAdvisor {
 
 		// 3. Get similar documents for each query.
 		Map<Query, List<List<Document>>> documentsForQuery = expandedQueries.stream()
+			.distinct()
 			.map(query -> CompletableFuture.supplyAsync(() -> getDocumentsForQuery(query), this.taskExecutor))
 			.toList()
 			.stream()
