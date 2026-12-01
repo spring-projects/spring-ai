@@ -162,7 +162,7 @@ public class VertexAiTextEmbeddingModel extends AbstractEmbeddingModel {
 						embeddingList.add(new Embedding(vectorValues, index++));
 					}
 					EmbeddingResponse response = new EmbeddingResponse(embeddingList,
-							generateResponseMetadata(model, totalTokenCount));
+							generateResponseMetadata(model, totalTokenCount, embeddingResponse));
 
 					observationContext.setResponse(response);
 
@@ -249,12 +249,16 @@ public class VertexAiTextEmbeddingModel extends AbstractEmbeddingModel {
 		return embeddingResponse;
 	}
 
-	private EmbeddingResponseMetadata generateResponseMetadata(String model, Integer totalTokens) {
-		EmbeddingResponseMetadata metadata = new EmbeddingResponseMetadata();
-		metadata.setModel(model);
+	private EmbeddingResponseMetadata generateResponseMetadata(String model, Integer totalTokens,
+			PredictResponse response) {
+		String metadataKey = "billableCharacterCount";
+		Value billableCharacterCount = response.getMetadata()
+			.getStructValue()
+			.getFieldsOrDefault(metadataKey, Value.getDefaultInstance());
+		Map<String, Object> metadata = billableCharacterCount.hasNumberValue()
+				? Map.of(metadataKey, billableCharacterCount.getNumberValue()) : Map.of();
 		Usage usage = getDefaultUsage(totalTokens);
-		metadata.setUsage(usage);
-		return metadata;
+		return new EmbeddingResponseMetadata(model, usage, metadata);
 	}
 
 	private DefaultUsage getDefaultUsage(Integer totalTokens) {
