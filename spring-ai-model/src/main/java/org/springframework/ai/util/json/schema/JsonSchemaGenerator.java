@@ -35,6 +35,8 @@ import com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder;
 import com.github.victools.jsonschema.generator.SchemaVersion;
 import com.github.victools.jsonschema.module.jackson.JacksonOption;
 import com.github.victools.jsonschema.module.jackson.JacksonSchemaModule;
+import com.github.victools.jsonschema.module.jakarta.validation.JakartaValidationModule;
+import com.github.victools.jsonschema.module.jakarta.validation.JakartaValidationOption;
 import com.github.victools.jsonschema.module.swagger2.Swagger2Module;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.jspecify.annotations.Nullable;
@@ -68,6 +70,12 @@ import org.springframework.util.StringUtils;
  * <li>{@code @Nullable}</li>
  * </ul>
  * <p>
+ * Value constraints can be defined with the Jakarta Bean Validation annotations
+ * ({@code @Size}, {@code @Min}, {@code @Max}, {@code @Pattern}, {@code @Email}, ...) when
+ * {@code jakarta.validation} is on the classpath. They are turned into the corresponding
+ * JSON Schema keywords ({@code minLength}, {@code minimum}, {@code pattern},
+ * {@code format}, ...).
+ * <p>
  * If none of these annotations are present, the default behavior is to consider the
  * property as required and not to include a description.
  * <p>
@@ -85,6 +93,13 @@ public final class JsonSchemaGenerator {
 	 * {@link JsonProperty#required()}, or {@link Schema#requiredMode()}} annotation.
 	 */
 	private static final boolean PROPERTY_REQUIRED_BY_DEFAULT = true;
+
+	/**
+	 * Jakarta Bean Validation is an optional dependency: its annotations only contribute
+	 * to the generated schema when the API is actually on the classpath.
+	 */
+	private static final boolean JAKARTA_VALIDATION_PRESENT = ClassUtils
+		.isPresent("jakarta.validation.constraints.NotNull", JsonSchemaGenerator.class.getClassLoader());
 
 	private static final SchemaGenerator typeSchemaGenerator;
 
@@ -107,6 +122,11 @@ public final class JsonSchemaGenerator {
 			.with(springAiSchemaModule)
 			.with(Option.EXTRA_OPEN_API_FORMAT_VALUES)
 			.with(Option.PLAIN_DEFINITION_KEYS);
+
+		if (JAKARTA_VALIDATION_PRESENT) {
+			schemaGeneratorConfigBuilder
+				.with(new JakartaValidationModule(JakartaValidationOption.INCLUDE_PATTERN_EXPRESSIONS));
+		}
 
 		if (KotlinDetector.isKotlinReflectPresent()) {
 			schemaGeneratorConfigBuilder.with(new KotlinModule());
