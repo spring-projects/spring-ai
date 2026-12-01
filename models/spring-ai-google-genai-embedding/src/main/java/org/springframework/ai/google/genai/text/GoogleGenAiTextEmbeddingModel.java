@@ -221,6 +221,15 @@ public class GoogleGenAiTextEmbeddingModel extends AbstractEmbeddingModel {
 					}
 				}
 
+				// The embedContent endpoints, which serve the Gemini embedding models on
+				// Vertex AI too, report the tokens of the whole request instead of the
+				// statistics of each embedding.
+				if (totalTokenCount == 0) {
+					totalTokenCount = embeddingResponse.usageMetadata()
+						.flatMap(usage -> usage.promptTokenCount().or(usage::totalTokenCount))
+						.orElse(0);
+				}
+
 				EmbeddingResponse response = new EmbeddingResponse(embeddingList,
 						generateResponseMetadata(model, totalTokenCount));
 
@@ -271,7 +280,8 @@ public class GoogleGenAiTextEmbeddingModel extends AbstractEmbeddingModel {
 	}
 
 	private DefaultUsage getDefaultUsage(Integer totalTokens) {
-		return new DefaultUsage(0, 0, totalTokens);
+		// An embedding has no output tokens: all its tokens are those of the input.
+		return new DefaultUsage(totalTokens, 0, totalTokens);
 	}
 
 	@Override

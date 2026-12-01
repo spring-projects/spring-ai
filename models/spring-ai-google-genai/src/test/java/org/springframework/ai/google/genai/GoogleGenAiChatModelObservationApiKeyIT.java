@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import io.micrometer.observation.tck.TestObservationRegistry;
 import io.micrometer.observation.tck.TestObservationRegistryAssert;
 import org.junit.jupiter.api.BeforeEach;
@@ -166,7 +167,12 @@ public class GoogleGenAiChatModelObservationApiKeyIT {
 		@Bean
 		public Client genAiClient() {
 			String apiKey = System.getenv("GOOGLE_API_KEY");
-			return Client.builder().apiKey(apiKey).build();
+			return Client.builder()
+				.apiKey(apiKey)
+				// The SDK defaults to v1, which has no function calling and no preview
+				// models.
+				.httpOptions(HttpOptions.builder().apiVersion("v1beta").build())
+				.build();
 		}
 
 		@Bean

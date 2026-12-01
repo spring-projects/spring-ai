@@ -17,6 +17,7 @@
 package org.springframework.ai.google.genai.embedding;
 
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.util.Assert;
@@ -38,6 +39,13 @@ public final class GoogleGenAiEmbeddingConnectionDetails {
 	public static final String DEFAULT_LOCATION = "us-central1";
 
 	public static final String DEFAULT_PUBLISHER = "google";
+
+	/**
+	 * The version of the Gemini Developer API that the client is built for. The SDK
+	 * itself defaults to {@code v1}, which doesn't serve every model and feature that
+	 * {@code v1beta} does. A client for Vertex AI keeps the default of the SDK.
+	 */
+	private static final String GEMINI_API_VERSION = "v1beta";
 
 	/**
 	 * Your project ID.
@@ -69,6 +77,22 @@ public final class GoogleGenAiEmbeddingConnectionDetails {
 		this.location = location;
 		this.apiKey = apiKey;
 		this.genAiClient = genAiClient;
+	}
+
+	/**
+	 * Builds a client that authenticates with an API key. A Gemini Developer API client
+	 * is built for {@code v1beta}. When the environment of the SDK asks for Vertex AI,
+	 * with {@code GOOGLE_GENAI_USE_VERTEXAI}, the API key makes a Vertex AI client
+	 * instead, which keeps the version of the SDK since Vertex AI doesn't serve
+	 * {@code v1beta}.
+	 */
+	static Client apiKeyClient(Client.Builder clientBuilder) {
+		Client client = clientBuilder.build();
+		if (client.vertexAI()) {
+			return client;
+		}
+		client.close();
+		return clientBuilder.httpOptions(HttpOptions.builder().apiVersion(GEMINI_API_VERSION).build()).build();
 	}
 
 	public static Builder builder() {
@@ -175,7 +199,7 @@ public final class GoogleGenAiEmbeddingConnectionDetails {
 				clientBuilder.project(this.projectId).location(this.location).vertexAI(true);
 			}
 
-			Client builtClient = clientBuilder.build();
+			Client builtClient = StringUtils.hasText(this.apiKey) ? apiKeyClient(clientBuilder) : clientBuilder.build();
 			return new GoogleGenAiEmbeddingConnectionDetails(this.projectId, this.location, this.apiKey, builtClient);
 		}
 

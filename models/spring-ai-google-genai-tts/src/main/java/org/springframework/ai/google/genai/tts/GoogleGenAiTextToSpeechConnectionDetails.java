@@ -20,6 +20,7 @@ import java.util.Objects;
 
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.util.Assert;
@@ -38,11 +39,19 @@ import org.springframework.util.StringUtils;
  * </ul>
  *
  * @author Olivier Le Quellec
+ * @author Christian Tzolov
  * @since 2.0.2
  */
 public final class GoogleGenAiTextToSpeechConnectionDetails {
 
 	public static final String DEFAULT_LOCATION = "global";
+
+	/**
+	 * The version of the Gemini Developer API that the client is built for. The SDK
+	 * itself defaults to {@code v1}, which doesn't serve every model and feature that
+	 * {@code v1beta} does. A client for Vertex AI keeps the default of the SDK.
+	 */
+	private static final String GEMINI_API_VERSION = "v1beta";
 
 	private final @Nullable String projectId;
 
@@ -58,6 +67,22 @@ public final class GoogleGenAiTextToSpeechConnectionDetails {
 		this.location = location;
 		this.apiKey = apiKey;
 		this.genAiClient = genAiClient;
+	}
+
+	/**
+	 * Builds a client that authenticates with an API key. A Gemini Developer API client
+	 * is built for {@code v1beta}. When the environment of the SDK asks for Vertex AI,
+	 * with {@code GOOGLE_GENAI_USE_VERTEXAI}, the API key makes a Vertex AI client
+	 * instead, which keeps the version of the SDK since Vertex AI doesn't serve
+	 * {@code v1beta}.
+	 */
+	static Client apiKeyClient(Client.Builder clientBuilder) {
+		Client client = clientBuilder.build();
+		if (client.vertexAI()) {
+			return client;
+		}
+		client.close();
+		return clientBuilder.httpOptions(HttpOptions.builder().apiVersion(GEMINI_API_VERSION).build()).build();
 	}
 
 	public static Builder builder() {
@@ -156,9 +181,8 @@ public final class GoogleGenAiTextToSpeechConnectionDetails {
 			if (StringUtils.hasText(this.apiKey)) {
 				// Gemini Developer API mode: projectId, location and credentials are
 				// ignored.
-				Client apiKeyClient = Client.builder().apiKey(this.apiKey).build();
 				return new GoogleGenAiTextToSpeechConnectionDetails(this.projectId, this.location, this.apiKey,
-						apiKeyClient);
+						apiKeyClient(Client.builder().apiKey(this.apiKey)));
 			}
 
 			Assert.hasText(this.projectId, "Project ID must be provided for Vertex AI mode");

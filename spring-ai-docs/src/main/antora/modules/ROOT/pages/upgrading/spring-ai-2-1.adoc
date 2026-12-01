@@ -163,6 +163,40 @@ An assistant message that still carries the key, for example one restored from a
 * The `thoughtSignatures` message metadata list is still written, and is used to replay the signatures of messages whose parts carry none, but the part payloads are the source of truth.
 
 
+=== Changed: Google GenAI Java SDK 2.x
+
+Starting with 2.1.1, the Google GenAI modules use version 2.x of the https://github.com/googleapis/java-genai[Google GenAI Java SDK], up from 1.x.
+
+==== Impact
+
+* The SDK now sends the requests of a Gemini Developer API client, which is one that authenticates with an API key, to the `v1` version of the API instead of `v1beta`.
+The `v1` version is the stable one and serves fewer features.
+At the time of writing it rejects function calling and JSON output, and context caching, the preview models and the `-latest` model aliases are only served by `v1beta`.
+* The clients that Spring AI builds for the Gemini Developer API keep using `v1beta`: the auto-configured chat client, and the clients of the embedding, image, text-to-speech and transcription connection details.
+Nothing changes for them, and nothing changes for Vertex AI, which keeps its own version.
+* A `Client` that you build yourself gets the `v1` default.
+Without the change below, a chat call with tools fails with `Function calling is not enabled for api version v1`, and a call to a preview model fails with a `404`.
+
+==== Migration
+
+Set the API version on the clients that you build for the Gemini Developer API:
+
+[source,java]
+----
+// Before
+Client genAiClient = Client.builder()
+    .apiKey(System.getenv("GOOGLE_API_KEY"))
+    .build();
+
+// After
+Client genAiClient = Client.builder()
+    .apiKey(System.getenv("GOOGLE_API_KEY"))
+    .httpOptions(HttpOptions.builder().apiVersion("v1beta").build())
+    .build();
+----
+
+The `GOOGLE_GENAI_API_VERSION=beta` environment variable of the SDK has the same effect on these clients.
+
 == OpenAI Chat Completions
 
 === Changed: `OpenAiChatModel` Builds Its Messages from Message Parts

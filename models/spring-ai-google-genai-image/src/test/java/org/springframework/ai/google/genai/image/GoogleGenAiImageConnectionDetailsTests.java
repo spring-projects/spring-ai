@@ -16,9 +16,15 @@
 
 package org.springframework.ai.google.genai.image;
 
+import java.util.Optional;
+
 import com.google.auth.oauth2.GoogleCredentials;
+import com.google.genai.ApiClient;
 import com.google.genai.Client;
+import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.Test;
+
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -28,6 +34,7 @@ import static org.mockito.Mockito.mock;
  * Unit tests for {@link GoogleGenAiImageConnectionDetails}.
  *
  * @author Olivier Le Quellec
+ * @author Christian Tzolov
  */
 class GoogleGenAiImageConnectionDetailsTests {
 
@@ -111,6 +118,50 @@ class GoogleGenAiImageConnectionDetailsTests {
 			.build();
 
 		assertThat(details.getModelEndpointName("gemini-2.5-flash-image")).isEqualTo("gemini-2.5-flash-image");
+	}
+
+	@Test
+	void apiKeyClientIsBuiltForTheBetaApiVersion() {
+		Client client = GoogleGenAiImageConnectionDetails.builder().apiKey("test-key").build().getGenAiClient();
+		// The environment of the SDK can turn an API-key client into a Vertex AI one.
+		Assumptions.assumeThat(client.vertexAI()).isFalse();
+
+		// The SDK defaults to v1, which doesn't serve every model and feature.
+		assertThat(apiVersion(client)).contains("v1beta");
+	}
+
+	@Test
+	void apiKeyClientForVertexAiKeepsTheApiVersionOfTheSdk() {
+		Client.Builder expressMode = Client.builder().apiKey("test-key").vertexAI(true);
+
+		Client client = GoogleGenAiImageConnectionDetails.apiKeyClient(expressMode);
+
+		assertThat(client.vertexAI()).isTrue();
+		assertThat(apiVersion(client)).isEqualTo(apiVersion(expressMode.build())).isNotEqualTo(Optional.of("v1beta"));
+	}
+
+	@Test
+	void vertexAiClientKeepsTheApiVersionOfTheSdk() {
+		GoogleCredentials credentials = mock(GoogleCredentials.class);
+		Client client = GoogleGenAiImageConnectionDetails.builder()
+			.projectId("test-project")
+			.credentials(credentials)
+			.build()
+			.getGenAiClient();
+		Client plainClient = Client.builder()
+			.project("test-project")
+			.location(GoogleGenAiImageConnectionDetails.DEFAULT_LOCATION)
+			.credentials(credentials)
+			.vertexAI(true)
+			.build();
+
+		assertThat(apiVersion(client)).isEqualTo(apiVersion(plainClient));
+	}
+
+	private static Optional<String> apiVersion(Client client) {
+		ApiClient apiClient = (ApiClient) ReflectionTestUtils.getField(client, "apiClient");
+		assertThat(apiClient).isNotNull();
+		return apiClient.httpOptions().apiVersion();
 	}
 
 }

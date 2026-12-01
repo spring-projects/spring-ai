@@ -20,6 +20,7 @@ import java.io.IOException;
 
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import io.micrometer.observation.ObservationRegistry;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -65,6 +66,29 @@ public class GoogleGenAiChatAutoConfiguration {
 
 	private static final Log logger = LogFactory.getLog(GoogleGenAiChatAutoConfiguration.class);
 
+	/**
+	 * The version of the Gemini Developer API that the client is built for. The SDK
+	 * itself defaults to {@code v1}, which doesn't serve every model and feature that
+	 * {@code v1beta} does. A client for Vertex AI keeps the default of the SDK.
+	 */
+	private static final String GEMINI_API_VERSION = "v1beta";
+
+	/**
+	 * Builds a client that authenticates with an API key. A Gemini Developer API client
+	 * is built for {@code v1beta}. When the environment of the SDK asks for Vertex AI,
+	 * with {@code GOOGLE_GENAI_USE_VERTEXAI}, the API key makes a Vertex AI client
+	 * instead, which keeps the version of the SDK since Vertex AI doesn't serve
+	 * {@code v1beta}.
+	 */
+	static Client apiKeyClient(Client.Builder clientBuilder) {
+		Client client = clientBuilder.build();
+		if (client.vertexAI()) {
+			return client;
+		}
+		client.close();
+		return clientBuilder.httpOptions(HttpOptions.builder().apiVersion(GEMINI_API_VERSION).build()).build();
+	}
+
 	@Bean
 	@ConditionalOnMissingBean
 	public Client googleGenAiClient(GoogleGenAiConnectionProperties properties) throws IOException {
@@ -96,7 +120,7 @@ public class GoogleGenAiChatAutoConfiguration {
 			configureVertexAi(builder, properties);
 		}
 		else if (hasApiKey) {
-			builder.apiKey(properties.getApiKey());
+			return apiKeyClient(builder.apiKey(properties.getApiKey()));
 		}
 		else if (hasVertexConfig) {
 			logger.debug("Project ID and Location detected. Defaulting to Vertex AI mode.");
