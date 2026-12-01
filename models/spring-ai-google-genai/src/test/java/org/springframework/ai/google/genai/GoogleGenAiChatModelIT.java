@@ -583,24 +583,28 @@ class GoogleGenAiChatModelIT {
 	void includeThoughtsReturnsReasoningPartsBesideTheAnswer() {
 		var options = GoogleGenAiChatOptions.builder()
 			.model(ChatModel.GEMINI_3_5_FLASH)
-			.thinkingBudget(1024)
+			.thinkingBudget(4096)
 			.includeThoughts(true)
 			.build();
-		var prompt = new Prompt("How many r are there in the word strawberry? Answer with just the number.", options);
+		// A multi-step puzzle, so that the model thinks, and streams a thought summary,
+		// on every request. A trivial question can be answered without thinking.
+		var prompt = new Prompt("""
+				Alice is 3 years older than Bob. In 5 years, Bob will be twice as old as Carol is now.
+				Carol is 9 years old. How old is Alice now? Answer with just the number.""", options);
 
 		ChatResponse response = this.chatModel.call(prompt);
 
 		assertThat(response.getResults()).hasSize(1);
 		AssistantMessage output = response.getResult().getOutput();
 		assertThat(output.getReasoning()).isNotEmpty();
-		assertThat(output.getText()).contains("3");
+		assertThat(output.getText()).contains("16");
 
 		AtomicReference<ChatResponse> aggregated = new AtomicReference<>();
 		new MessageAggregator().aggregate(this.chatModel.stream(prompt), aggregated::set).blockLast();
 
 		AssistantMessage streamed = aggregated.get().getResult().getOutput();
 		assertThat(streamed.getReasoning()).isNotEmpty();
-		assertThat(streamed.getText()).contains("3");
+		assertThat(streamed.getText()).contains("16");
 	}
 
 	/**
