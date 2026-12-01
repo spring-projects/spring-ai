@@ -64,7 +64,7 @@ public class AdvisorsTests {
 	@Test
 	public void callAdvisorsContextPropagation() {
 
-		// Order==0 has higher priority thant order == 1. The lower the order the higher
+		// Order==0 has higher priority than order == 1. The lower the order the higher
 		// the priority.
 		var mockAroundAdvisor1 = new MockAroundAdvisor("Advisor1", 0);
 		var mockAroundAdvisor2 = new MockAroundAdvisor("Advisor2", 1);
