@@ -56,6 +56,9 @@ The table compares the chat model integrations of Spring AI:
 | xref:integrations/models/openai-compatible/docker-model-runner.adoc[Docker Model Runner], through the OpenAI module
 | depends on the model | Depends on the model | Yes | Yes | Yes | Depends on the model | Yes | Yes
 
+| xref:integrations/models/openai-compatible/nodecode.adoc[Nodecode], through the OpenAI module
+| text | Yes | Yes | Yes | Yes | Depends on the service | No | Yes
+
 | xref:integrations/models/jinfer/chat.adoc[Quixotic AI Jinfer] (Community)
 | text, image, audio, video, depending on the model | Yes | Yes | No | Yes | Yes | Yes | No
 |===
