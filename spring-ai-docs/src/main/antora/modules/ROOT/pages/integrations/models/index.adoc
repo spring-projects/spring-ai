@@ -27,7 +27,8 @@ Follow a link for the dependency, configuration properties and provider-specific
 | xref:integrations/models/google-genai/image.adoc[Yes]
 | xref:integrations/models/google-genai/speech.adoc[Yes]
 | xref:integrations/models/google-genai/transcription.adoc[Yes]
-| |
+|
+| xref:integrations/models/google-genai/decision.adoc[Yes]
 
 | xref:integrations/models/vertex-ai/index.adoc[Google Vertex AI]
 |

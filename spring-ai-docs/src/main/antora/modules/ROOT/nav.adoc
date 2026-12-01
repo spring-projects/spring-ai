@@ -132,6 +132,7 @@
 **** xref:integrations/models/google-genai/image.adoc[Image Generation]
 **** xref:integrations/models/google-genai/speech.adoc[Text to Speech]
 **** xref:integrations/models/google-genai/transcription.adoc[Transcription]
+**** xref:integrations/models/google-genai/decision.adoc[Decision]
 *** xref:integrations/models/vertex-ai/index.adoc[Google Vertex AI]
 **** xref:integrations/models/vertex-ai/text-embeddings.adoc[Text Embeddings]
 **** xref:integrations/models/vertex-ai/multimodal-embeddings.adoc[Multimodal Embeddings]

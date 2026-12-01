@@ -1,0 +1,278 @@
+= Google GenAI Decision Models
+
+Spring AI supports the https://aistudio.google.com/docs/decisions-api[Gemini Decisions API] through the xref:models/decision.adoc[Decision Models] API.
+A decision model picks one result from a known set of possible results, such as yes or no, one of a few categories, or a level on a scale, and tells you how likely each result is.
+
+`GoogleGenAiDecisionModel` uses the Decisions API, an endpoint that is separate from content generation, through the https://github.com/googleapis/java-genai[Google GenAI Java SDK].
+By default, it uses the `gemini-decision-1` model.
+The model decides about text, images, audio, video and PDF documents, and it generates no text, so only the input tokens are billed.
+
+NOTE: The Decisions API is served by the Gemini Developer API only.
+It is not available through Vertex AI, so the decision model takes an API key and has no Vertex AI settings.
+
+== Prerequisites
+
+. Create an API key on the https://aistudio.google.com/app/apikey[Google AI Studio API Keys page].
+. Add the Spring AI Google GenAI decision starter to your project, as described in <<auto-configuration>>.
+
+[[auto-configuration]]
+== Auto-configuration
+
+Spring AI provides Spring Boot auto-configuration for the Google GenAI decision model.
+To enable it, add the following dependency to your Maven `pom.xml` or Gradle `build.gradle` build files:
+
+[tabs]
+======
+Maven::
++
+[source,xml]
+----
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-starter-model-google-genai-decision</artifactId>
+</dependency>
+----
+
+Gradle::
++
+[source,groovy]
+----
+dependencies {
+    implementation 'org.springframework.ai:spring-ai-starter-model-google-genai-decision'
+}
+----
+======
+
+TIP: Refer to the xref:get-started/project-setup.adoc#dependency-management[Dependency Management] section to add the Spring AI BOM to your build file.
+
+[[decision-properties]]
+=== Decision Properties
+
+[NOTE]
+====
+The `spring.ai.model.decision` property enables and disables the decision auto-configuration.
+
+To enable it, set `spring.ai.model.decision=google-genai` (this is the default).
+
+To disable it, set `spring.ai.model.decision=none`, or any value other than `google-genai`.
+====
+
+The prefix `spring.ai.google.genai.decision` is the property prefix to configure the Google GenAI decision model and its connection.
+
+[cols="3,5,2"]
+|====
+| Property | Description | Default
+| spring.ai.model.decision | Enables the Google GenAI decision model. | `google-genai`
+| spring.ai.google.genai.decision.api-key | The API key for the Gemini Developer API. It is required. | -
+| spring.ai.google.genai.decision.timeout | The timeout of each attempt of a request. | `120s`
+| spring.ai.google.genai.decision.model | The name of the decision model to use. | `gemini-decision-1`
+|====
+
+NOTE: The decision model has its own connection.
+It doesn't use the `spring.ai.google.genai.api-key` property of the chat model.
+
+TIP: You can change the `spring.ai.google.genai.decision.model` property for one call, with the <<decision-options>> of the `DecisionPrompt`.
+
+== Runtime Options [[decision-options]]
+
+`GoogleGenAiDecisionOptions` holds the settings of a decision call, which is the name of the model.
+At startup, the model uses the `spring.ai.google.genai.decision.model` property.
+You can change it for one call by setting options on the prompt:
+
+[source,java]
+----
+DecisionResponse response = googleGenAiDecisionModel.call(DecisionPrompt.builder()
+include::partial$decision/example-questions.adoc[indent=4]
+    .options(GoogleGenAiDecisionOptions.builder()
+        .model("gemini-decision-1")
+        .build())
+    .build());
+
+include::partial$decision/example-answers.adoc[]
+----
+
+The portable `DecisionOptions` work too.
+
+== Supported Features
+
+[cols="3,2,5"]
+|====
+| Feature | Supported | Notes
+
+| Text input | Yes |
+| Text with media | Yes | Images, audio, video and PDF documents, as inline data or as a URL.
+See <<request-mapping>>.
+| Fields input | Yes | Sent as text.
+| Conversation input | Yes | Sent as text.
+Tool calls and tool results are sent as text, reasoning is not.
+| Probabilities | Yes | For all three kinds of questions.
+| Confidence | Yes | For choice and score answers.
+| Refusals | Yes | For the whole request, not for one question.
+See <<blocked-requests>>.
+| Response id | No | The API returns none.
+|====
+
+[[request-mapping]]
+== Request Mapping
+
+Each question becomes one entry of the `questions` of the request.
+
+[cols="2,2,5"]
+|====
+| Spring AI question | Gemini question type | Notes
+
+| `YesNoQuestion` | `noul` | `whenYes` and `whenNo` are sent as the `true_description` and `false_description` criteria.
+| `ChoiceQuestion` | `choice` | Each option is sent with its description.
+The API accepts from 2 to 255 options.
+| `ScoreQuestion` | `score` | Each level is sent as one text, `label: description`, since the API has no separate description for a level.
+The API accepts from 2 to 255 levels.
+|====
+
+The API identifies a question by a key of up to 64 letters, digits, underscores and hyphens.
+A question name that fits, such as `is_spam`, is used as the key.
+Any other name, such as `is it spam?`, is sent under a generated key, and the answer comes back under the name you gave.
+The model never sees the keys, so the names don't change the answers.
+
+An input made of text only is sent as a string.
+Any other input is sent as a list of content blocks, in order:
+
+* for `DecisionInput.content(...)`: its content parts;
+* for `DecisionInput.fields(...)`: one line for each field, as `name: value`, with maps and lists as JSON.
+A field that holds content parts becomes a `name:` line, followed by those parts;
+* for `DecisionInput.conversation(...)`: the content of each message on a line that starts with the role of the message, since the API takes no conversation history.
+Tool calls and tool results become extra lines, and media becomes a block where it appears.
+
+Reasoning parts are not sent.
+The supported content parts are `TextPart` and `MediaPart`.
+
+A `Media` becomes an `image`, `audio`, `video` or `document` block, depending on its MIME type.
+The only supported document type is `application/pdf`.
+A `Media` that holds bytes is sent inline, as base64 data.
+A `Media` that holds a URL is sent as a reference, which the API accepts for the URIs of the Gemini Files API and for public or signed HTTPS URLs.
+
+[source,java]
+----
+Media invoice = new Media(Media.Format.DOC_PDF, new ClassPathResource("invoice.pdf"));
+
+DecisionResponse response = decisionModel.call(
+        DecisionInput.content(TextPart.of("An invoice from a supplier: "), MediaPart.of(invoice)),
+        Map.of("overdue", YesNoQuestion.of("Is the invoice past its due date?")));
+----
+
+[[response-mapping]]
+== Response Mapping
+
+A `noul` answer becomes a `YesNoAnswer`, a `choice` answer becomes a `ChoiceAnswer`, and a `score` answer becomes a `ScoreAnswer`.
+
+The API reports the probabilities of a choice sorted by option name.
+Spring AI gives them back in the order you declared the options in.
+
+The token usage comes from the response body.
+The API generates no text, so the output tokens are always zero.
+The API returns no response id and no model name, so the metadata has no id, and its model is the one that was requested.
+
+[[blocked-requests]]
+=== Blocked Requests
+
+The safety filters of the API block a request as a whole.
+A blocked request doesn't make the call fail.
+Instead, every question of the prompt gets a `RefusalAnswer`, and `getReason()` returns the reason that the API gave, such as `safety: Request blocked due to safety violations`.
+
+[source,java]
+----
+if (response.isRefused("defect")) {
+    String reason = response.getAnswer("defect", RefusalAnswer.class).getReason();
+}
+----
+
+Any other error of the API is thrown.
+A timeout, a rate limit or a server error is thrown as a `TransientAiException`.
+Any other error, such as an invalid request, is thrown as a `NonTransientAiException`, with the message of the API.
+A request that gets no answer, because the connection failed or the timeout passed, is thrown as a `TransientAiException` too.
+
+== Timeouts and Retries
+
+Each attempt of a request has a timeout of 120 seconds by default.
+You can change it with the `spring.ai.google.genai.decision.timeout` property, or with the `timeout` of the connection details.
+An attempt that gets no answer in that time fails, and is not tried again.
+
+`GoogleGenAiDecisionModel` doesn't retry by itself.
+The client of the Google GenAI SDK retries the requests that the API answered with a timeout, a rate limit or a server error, with up to five attempts by default.
+To change this, build the client yourself, as described in <<manual-configuration>>, and set the `retryOptions` of its `HttpOptions`.
+
+== Observability
+
+Spring AI observes the calls as `decision` operations, with `google_genai` as the `gen_ai.system` key.
+See xref:observability/index.adoc#_decision_model[Decision Model observability].
+
+include::partial$decision/sample-controller.adoc[]
+
+[[manual-configuration]]
+== Manual Configuration
+
+If you don't use Spring Boot, you can configure the `GoogleGenAiDecisionModel` yourself.
+Add the `spring-ai-google-genai-decision` dependency to your Maven `pom.xml` or Gradle `build.gradle` build files:
+
+[tabs]
+======
+Maven::
++
+[source,xml]
+----
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-google-genai-decision</artifactId>
+</dependency>
+----
+
+Gradle::
++
+[source,groovy]
+----
+dependencies {
+    implementation 'org.springframework.ai:spring-ai-google-genai-decision'
+}
+----
+======
+
+TIP: Refer to the xref:get-started/project-setup.adoc#dependency-management[Dependency Management] section to add the Spring AI BOM to your build file.
+
+Then create a `GoogleGenAiDecisionModel`, and use it to sort a customer message:
+
+[source,java]
+----
+GoogleGenAiDecisionModel decisionModel = GoogleGenAiDecisionModel.builder()
+    .connectionDetails(GoogleGenAiDecisionConnectionDetails.builder()
+        .apiKey(System.getenv("GOOGLE_API_KEY"))
+        .build())
+    .build();
+
+include::partial$decision/example-short-call.adoc[]
+----
+
+To control the connection further, such as its retries or its proxy, give the connection details a client of the Google GenAI SDK that you built yourself.
+The SDK sets no timeout on such a client, so set one:
+
+[source,java]
+----
+Client client = Client.builder()
+    .apiKey(System.getenv("GOOGLE_API_KEY"))
+    .httpOptions(HttpOptions.builder()
+        .timeout(30_000)
+        .retryOptions(HttpRetryOptions.builder().attempts(2).build())
+        .build())
+    .build();
+
+GoogleGenAiDecisionModel decisionModel = GoogleGenAiDecisionModel.builder()
+    .connectionDetails(GoogleGenAiDecisionConnectionDetails.builder().client(client).build())
+    .build();
+----
+
+The decision model requests the `v1beta` version of the API, whatever version the client uses for its other calls.
+You can change it with the `apiVersion` of the connection details.
+
+With Spring Boot, a `GoogleGenAiDecisionConnectionDetails` bean of your own replaces the auto-configured connection.
+
+== Example Code
+
+The `GoogleGenAiDecisionModelIT` test has more examples of how to use the Google GenAI decision model.
