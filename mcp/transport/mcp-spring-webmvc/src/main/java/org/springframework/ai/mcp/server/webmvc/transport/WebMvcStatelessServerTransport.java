@@ -142,9 +142,9 @@ public final class WebMvcStatelessServerTransport implements McpStatelessServerT
 		var handler = this.mcpHandler;
 		if (handler == null) {
 			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("MCP handler not configured")
-					.build());
+					.build()));
 		}
 
 		try {
@@ -164,9 +164,9 @@ public final class WebMvcStatelessServerTransport implements McpStatelessServerT
 						logger.error("Failed to handle request: " + e.getMessage());
 					}
 					return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-						.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+						.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 							.message("Failed to handle request. Check server logs for details.")
-							.build());
+							.build()));
 				}
 			}
 			else if (message instanceof McpSchema.JSONRPCNotification jsonrpcNotification) {
@@ -181,16 +181,16 @@ public final class WebMvcStatelessServerTransport implements McpStatelessServerT
 						logger.error("Failed to handle notification: " + e.getMessage());
 					}
 					return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-						.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+						.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 							.message("Failed to handle notification. Check server logs for details.")
-							.build());
+							.build()));
 				}
 			}
 			else {
 				return ServerResponse.badRequest()
-					.body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
+					.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
 						.message("The server accepts either requests or notifications")
-						.build());
+						.build()));
 			}
 		}
 		catch (ContentTooLargeException e) {
@@ -205,16 +205,18 @@ public final class WebMvcStatelessServerTransport implements McpStatelessServerT
 				logger.error("Failed to deserialize message: " + e.getMessage());
 			}
 			return ServerResponse.badRequest()
-				.body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Invalid message format").build());
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
+					.message("Invalid message format")
+					.build()));
 		}
 		catch (Exception e) {
 			if (logger.isErrorEnabled()) {
 				logger.error("Unexpected error handling message: " + e.getMessage());
 			}
 			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Internal server error. Check server logs for details.")
-					.build());
+					.build()));
 		}
 	}
 
