@@ -19,6 +19,7 @@ package org.springframework.ai.tool.method;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
@@ -210,6 +211,31 @@ class MethodToolCallbackGenericTypesTest {
 		assertThat(result).isEqualTo("\"Object processed: {name=spring-ai, version=2}\"");
 	}
 
+	@Test
+	void testOptionalType() throws Exception {
+		TestGenericClass testObject = new TestGenericClass();
+		Method method = TestGenericClass.class.getMethod("processOptional", Optional.class);
+
+		ToolDefinition toolDefinition = DefaultToolDefinition.builder()
+			.name("processOptional")
+			.description("Process an optional value")
+			.inputSchema("{}")
+			.build();
+
+		MethodToolCallback callback = MethodToolCallback.builder()
+			.toolDefinition(toolDefinition)
+			.toolMethod(method)
+			.toolObject(testObject)
+			.build();
+
+		assertThat(callback.call("{}")).isEqualTo("\"Optional processed: empty\"");
+		assertThat(callback.call("""
+				{
+					"value": "spring-ai"
+				}
+				""")).isEqualTo("\"Optional processed: spring-ai\"");
+	}
+
 	/**
 	 * Test class with methods that use generic types.
 	 */
@@ -234,6 +260,10 @@ class MethodToolCallbackGenericTypesTest {
 
 		public String processObject(Object value) {
 			return "Object processed: " + value;
+		}
+
+		public String processOptional(Optional<String> value) {
+			return "Optional processed: " + value.orElse("empty");
 		}
 
 	}
