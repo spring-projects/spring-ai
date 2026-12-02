@@ -18,34 +18,44 @@ package org.springframework.ai.google.genai;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.google.genai.Client;
+import com.google.genai.Models;
+import com.google.genai.ResponseStream;
 import com.google.genai.types.Candidate;
 import com.google.genai.types.Content;
 import com.google.genai.types.FinishReason;
 import com.google.genai.types.FunctionCall;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.Part;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.MessageAggregator;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.retry.RetryUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
 
 /**
  * Tests for the finish reason category that {@link GoogleGenAiChatModel} gives a
  * candidate.
  *
  * @author Christian Tzolov
+ * @author Dimitar Proynov
  */
 class GoogleGenAiFinishReasonCategoryTests {
 
@@ -101,6 +111,16 @@ class GoogleGenAiFinishReasonCategoryTests {
 	}
 
 	@Test
+	void aCandidateWithoutAFinishReasonHasNoFinishReason() {
+		Candidate candidate = Candidate.builder().build();
+
+		ChatGenerationMetadata metadata = this.chatModel.responseCandidateToGeneration(candidate).get(0).getMetadata();
+
+		assertThat(metadata.getFinishReason()).isNull();
+		assertThat(metadata.getFinishReasonCategory()).isEqualTo(FinishReasonCategory.UNSPECIFIED);
+	}
+
+	@Test
 	void aCandidateThatAsksForAToolIsAToolCall() {
 		Part functionCall = Part.builder()
 			.functionCall(FunctionCall.builder().name("weather").args(Map.of("city", "Paris")).build())
@@ -114,6 +134,78 @@ class GoogleGenAiFinishReasonCategoryTests {
 
 		assertThat(metadata.getFinishReason()).isEqualTo("STOP");
 		assertThat(metadata.getFinishReasonCategory()).isEqualTo(FinishReasonCategory.TOOL_CALL);
+	}
+
+	// -- streaming --
+
+	@Test
+	void onlyTheStreamedChunkThatCarriesAFinishReasonHasOne() {
+		givenStream(List.of(chunk(null, text("Hello ")), chunk(null, text("world")),
+				chunk(FinishReason.Known.STOP, text(""))));
+
+		AtomicReference<ChatResponse> aggregatedRef = new AtomicReference<>();
+		List<ChatResponse> responses = new MessageAggregator()
+			.aggregate(this.chatModel.stream(new Prompt("Hi")), aggregatedRef::set)
+			.collectList()
+			.block();
+
+		assertThat(responses).hasSize(3);
+		for (ChatResponse intermediate : responses.subList(0, 2)) {
+			ChatGenerationMetadata metadata = intermediate.getResult().getMetadata();
+			assertThat(metadata.getFinishReason()).isNull();
+			assertThat(metadata.getFinishReasonCategory()).isEqualTo(FinishReasonCategory.UNSPECIFIED);
+		}
+		ChatGenerationMetadata last = responses.get(2).getResult().getMetadata();
+		assertThat(last.getFinishReason()).isEqualTo("STOP");
+		assertThat(last.getFinishReasonCategory()).isEqualTo(FinishReasonCategory.COMPLETED);
+		ChatGenerationMetadata aggregated = aggregatedRef.get().getResult().getMetadata();
+		assertThat(aggregated.getFinishReason()).isEqualTo("STOP");
+		assertThat(aggregated.getFinishReasonCategory()).isEqualTo(FinishReasonCategory.COMPLETED);
+	}
+
+	@Test
+	void aStreamedToolCallInTheChunkThatStopsIsAToolCall() {
+		// Gemini 2.x sends the function call and the finish reason in the same chunk.
+		givenStream(List.of(chunk(FinishReason.Known.STOP, functionCall())));
+
+		AtomicReference<ChatResponse> aggregatedRef = new AtomicReference<>();
+		new MessageAggregator().aggregate(this.chatModel.stream(new Prompt("Weather?")), aggregatedRef::set)
+			.collectList()
+			.block();
+
+		assertThat(aggregatedRef.get().getResult().getOutput().hasToolCalls()).isTrue();
+		ChatGenerationMetadata aggregated = aggregatedRef.get().getResult().getMetadata();
+		assertThat(aggregated.getFinishReason()).isEqualTo("STOP");
+		assertThat(aggregated.getFinishReasonCategory()).isEqualTo(FinishReasonCategory.TOOL_CALL);
+	}
+
+	private static Part text(String text) {
+		return Part.builder().text(text).build();
+	}
+
+	private static Part functionCall() {
+		return Part.builder()
+			.functionCall(FunctionCall.builder().id("call_1").name("weather").args(Map.of("city", "Paris")).build())
+			.build();
+	}
+
+	private static GenerateContentResponse chunk(FinishReason.@Nullable Known finishReason, Part... parts) {
+		Candidate.Builder candidate = Candidate.builder()
+			.content(Content.builder().role("model").parts(List.of(parts)).build());
+		if (finishReason != null) {
+			candidate.finishReason(new FinishReason(finishReason));
+		}
+		return GenerateContentResponse.builder().responseId("resp_1").candidates(List.of(candidate.build())).build();
+	}
+
+	@SuppressWarnings("unchecked")
+	private void givenStream(List<GenerateContentResponse> chunks) {
+		Models models = Mockito.mock(Models.class);
+		ReflectionTestUtils.setField(this.client, "models", models);
+		ResponseStream<GenerateContentResponse> stream = Mockito.mock(ResponseStream.class);
+		given(stream.iterator()).willReturn(chunks.iterator());
+		given(stream.spliterator()).willCallRealMethod();
+		given(models.generateContentStream(any(String.class), any(List.class), any())).willReturn(stream);
 	}
 
 }
