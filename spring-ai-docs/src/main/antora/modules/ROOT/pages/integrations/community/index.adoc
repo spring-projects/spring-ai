@@ -9,9 +9,9 @@ Their own documentation is the source of truth for setup and configuration.
 |===
 | Integration | Provides | Documentation
 
-| Qxotic jinfer
-| Chat, embedding, text-to-speech and transcription models that run inside the JVM
-| xref:integrations/models/jinfer/index.adoc[Qxotic jinfer]
+| Quixotic AI Jinfer
+| Chat, embedding, text-to-speech, transcription and decision models that run inside the JVM
+| xref:integrations/models/jinfer/index.adoc[Quixotic AI Jinfer]
 
 | Oracle Cloud Infrastructure Generative AI
 | Chat and embedding models
