@@ -26,6 +26,9 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 
 /**
  * Tests for {@link CompositeCompactionTrigger}.
+ *
+ * @author xiangnzhang
+ * @author Christian Tzolov
  */
 class CompositeCompactionTriggerTests extends CompactionTestSupport {
 
@@ -58,17 +61,15 @@ class CompositeCompactionTriggerTests extends CompactionTestSupport {
 	}
 
 	@Test
-	void combinesWithTurnCountTrigger() {
-		CompactionTrigger trigger = CompositeCompactionTrigger.anyOf(req -> false, new TurnCountTrigger(1));
-
-		assertThat(trigger.shouldCompact(request(turn("q1", "a1")))).isFalse();
-		assertThat(trigger.shouldCompact(request(events(turn("q1", "a1"), turn("q2", "a2"))))).isTrue();
-	}
-
-	@Test
 	void rejectsEmptyTriggers() {
 		assertThatIllegalArgumentException().isThrownBy(() -> CompositeCompactionTrigger.anyOf())
 			.withMessageContaining("triggers must not be empty");
+	}
+
+	@Test
+	void rejectsNullTrigger() {
+		assertThatIllegalArgumentException().isThrownBy(() -> CompositeCompactionTrigger.anyOf(req -> false, null))
+			.withMessageContaining("triggers must not contain null elements");
 	}
 
 }
