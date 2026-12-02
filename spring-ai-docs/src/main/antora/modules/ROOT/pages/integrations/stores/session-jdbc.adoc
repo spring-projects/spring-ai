@@ -44,7 +44,7 @@ Each supported database has a dialect, detected from the database metadata, and 
 | `SqlServerJdbcSessionRepositoryDialect`
 | `org/springframework/ai/session/jdbc/schema-sqlserver.sql`
 
-| Oracle Database (23ai and later for the script, 12c and later for the dialect)
+| Oracle Database (tested on 23ai)
 | `OracleJdbcSessionRepositoryDialect`
 | `org/springframework/ai/session/jdbc/schema-oracle.sql`
 
@@ -62,7 +62,8 @@ Another database is rejected at startup with an `IllegalStateException`; to use 
 With the auto-configuration, `initialize-schema` applies the script on startup.
 Otherwise use Spring Boot's SQL initialization, `spring.sql.init.schema-locations=classpath:org/springframework/ai/session/jdbc/schema-postgresql.sql`, or copy the script into your migration tool.
 The scripts are safe to re-run.
-The Oracle script relies on `IF NOT EXISTS`, which needs Oracle Database 23ai; on an earlier release, remove those clauses and run the script once.
+The Oracle script relies on `IF NOT EXISTS`, which needs Oracle Database 23ai.
+The dialect needs 12c, for `FETCH FIRST` and identity columns, but is tested on 23ai only; on an earlier release, remove the `IF NOT EXISTS` clauses and run the script once.
 
 == Manual bean setup
 
@@ -132,11 +133,16 @@ These three databases and HSQLDB ignore trailing spaces when they compare keys, 
 *Indexed attributes.*
 On every save the repository copies the metadata entries whose keys are configured as indexed, always including `SessionAttributes.PRINCIPAL_NAME`, into `AI_SESSION_INDEX`, one row per attribute, on the first 512 characters of the value; the whole value is then compared on the sessions the query returns, so the row is a prefix index, not the match.
 `findByMetadata(name, value)` is one query over that table and an exact match on what it returns.
+Oracle stores an empty string as `NULL`, so a session whose indexed attribute is the empty string cannot be saved there.
+
+*Large text on Oracle.*
+The Oracle JDBC driver, observed with `ojdbc11` 23.26, can store U+FFFD in place of characters outside the Basic Multilingual Plane, such as emoji, when it binds a string longer than 32,766 characters.
+This affects the text, payload and metadata of an event and the metadata of a session created with `saveIfAbsent`; `save` is not affected.
 
 *The `synthetic` column* is stored on its own, not only in the metadata JSON, so `excludeSynthetic` is a SQL predicate rather than an in-process scan.
 
 *Search.*
-`searchEvents` is one query over the session's message rows: one `LOWER(COALESCE(message_content, '')) LIKE LOWER(?) ESCAPE '!'` predicate per keyword, joined with `OR` or `AND`, ordered by `seq`.
+`searchEvents` is one query over the session's message rows: one `LOWER(COALESCE(message_content, '')) LIKE LOWER(?) ESCAPE '!'` predicate per keyword, joined with `OR` or `AND`, ordered by `seq`; on Oracle the predicate has no `COALESCE`.
 The database lower-cases both sides, so one set of rules folds the keyword and the text.
 The keyword is bound between two `%`, with `!`, `%` and `_` escaped, and `[` too on SQL Server, so it matches as text.
 A page is read from the first match on: the query is limited to the page and the pages before it, and the repository keeps the page.

@@ -23,6 +23,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import com.zaxxer.hikari.HikariDataSource;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -42,9 +44,9 @@ import org.springframework.ai.session.compaction.WindowCompactionStrategy;
 import org.springframework.ai.test.session.AbstractSessionRepositoryContractTests;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -57,6 +59,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
  * {@code FETCH FIRST} row limit and the {@code CLOB} columns.
  *
  * @author Eunji Park
+ * @author Christian Tzolov
  */
 @Testcontainers
 class JdbcSessionRepositoryOracleIT {
@@ -67,18 +70,28 @@ class JdbcSessionRepositoryOracleIT {
 	/** Oracle allows at most 1000 items in an {@code IN} list. */
 	private static final int MORE_THAN_IN_LIST_ITEMS = 1500;
 
-	private static DriverManagerDataSource dataSource;
+	private static HikariDataSource dataSource;
 
 	private JdbcSessionRepository repository;
 
 	@BeforeAll
 	static void initSchema() {
-		dataSource = new DriverManagerDataSource(oracle.getJdbcUrl(), oracle.getUsername(), oracle.getPassword());
+		// A pool: the listener refuses connections (ORA-12516) when every statement opens
+		// one of its own
+		dataSource = new HikariDataSource();
+		dataSource.setJdbcUrl(oracle.getJdbcUrl());
+		dataSource.setUsername(oracle.getUsername());
+		dataSource.setPassword(oracle.getPassword());
 		ResourceDatabasePopulator populator = new ResourceDatabasePopulator(
 				new ClassPathResource("org/springframework/ai/session/jdbc/schema-oracle.sql"));
 		populator.execute(dataSource);
 		// The script must be safe to re-run (initialize-schema=always).
 		populator.execute(dataSource);
+	}
+
+	@AfterAll
+	static void closeDataSource() {
+		dataSource.close();
 	}
 
 	@BeforeEach
@@ -91,6 +104,25 @@ class JdbcSessionRepositoryOracleIT {
 	void dialectIsDetected() {
 		assertThat(JdbcSessionRepositoryDialect.from(dataSource))
 			.isInstanceOf(OracleJdbcSessionRepositoryDialect.class);
+	}
+
+	@Test
+	void eventSequenceIsOrdered() {
+		// seq is the order of the log; NOORDER, the default, does not keep it across the
+		// instances of a RAC database
+		assertThat(new JdbcTemplate(dataSource).queryForList("SELECT order_flag FROM user_sequences", String.class))
+			.containsExactly("Y");
+	}
+
+	@Test
+	void saveRejectsEmptyIndexedAttribute() {
+		// Oracle stores '' as NULL, which the NOT NULL attr_value column rejects
+		String sessionId = UUID.randomUUID().toString();
+
+		assertThatExceptionOfType(DataIntegrityViolationException.class).isThrownBy(() -> this.repository
+			.save(Session.builder().id(sessionId).metadata(SessionAttributes.PRINCIPAL_NAME, "").build()));
+
+		assertThat(this.repository.findById(sessionId)).isNull();
 	}
 
 	@Test

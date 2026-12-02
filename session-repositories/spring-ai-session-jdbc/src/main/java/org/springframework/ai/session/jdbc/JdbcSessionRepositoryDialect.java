@@ -63,7 +63,8 @@ public interface JdbcSessionRepositoryDialect {
 	 * The clause appended after a query's {@code ORDER BY} to keep at most as many rows
 	 * as its single parameter, bound last. The default, {@code LIMIT ?}, serves
 	 * PostgreSQL, H2, HSQLDB, MySQL and MariaDB; a database without {@code LIMIT} returns
-	 * its own form, such as {@code OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY}.
+	 * its own form: {@code OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY} on SQL Server,
+	 * {@code FETCH FIRST ? ROWS ONLY} on Oracle.
 	 */
 	default String getLimitClause() {
 		return "LIMIT ?";
@@ -76,7 +77,9 @@ public interface JdbcSessionRepositoryDialect {
 	 * keyword and binds each parameter to {@link #toKeywordParameter(String)}. The
 	 * default is a {@code LIKE} with {@code !} as the escape character that lower-cases
 	 * both the {@code message_content} and the parameter in the database, so that the two
-	 * sides are folded by the same rules. It serves every supported database.
+	 * sides are folded by the same rules. It serves every supported database but Oracle,
+	 * where an empty string is a {@code NULL} that a {@code CLOB} cannot be coalesced
+	 * with.
 	 */
 	default String getKeywordPredicate() {
 		return "LOWER(COALESCE(e.message_content, '')) LIKE LOWER(?) ESCAPE '!'";
