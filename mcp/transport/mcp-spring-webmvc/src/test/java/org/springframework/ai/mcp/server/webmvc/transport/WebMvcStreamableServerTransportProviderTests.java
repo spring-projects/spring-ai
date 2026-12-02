@@ -193,4 +193,56 @@ class WebMvcStreamableServerTransportProviderTests {
 			.value(body -> assertThat(body).contains("Session already initialized"));
 	}
 
+	@Test
+	void errorResponseIsJsonRpcErrorWithoutExceptionDetails() {
+		WebMvcStreamableServerTransportProvider provider = WebMvcStreamableServerTransportProvider.builder().build();
+		provider.setSessionFactory(initializeRequest -> {
+			throw new IllegalStateException("The session factory must not be reached");
+		});
+
+		WebTestClient client = MockMvcWebTestClient.bindToRouterFunction(provider.getRouterFunction()).build();
+
+		client.post()
+			.uri("/mcp")
+			.contentType(MediaType.APPLICATION_JSON)
+			.accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+			.header(HttpHeaders.MCP_SESSION_ID, "some-existing-session-id")
+			.bodyValue(INITIALIZE_REQUEST)
+			.exchange()
+			.expectStatus()
+			.isEqualTo(HttpStatus.BAD_REQUEST)
+			.expectBody()
+			.jsonPath("$.jsonrpc")
+			.isEqualTo("2.0")
+			.jsonPath("$.error.code")
+			.isEqualTo(McpSchema.ErrorCodes.INTERNAL_ERROR)
+			.jsonPath("$.error.message")
+			.isEqualTo("Session already initialized")
+			.jsonPath("$.stackTrace")
+			.doesNotExist()
+			.jsonPath("$.cause")
+			.doesNotExist()
+			.jsonPath("$.localizedMessage")
+			.doesNotExist();
+	}
+
+	@Test
+	void invalidMessageResponseIsJsonRpcErrorWithNullId() {
+		WebMvcStreamableServerTransportProvider provider = WebMvcStreamableServerTransportProvider.builder().build();
+		WebTestClient client = MockMvcWebTestClient.bindToRouterFunction(provider.getRouterFunction()).build();
+
+		client.post()
+			.uri("/mcp")
+			.contentType(MediaType.APPLICATION_JSON)
+			.accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+			.header(HttpHeaders.MCP_SESSION_ID, "some-existing-session-id")
+			.bodyValue("{not json")
+			.exchange()
+			.expectBody(String.class)
+			.value(body -> assertThat(body).contains("\"jsonrpc\":\"2.0\"")
+				.contains("\"id\":null")
+				.contains("\"error\":{\"code\":-32600")
+				.doesNotContain("stackTrace"));
+	}
+
 }

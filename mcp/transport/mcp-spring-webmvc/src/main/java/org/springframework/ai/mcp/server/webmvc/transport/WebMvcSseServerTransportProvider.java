@@ -398,9 +398,9 @@ public final class WebMvcSseServerTransportProvider implements McpServerTranspor
 
 		if (request.param(SESSION_ID).isEmpty()) {
 			return ServerResponse.badRequest()
-				.body(McpError.builder(McpSchema.ErrorCodes.METHOD_NOT_FOUND)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.METHOD_NOT_FOUND)
 					.message("Session ID missing in message endpoint")
-					.build());
+					.build()));
 		}
 
 		String sessionId = request.param(SESSION_ID).get();
@@ -408,9 +408,9 @@ public final class WebMvcSseServerTransportProvider implements McpServerTranspor
 
 		if (session == null) {
 			return ServerResponse.status(HttpStatus.NOT_FOUND)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Session not found: " + sessionId)
-					.build());
+					.build()));
 		}
 
 		try {
@@ -432,16 +432,18 @@ public final class WebMvcSseServerTransportProvider implements McpServerTranspor
 				logger.error("Failed to deserialize message: " + e.getMessage());
 			}
 			return ServerResponse.badRequest()
-				.body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Invalid message format").build());
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
+					.message("Invalid message format")
+					.build()));
 		}
 		catch (Exception e) {
 			if (logger.isErrorEnabled()) {
 				logger.error("Error handling message: " + e.getMessage());
 			}
 			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Internal server error. Check server logs for details.")
-					.build());
+					.build()));
 		}
 	}
 

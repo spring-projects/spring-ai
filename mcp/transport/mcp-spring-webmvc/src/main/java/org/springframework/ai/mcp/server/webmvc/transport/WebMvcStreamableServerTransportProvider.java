@@ -435,9 +435,9 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 		if (!acceptHeaders.contains(MediaType.TEXT_EVENT_STREAM)
 				|| !acceptHeaders.contains(MediaType.APPLICATION_JSON)) {
 			return ServerResponse.badRequest()
-				.body(McpError.builder(McpSchema.ErrorCodes.METHOD_NOT_FOUND)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.METHOD_NOT_FOUND)
 					.message("Invalid Accept headers. Expected TEXT_EVENT_STREAM and APPLICATION_JSON")
-					.build());
+					.build()));
 		}
 
 		McpTransportContext transportContext = this.contextExtractor.extract(request);
@@ -455,9 +455,9 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 			// Handle other messages that require a session
 			if (!hasMcpSessionIdHeader(request)) {
 				return ServerResponse.badRequest()
-					.body(McpError.builder(McpSchema.ErrorCodes.METHOD_NOT_FOUND)
+					.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.METHOD_NOT_FOUND)
 						.message("Session ID missing")
-						.build());
+						.build()));
 			}
 
 			String sessionId = request.headers().header(HttpHeaders.MCP_SESSION_ID).get(0);
@@ -465,9 +465,9 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 
 			if (session == null || sessionId == null) {
 				return ServerResponse.status(HttpStatus.NOT_FOUND)
-					.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+					.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 						.message("Session not found: " + sessionId)
-						.build());
+						.build()));
 			}
 
 			touchSession(sessionId);
@@ -516,9 +516,9 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 			}
 			else {
 				return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-					.body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
+					.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
 						.message("Unknown message type")
-						.build());
+						.build()));
 			}
 		}
 		catch (IllegalArgumentException | IOException e) {
@@ -526,16 +526,18 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 				logger.error("Failed to deserialize message: " + e.getMessage());
 			}
 			return ServerResponse.badRequest()
-				.body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Invalid message format").build());
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
+					.message("Invalid message format")
+					.build()));
 		}
 		catch (Exception e) {
 			if (logger.isErrorEnabled()) {
 				logger.error("Error handling message: " + e.getMessage());
 			}
 			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Internal server error. Check server logs for details.")
-					.build());
+					.build()));
 		}
 	}
 
@@ -587,9 +589,9 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 				logger.error("Failed to delete session " + sessionId + ": " + e.getMessage());
 			}
 			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Internal server error. Check server logs for details.")
-					.build());
+					.build()));
 		}
 	}
 
@@ -600,21 +602,21 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 		var sf = this.sessionFactory;
 		if (sf == null) {
 			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("SessionFactory not configured")
-					.build());
+					.build()));
 		}
 		if (hasMcpSessionIdHeader) {
 			return ServerResponse.status(HttpStatus.BAD_REQUEST)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Session already initialized")
-					.build());
+					.build()));
 		}
 		if (this.sessions.size() >= this.maxSessions) {
 			return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Max number of sessions reached")
-					.build());
+					.build()));
 		}
 		McpStreamableServerSession.McpStreamableServerSessionInit init = sf.startSession(initializeRequest);
 		this.sessions.put(init.session().getId(), init.session());
@@ -635,9 +637,9 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 				logger.error("Failed to initialize session: " + e.getMessage());
 			}
 			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.body(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Internal server error. Check server logs for details.")
-					.build());
+					.build()));
 		}
 	}
 

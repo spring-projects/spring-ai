@@ -425,18 +425,18 @@ public final class WebFluxSseServerTransportProvider implements McpServerTranspo
 
 		if (request.queryParam("sessionId").isEmpty()) {
 			return ServerResponse.badRequest()
-				.bodyValue(McpError.builder(McpSchema.ErrorCodes.METHOD_NOT_FOUND)
+				.bodyValue(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.METHOD_NOT_FOUND)
 					.message("Session ID missing in message endpoint")
-					.build());
+					.build()));
 		}
 
 		McpServerSession session = this.sessions.get(request.queryParam("sessionId").get());
 
 		if (session == null) {
 			return ServerResponse.status(HttpStatus.NOT_FOUND)
-				.bodyValue(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.bodyValue(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Session not found: " + request.queryParam("sessionId").get())
-					.build());
+					.build()));
 		}
 
 		McpTransportContext transportContext = this.contextExtractor.extract(request);
@@ -452,9 +452,9 @@ public final class WebFluxSseServerTransportProvider implements McpServerTranspo
 					// - the error is signalled on the SSE connection
 					// return ServerResponse.ok().build();
 					return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-						.bodyValue(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+						.bodyValue(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 							.message("Internal server error. Check server logs for details.")
-							.build());
+							.build()));
 				});
 			}
 			catch (IllegalArgumentException | IOException e) {
@@ -462,9 +462,9 @@ public final class WebFluxSseServerTransportProvider implements McpServerTranspo
 					logger.error("Failed to deserialize message: " + e.getMessage());
 				}
 				return ServerResponse.badRequest()
-					.bodyValue(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
+					.bodyValue(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
 						.message("Invalid message format")
-						.build());
+						.build()));
 			}
 		}).contextWrite(ctx -> ctx.put(McpTransportContext.KEY, transportContext));
 	}

@@ -333,9 +333,9 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 				}
 				if (!hasMcpSessionIdHeader(request)) {
 					return ServerResponse.badRequest()
-						.bodyValue(McpError.builder(McpSchema.ErrorCodes.METHOD_NOT_FOUND)
+						.bodyValue(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.METHOD_NOT_FOUND)
 							.message("Session ID missing")
-							.build());
+							.build()));
 				}
 
 				String sessionId = request.headers().asHttpHeaders().getFirst(HttpHeaders.MCP_SESSION_ID);
@@ -343,9 +343,9 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 
 				if (session == null || sessionId == null) {
 					return ServerResponse.status(HttpStatus.NOT_FOUND)
-						.bodyValue(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+						.bodyValue(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 							.message("Session not found: " + sessionId)
-							.build());
+							.build()));
 				}
 
 				touchSession(sessionId);
@@ -374,9 +374,9 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 				}
 				else {
 					return ServerResponse.badRequest()
-						.bodyValue(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
+						.bodyValue(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
 							.message("Unknown message type")
-							.build());
+							.build()));
 				}
 			}
 			catch (IllegalArgumentException | IOException e) {
@@ -384,9 +384,9 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 					logger.error("Failed to deserialize message: " + e.getMessage());
 				}
 				return ServerResponse.badRequest()
-					.bodyValue(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
+					.bodyValue(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
 						.message("Invalid message format")
-						.build());
+						.build()));
 			}
 		})
 			.switchIfEmpty(ServerResponse.badRequest().build())
@@ -438,21 +438,21 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 			final boolean hasMcpSessionIdHeader) {
 		if (this.sessionFactory == null) {
 			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.bodyValue(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.bodyValue(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Session factory not initialized")
-					.build());
+					.build()));
 		}
 		if (hasMcpSessionIdHeader) {
 			return ServerResponse.status(HttpStatus.BAD_REQUEST)
-				.bodyValue(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.bodyValue(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Session already initialized")
-					.build());
+					.build()));
 		}
 		if (this.sessions.size() >= this.maxSessions) {
 			return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
-				.bodyValue(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.bodyValue(JsonRpcErrors.of(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
 					.message("Max number of sessions reached")
-					.build());
+					.build()));
 		}
 		var typeReference = new TypeRef<McpSchema.InitializeRequest>() {
 		};
