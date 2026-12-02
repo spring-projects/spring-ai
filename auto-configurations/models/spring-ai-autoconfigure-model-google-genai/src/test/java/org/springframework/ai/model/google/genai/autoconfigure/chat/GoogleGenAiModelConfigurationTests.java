@@ -106,13 +106,27 @@ class GoogleGenAiModelConfigurationTests {
 	}
 
 	@Test
+	void apiKeyClientUsesTheBetaApiVersionUnlessTheEnvironmentNamesOne() {
+		assertThat(apiVersion(GoogleGenAiChatAutoConfiguration
+			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), null))).contains("v1beta");
+		assertThat(apiVersion(GoogleGenAiChatAutoConfiguration
+			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), " "))).contains("v1beta");
+
+		// The SDK reads the variable itself, so the client is left as the SDK builds it.
+		Client plainClient = Client.builder().apiKey("test-key").vertexAI(false).build();
+		assertThat(apiVersion(GoogleGenAiChatAutoConfiguration
+			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), "v1")))
+			.isEqualTo(apiVersion(plainClient));
+	}
+
+	@Test
 	void apiKeyClientForVertexAiKeepsTheApiVersionOfTheSdk() {
 		Client.Builder expressMode = Client.builder().apiKey("test-key").vertexAI(true);
 
 		Client client = GoogleGenAiChatAutoConfiguration.apiKeyClient(expressMode);
 
 		assertThat(client.vertexAI()).isTrue();
-		assertThat(apiVersion(client)).isEqualTo(apiVersion(expressMode.build())).isNotEqualTo(Optional.of("v1beta"));
+		assertThat(apiVersion(client)).isEqualTo(apiVersion(expressMode.build()));
 	}
 
 	private static Optional<String> apiVersion(Client client) {

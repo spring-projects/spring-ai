@@ -39,12 +39,14 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.StringUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Tests that every auto-configured Gemini Developer API client asks for the
- * {@code v1beta} version of the API, which the SDK no longer defaults to.
+ * {@code v1beta} version of the API, which the SDK no longer defaults to, when the
+ * environment of the SDK names no version.
  *
  * @author Christian Tzolov
  */
@@ -93,8 +95,10 @@ class GoogleGenAiApiVersionTests {
 
 		contextRunner.run(context -> {
 			Client genAiClient = client.apply(context);
-			// The environment of the SDK can turn an API-key client into a Vertex AI one.
+			// The environment of the SDK can turn an API-key client into a Vertex AI one,
+			// or name another version.
 			Assumptions.assumeThat(genAiClient.vertexAI()).isFalse();
+			Assumptions.assumeThat(StringUtils.hasText(System.getenv("GOOGLE_GENAI_API_VERSION"))).isFalse();
 			assertThat(apiVersion(genAiClient)).contains("v1beta");
 		});
 	}

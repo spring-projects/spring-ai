@@ -25,6 +25,7 @@ import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.StringUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -123,11 +124,27 @@ class GoogleGenAiImageConnectionDetailsTests {
 	@Test
 	void apiKeyClientIsBuiltForTheBetaApiVersion() {
 		Client client = GoogleGenAiImageConnectionDetails.builder().apiKey("test-key").build().getGenAiClient();
-		// The environment of the SDK can turn an API-key client into a Vertex AI one.
+		// The environment of the SDK can turn an API-key client into a Vertex AI one,
+		// or name another version.
 		Assumptions.assumeThat(client.vertexAI()).isFalse();
+		Assumptions.assumeThat(StringUtils.hasText(System.getenv("GOOGLE_GENAI_API_VERSION"))).isFalse();
 
 		// The SDK defaults to v1, which doesn't serve every model and feature.
 		assertThat(apiVersion(client)).contains("v1beta");
+	}
+
+	@Test
+	void apiKeyClientUsesTheBetaApiVersionUnlessTheEnvironmentNamesOne() {
+		assertThat(apiVersion(GoogleGenAiImageConnectionDetails
+			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), null))).contains("v1beta");
+		assertThat(apiVersion(GoogleGenAiImageConnectionDetails
+			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), " "))).contains("v1beta");
+
+		// The SDK reads the variable itself, so the client is left as the SDK builds it.
+		Client plainClient = Client.builder().apiKey("test-key").vertexAI(false).build();
+		assertThat(apiVersion(GoogleGenAiImageConnectionDetails
+			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), "v1")))
+			.isEqualTo(apiVersion(plainClient));
 	}
 
 	@Test
@@ -137,7 +154,7 @@ class GoogleGenAiImageConnectionDetailsTests {
 		Client client = GoogleGenAiImageConnectionDetails.apiKeyClient(expressMode);
 
 		assertThat(client.vertexAI()).isTrue();
-		assertThat(apiVersion(client)).isEqualTo(apiVersion(expressMode.build())).isNotEqualTo(Optional.of("v1beta"));
+		assertThat(apiVersion(client)).isEqualTo(apiVersion(expressMode.build()));
 	}
 
 	@Test
