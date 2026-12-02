@@ -136,6 +136,31 @@ public final class JsonSchemaUtils {
 		}
 	}
 
+	/**
+	 * Whether the given schema contains a {@code "$ref": "#"} reference to its own root.
+	 * <p>
+	 * victools references a self-referencing main type this way. Once such a schema is
+	 * inlined into another schema, {@code "#"} points at the outer root instead, so it
+	 * has to be generated with the main type as a definition.
+	 * @param schema the schema to check
+	 * @return {@code true} if the schema references its own root
+	 * @since 2.1.1
+	 */
+	public static boolean containsRootRef(JsonNode schema) {
+		if (schema.isObject()) {
+			JsonNode refNode = schema.get("$ref");
+			if (refNode != null && refNode.isString() && "#".equals(refNode.asString())) {
+				return true;
+			}
+		}
+		for (JsonNode child : schema) {
+			if (containsRootRef(child)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static String uniqueDefsKey(ObjectNode rootDefs, String base, Set<String> batchKeys) {
 		int suffix = 2;
 		String candidate;

@@ -75,6 +75,13 @@ public final class McpJsonSchemaGenerator {
 	 */
 	private static final SchemaGenerator SUBTYPE_SCHEMA_GENERATOR;
 
+	/**
+	 * Schema generator for self-referencing method parameter types. victools refers to
+	 * the main type as {@code "#"}, which would point at the method input schema once the
+	 * parameter schema is inlined, so the main type is generated as a definition instead.
+	 */
+	private static final SchemaGenerator SELF_REFERENCING_SUBTYPE_SCHEMA_GENERATOR;
+
 	private static final Map<Method, String> methodSchemaCache = new ConcurrentReferenceHashMap<>(256);
 
 	private static final Map<Type, String> typeSchemaCache = new ConcurrentReferenceHashMap<>(256);
@@ -107,6 +114,9 @@ public final class McpJsonSchemaGenerator {
 		SchemaGeneratorConfig subtypeConfig = subtypeConfigBuilder.build();
 
 		SUBTYPE_SCHEMA_GENERATOR = new SchemaGenerator(subtypeConfig);
+
+		SELF_REFERENCING_SUBTYPE_SCHEMA_GENERATOR = new SchemaGenerator(
+				subtypeConfigBuilder.with(Option.DEFINITION_FOR_MAIN_SCHEMA).build());
 	}
 
 	private McpJsonSchemaGenerator() {
@@ -192,6 +202,9 @@ public final class McpJsonSchemaGenerator {
 				required.add(parameterName);
 			}
 			ObjectNode parameterNode = SUBTYPE_SCHEMA_GENERATOR.generateSchema(parameterType);
+			if (JsonSchemaUtils.containsRootRef(parameterNode)) {
+				parameterNode = SELF_REFERENCING_SUBTYPE_SCHEMA_GENERATOR.generateSchema(parameterType);
+			}
 			// victools generates self-contained schemas where $defs and the $ref
 			// pointers into them are rooted at the sub-schema. Inlining the
 			// sub-schema under properties.<paramName> re-parents existing
