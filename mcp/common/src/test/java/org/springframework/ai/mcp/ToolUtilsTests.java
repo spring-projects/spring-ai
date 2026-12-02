@@ -23,9 +23,11 @@ import java.util.Locale;
 import java.util.Map;
 
 import io.modelcontextprotocol.client.McpSyncClient;
+import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpAsyncServerExchange;
 import io.modelcontextprotocol.server.McpServerFeatures.AsyncToolSpecification;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
+import io.modelcontextprotocol.server.McpStatelessServerFeatures;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
@@ -37,6 +39,7 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import org.junit.jupiter.api.Test;
 import reactor.test.StepVerifier;
 
+import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.DefaultToolDefinition;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -331,6 +334,40 @@ class ToolUtilsTests {
 		assertThat(toolSpecifications).hasSize(2);
 		assertThat(toolSpecifications.get(0).tool().name()).isEqualTo("test1");
 		assertThat(toolSpecifications.get(1).tool().name()).isEqualTo("test2");
+	}
+
+	@Test
+	void getMcpExchangeShouldReturnEmptyForStatelessToolSpecification() {
+		ToolCallback callback = mock(ToolCallback.class);
+		ToolDefinition definition = DefaultToolDefinition.builder()
+			.name("test")
+			.description("Test tool")
+			.inputSchema("{}")
+			.build();
+		when(callback.getToolDefinition()).thenReturn(definition);
+		when(callback.call(anyString(), any())).thenAnswer(invocation -> {
+			ToolContext toolContext = invocation.getArgument(1);
+			return "exchange present: " + McpToolUtils.getMcpExchange(toolContext).isPresent();
+		});
+
+		McpStatelessServerFeatures.SyncToolSpecification toolSpecification = McpToolUtils
+			.toStatelessSyncToolSpecification(callback, null);
+
+		CallToolResult result = toolSpecification.callHandler()
+			.apply(McpTransportContext.EMPTY, McpSchema.CallToolRequest.builder("test").arguments(Map.of()).build());
+		TextContent content = (TextContent) result.content().get(0);
+		assertThat(result.isError()).isFalse();
+		assertThat(content.text()).isEqualTo("exchange present: false");
+	}
+
+	@Test
+	void getMcpExchangeShouldReturnExchangeFromToolContext() {
+		McpSyncServerExchange exchange = mock(McpSyncServerExchange.class);
+
+		assertThat(McpToolUtils
+			.getMcpExchange(new ToolContext(Map.of(McpToolUtils.TOOL_CONTEXT_MCP_EXCHANGE_KEY, exchange))))
+			.contains(exchange);
+		assertThat(McpToolUtils.getMcpExchange(new ToolContext(Map.of()))).isEmpty();
 	}
 
 	private ToolCallback createMockToolCallback(String name, String result) {
