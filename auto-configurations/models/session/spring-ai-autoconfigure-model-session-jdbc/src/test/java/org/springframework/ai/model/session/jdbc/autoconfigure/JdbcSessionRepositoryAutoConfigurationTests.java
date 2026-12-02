@@ -16,12 +16,19 @@
 
 package org.springframework.ai.model.session.jdbc.autoconfigure;
 
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.sql.DataSource;
 
 import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.model.session.autoconfigure.SessionServiceAutoConfiguration;
@@ -31,6 +38,7 @@ import org.springframework.ai.session.SessionEvent;
 import org.springframework.ai.session.SessionRepository;
 import org.springframework.ai.session.SessionService;
 import org.springframework.ai.session.jdbc.JdbcSessionRepository;
+import org.springframework.ai.session.jdbc.PostgresJdbcSessionRepositoryDialect;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
@@ -40,6 +48,7 @@ import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -51,6 +60,7 @@ import org.springframework.transaction.support.AbstractPlatformTransactionManage
 import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.spy;
@@ -215,12 +225,74 @@ class JdbcSessionRepositoryAutoConfigurationTests {
 	}
 
 	@Test
+	void builderCustomizerSetsJsonMapper() {
+		// An indenting mapper shows in the JSON the repository stores
+		JsonMapper indenting = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
+		this.contextRunner
+			.withBean(JdbcSessionRepositoryBuilderCustomizer.class, () -> builder -> builder.jsonMapper(indenting))
+			.run(context -> {
+				context.getBean(SessionRepository.class)
+					.save(Session.builder().id("s-json").metadata("tenant", "acme").build());
+
+				assertThat(context.getBean(JdbcTemplate.class)
+					.queryForObject("SELECT metadata FROM AI_SESSION WHERE id = 's-json'", String.class))
+					.contains("\n");
+			});
+	}
+
+	@Test
+	void builderCustomizersApplyInOrderAfterTheAutoConfiguration() {
+		this.contextRunner.withUserConfiguration(ApplicationJdbcConfiguration.class, CustomizersConfiguration.class)
+			.run(context -> {
+				context.getBean(SessionRepository.class).save(Session.builder().id("s-customized").build());
+
+				CustomizersConfiguration customizers = context.getBean(CustomizersConfiguration.class);
+				assertThat(customizers.applied).containsExactly("first", "second");
+				// The manager a customizer set replaces the one the auto-configuration
+				// took from the application
+				assertThat(customizers.transactions).hasPositiveValue();
+				assertThat(context.getBean(ApplicationJdbcConfiguration.class).transactions).hasValue(0);
+			});
+	}
+
+	@Test
+	void builderCustomizerSetsDialectOfDatabaseWithoutOne() throws SQLException {
+		// The dialect is detected when the repository is built, so a customizer can
+		// name one for a database the detection rejects
+		DataSource dataSource = dataSourceReporting("Some Database");
+		ApplicationContextRunner runner = new ApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(JdbcSessionRepositoryAutoConfiguration.class))
+			.withPropertyValues(JdbcSessionRepositoryProperties.CONFIG_PREFIX + ".initialize-schema=never")
+			.withBean(DataSource.class, () -> dataSource);
+
+		runner.run(context -> {
+			assertThat(context).hasFailed();
+			assertThat(context.getStartupFailure()).rootCause()
+				.hasMessageContaining("No JdbcSessionRepositoryDialect for database 'Some Database'");
+		});
+		runner
+			.withBean(JdbcSessionRepositoryBuilderCustomizer.class,
+					() -> builder -> builder.dialect(new PostgresJdbcSessionRepositoryDialect()))
+			.run(context -> assertThat(context).hasNotFailed().hasSingleBean(JdbcSessionRepository.class));
+	}
+
+	@Test
 	void defaultProperties() {
 		var props = new JdbcSessionRepositoryProperties();
 		assertThat(props.getIndexedAttributes()).isEmpty();
 		assertThat(props.getInitializeSchema()).isEqualTo(DatabaseInitializationMode.EMBEDDED);
 		assertThat(props.getDefaultSchemaLocation())
 			.isEqualTo("classpath:org/springframework/ai/session/jdbc/schema-@@platform@@.sql");
+	}
+
+	private static DataSource dataSourceReporting(String productName) throws SQLException {
+		DatabaseMetaData metaData = mock(DatabaseMetaData.class);
+		given(metaData.getDatabaseProductName()).willReturn(productName);
+		Connection connection = mock(Connection.class);
+		given(connection.getMetaData()).willReturn(metaData);
+		DataSource dataSource = mock(DataSource.class);
+		given(dataSource.getConnection()).willReturn(connection);
+		return dataSource;
 	}
 
 	@Configuration(proxyBeanMethods = false)
@@ -249,6 +321,37 @@ class JdbcSessionRepositoryAutoConfigurationTests {
 				protected void doRollback(DefaultTransactionStatus status) {
 				}
 			};
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class CustomizersConfiguration {
+
+		final List<String> applied = new CopyOnWriteArrayList<>();
+
+		final AtomicInteger transactions = new AtomicInteger();
+
+		// Declared before the first one: the order decides, not the declaration
+		@Bean
+		@Order(2)
+		JdbcSessionRepositoryBuilderCustomizer second(DataSource dataSource) {
+			return builder -> {
+				this.applied.add("second");
+				builder.transactionManager(new DataSourceTransactionManager(dataSource) {
+					@Override
+					protected void doBegin(Object transaction, TransactionDefinition definition) {
+						CustomizersConfiguration.this.transactions.incrementAndGet();
+						super.doBegin(transaction, definition);
+					}
+				});
+			};
+		}
+
+		@Bean
+		@Order(1)
+		JdbcSessionRepositoryBuilderCustomizer first() {
+			return builder -> this.applied.add("first");
 		}
 
 	}
