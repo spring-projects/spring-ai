@@ -75,7 +75,7 @@ class McpClientModernStdioAutoConfigurationTests {
 					McpToolCallbackAutoConfiguration.class, McpClientModernAutoConfiguration.class));
 
 	@Test
-	void aModernStdioConnectionListsAndCallsTheToolsOfItsServerProcess() {
+	void modernStdioConnectionListsAndCallsTheToolsOfItsServerProcess() {
 		this.contextRunner.withPropertyValues(testServer("files", "protocol=MODERN")).run(context -> {
 			assertThat(context).hasNotFailed();
 
@@ -91,7 +91,7 @@ class McpClientModernStdioAutoConfigurationTests {
 	}
 
 	@Test
-	void aModernStdioConnectionWorksWithTheAsynchronousClientType() {
+	void modernStdioConnectionWorksWithTheAsynchronousClientType() {
 		this.contextRunner.withPropertyValues("spring.ai.mcp.client.type=ASYNC")
 			.withPropertyValues(testServer("files", "protocol=MODERN"))
 			.run(context -> {
@@ -154,7 +154,7 @@ class McpClientModernStdioAutoConfigurationTests {
 	}
 
 	@Test
-	void aTransportBeanOfTheApplicationIsServedNextToTheConfiguredConnections() {
+	void transportBeanOfTheApplicationIsServedNextToTheConfiguredConnections() {
 		this.contextRunner.withUserConfiguration(ApplicationTransportConfiguration.class)
 			.withPropertyValues(testServer("files", "protocol=MODERN"))
 			.run(context -> {
@@ -174,11 +174,7 @@ class McpClientModernStdioAutoConfigurationTests {
 			ToolCallbackProvider provider = context.getBean(ToolCallbackProvider.class);
 			assertThat(names(provider.getToolCallbacks())).contains("files_echo");
 
-			List<ProcessHandle> serverProcesses = startedSince(before);
-			assertThat(serverProcesses).hasSize(1);
-			serverProcesses.forEach(ProcessHandle::destroy);
-			await().atMost(Duration.ofSeconds(10))
-				.untilAsserted(() -> assertThat(serverProcesses).noneMatch(ProcessHandle::isAlive));
+			endServerProcesses(before);
 
 			// As for a server that cannot be reached: no failure, and no new process.
 			assertThat(provider.getToolCallbacks()).isEmpty();
@@ -188,7 +184,52 @@ class McpClientModernStdioAutoConfigurationTests {
 	}
 
 	@Test
-	void aServerProcessThatCannotBeStartedFailsTheStartup() {
+	void listeningSharedClientDropsItsKeptListingWhenTheServerProcessEnds(CapturedOutput output) {
+		Set<Long> before = childProcessIds();
+
+		this.contextRunner.withUserConfiguration(RecordingListenerConfiguration.class)
+			.withPropertyValues(testServer("files", "protocol=MODERN", "client-scope=SHARED", "listen=true"))
+			.run(context -> {
+				RecordingListener listener = context.getBean(RecordingListener.class);
+				await().atMost(Duration.ofSeconds(10))
+					.untilAsserted(() -> assertThat(listener.heard).contains("established files"));
+
+				// The shared client keeps the private listing of the server for a minute.
+				ToolCallbackProvider provider = context.getBean(ToolCallbackProvider.class);
+				assertThat(names(provider.getToolCallbacks())).contains("files_echo");
+
+				endServerProcesses(before);
+
+				// The listen stream ends with the process, which drops the kept listing.
+				await().atMost(Duration.ofSeconds(10))
+					.untilAsserted(() -> assertThat(provider.getToolCallbacks()).isEmpty());
+				assertThat(output).contains("The MCP server of the connection 'files' cannot be reached");
+			});
+	}
+
+	@Test
+	void sharedClientThatDoesNotListenOffersItsKeptListingAfterTheServerProcessEnded(CapturedOutput output) {
+		Set<Long> before = childProcessIds();
+
+		this.contextRunner.withPropertyValues(testServer("files", "protocol=MODERN", "client-scope=SHARED"))
+			.run(context -> {
+				ToolCallbackProvider provider = context.getBean(ToolCallbackProvider.class);
+				assertThat(names(provider.getToolCallbacks())).contains("files_echo");
+
+				endServerProcesses(before);
+
+				// Nothing tells the shared client that the process ended, so the listing
+				// it keeps for a minute is still offered, and a call of a tool fails.
+				ToolCallback[] tools = provider.getToolCallbacks();
+				assertThat(names(tools)).contains("files_echo");
+				assertThatThrownBy(() -> callback(tools, "files_echo").call("{\"text\":\"hello\"}"))
+					.hasStackTraceContaining("The server process of the MCP connection 'files' has ended");
+				assertThat(output).doesNotContain("The MCP server of the connection 'files' cannot be reached");
+			});
+	}
+
+	@Test
+	void serverProcessThatCannotBeStartedFailsTheStartup() {
 		this.contextRunner.withPropertyValues(FILES + "command=/no/such/mcp-server-command", FILES + "protocol=MODERN")
 			.run(context -> assertThat(context).hasFailed()
 				.getFailure()
@@ -217,7 +258,7 @@ class McpClientModernStdioAutoConfigurationTests {
 	}
 
 	@Test
-	void aModernConnectionOfTheServersConfigurationResourceIsServed(@TempDir Path directory) throws IOException {
+	void modernConnectionOfTheServersConfigurationResourceIsServed(@TempDir Path directory) throws IOException {
 		List<String> command = ModernStdioTestServer.command();
 		Path serversConfiguration = directory.resolve("mcp-servers.json");
 		Files.writeString(serversConfiguration,
@@ -262,7 +303,7 @@ class McpClientModernStdioAutoConfigurationTests {
 	}
 
 	@Test
-	void aNameUsedByAModernConnectionOfBothTransportsFailsTheStartup() {
+	void nameUsedByAModernConnectionOfBothTransportsFailsTheStartup() {
 		Set<Long> before = childProcessIds();
 
 		this.contextRunner.withPropertyValues(testServer("files", "protocol=MODERN"))
@@ -279,7 +320,7 @@ class McpClientModernStdioAutoConfigurationTests {
 	}
 
 	@Test
-	void aLegacyStdioConnectionThatSetsListenIsWarnedAbout(CapturedOutput output) {
+	void legacyStdioConnectionThatSetsListenIsWarnedAbout(CapturedOutput output) {
 		this.contextRunner
 			.withPropertyValues("spring.ai.mcp.client.initialized=false", FILES + "command=echo", FILES + "listen=true")
 			.run(context -> {
@@ -321,6 +362,18 @@ class McpClientModernStdioAutoConfigurationTests {
 			.filter(process -> !before.contains(process.pid()))
 			.filter(ProcessHandle::isAlive)
 			.toList();
+	}
+
+	/**
+	 * Ends the server processes that were started since the given child processes were
+	 * recorded, and waits until they are gone.
+	 */
+	private static void endServerProcesses(Set<Long> before) {
+		List<ProcessHandle> serverProcesses = startedSince(before);
+		assertThat(serverProcesses).hasSize(1);
+		serverProcesses.forEach(ProcessHandle::destroy);
+		await().atMost(Duration.ofSeconds(10))
+			.untilAsserted(() -> assertThat(serverProcesses).noneMatch(ProcessHandle::isAlive));
 	}
 
 	private static List<String> names(ToolCallback[] tools) {

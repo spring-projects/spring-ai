@@ -657,7 +657,9 @@ A local server process usually works under the single identity of the applicatio
 * *Identity:* there are no HTTP requests, so the `McpHttpRequestCustomizer` beans and the `McpHttpAuthorizationErrorHandler` bean do not apply.
 Pass the credentials that the server needs in the `env` of the connection.
 * *A server process that ends:* it is not started again.
-Its tools are left out, as those of a server that cannot be reached, and the tools of the other connections stay usable.
+The next tool listing that asks the server leaves its tools out, as those of a server that cannot be reached, and the tools of the other connections stay usable.
+A kept tool listing, see <<Tool Listings>>, offers the tools until its `ttlMs` has passed or it is dropped, and a call of one of them fails.
+With `listen=true` the kept listing is dropped as soon as the process ends, because the listen stream ends with it.
 
 `McpClientCustomizer<StdioMcpClientTransport.Builder>` beans customize the transport of a connection before its server process is started.
 The following example sends what the server process writes to its standard error, which the SDK logs at `INFO` level by default, to a logger of the application:

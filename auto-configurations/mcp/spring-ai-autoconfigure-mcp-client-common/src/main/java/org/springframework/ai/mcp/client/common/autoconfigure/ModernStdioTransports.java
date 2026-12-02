@@ -132,9 +132,11 @@ final class ModernStdioTransports implements AutoCloseable {
 
 	/**
 	 * Reports a server process that has ended as an I/O failure, as a server that refuses
-	 * the connection is reported for Streamable HTTP. The tool callback provider then
-	 * leaves the tools of the connection out, and the tools of the other connections stay
-	 * usable. The process is not started again.
+	 * the connection is reported for Streamable HTTP. A tool listing that asks the server
+	 * then leaves the tools of the connection out, and the tools of the other connections
+	 * stay usable. A kept listing does not ask the server: it offers the tools until it
+	 * expires or is dropped, which the end of a listen stream does when the process ends.
+	 * The process is not started again.
 	 */
 	private static final class EndedProcessAwareTransport implements McpClientTransport {
 
