@@ -16,6 +16,7 @@
 
 package org.springframework.ai.util.json.schema;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,7 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
 
+import org.springframework.ai.util.JacksonUtils;
 import org.springframework.ai.util.JsonHelper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +45,36 @@ import static org.assertj.core.api.Assertions.assertThat;
 class JsonSchemaUtilsTests {
 
 	private static final JsonHelper jsonHelper = new JsonHelper();
+
+	@Test
+	void keepRecursiveDefinitionsScopedToTheirParameter() {
+		String parameterName = "root/~ #";
+		ObjectNode root = JacksonUtils.getDefaultJsonMapper().createObjectNode();
+		ObjectNode parameter = jsonHelper.fromJson("""
+				{
+					"$defs": {
+						"Branch": {"properties": {"back": {"$ref": "#/$defs/Back"}}},
+						"Back": {"properties": {"parent": {"$ref": "#"}}}
+					},
+					"properties": {"branch": {"$ref": "#/$defs/Branch"}},
+					"examples": [{"$ref": "#"}]
+				}
+				""", ObjectNode.class);
+
+		ObjectNode properties = root.putObject("properties");
+		ObjectNode other = parameter.deepCopy();
+		other.withObjectProperty("properties").putObject("code").put("type", "integer");
+		JsonSchemaUtils.resolveParameterReferences(root, "other", other, true);
+		properties.set("other", other);
+		JsonSchemaUtils.resolveParameterReferences(root, parameterName, parameter, true);
+		properties.set(parameterName, parameter);
+
+		String branchRef = parameter.at("/properties/branch/$ref").asString();
+		String backRef = root.at(URI.create(branchRef).getFragment()).at("/properties/back/$ref").asString();
+		String parentRef = root.at(URI.create(backRef).getFragment()).at("/properties/parent/$ref").asString();
+		assertThat(root.at(URI.create(parentRef).getFragment())).isEqualTo(parameter);
+		assertThat(parameter.at("/examples/0/$ref").asString()).isEqualTo("#");
+	}
 
 	/**
 	 * Test that a schema with only "type": "object" and no "properties" field is
