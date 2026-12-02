@@ -191,6 +191,24 @@ class SessionMemoryAdvisorTests {
 		assertThat(events.get(1).getMessage().getText()).isEqualTo("Hi there");
 	}
 
+	@Test
+	void streamWhoseChunksLackTheSessionIdStoresTheReply() {
+		ChatClientRequest request = buildRequest(this.sessionId, "Hello?");
+		StreamAdvisorChain chain = mock(StreamAdvisorChain.class);
+		// A downstream advisor that rebuilds the response without copying the context
+		ChatClientResponse chunk = ChatClientResponse.builder()
+			.chatResponse(new ChatResponse(List.of(new Generation(new AssistantMessage("Hi there")))))
+			.context(Map.of("other", "value"))
+			.build();
+		when(chain.nextStream(any())).thenReturn(Flux.just(chunk));
+
+		this.advisor.adviseStream(request, chain).collectList().block();
+
+		List<SessionEvent> events = this.sessionService.getEvents(this.sessionId);
+		assertThat(events).hasSize(2);
+		assertThat(events.get(1).getMessage().getText()).isEqualTo("Hi there");
+	}
+
 	// --- Full round-trip ---
 
 	@Test
