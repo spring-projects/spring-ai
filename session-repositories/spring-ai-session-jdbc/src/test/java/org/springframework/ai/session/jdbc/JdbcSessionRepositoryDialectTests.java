@@ -70,14 +70,11 @@ class JdbcSessionRepositoryDialectTests {
 	}
 
 	@Test
-	void hsqldbUpsertKeepsCreatedAtAndDoesNotCutTheId() {
+	void hsqldbUpsertKeepsCreatedAt() {
 		String upsert = new HsqldbJdbcSessionRepositoryDialect().getUpsertSessionSql();
 		assertThat(upsert.strip()).startsWith("MERGE INTO AI_SESSION");
 		assertThat(upsert).contains("SET expires_at = s.expires_at, metadata = s.metadata")
-			.doesNotContain("created_at = s.created_at")
-			// cast to the column width, an over-long id would be cut to another id
-			.contains("CAST(? AS LONGVARCHAR)")
-			.doesNotContain("VARCHAR(255)");
+			.doesNotContain("created_at = s.created_at");
 	}
 
 	@Test

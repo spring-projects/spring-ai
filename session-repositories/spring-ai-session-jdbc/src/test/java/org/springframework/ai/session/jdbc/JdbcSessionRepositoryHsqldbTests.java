@@ -35,6 +35,7 @@ import org.springframework.ai.test.session.AbstractSessionRepositoryContractTest
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
@@ -48,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
  * the {@code MERGE} upsert of its dialect and the shared dialect scenarios.
  *
  * @author Durga Dasepalli
+ * @author Christian Tzolov
  */
 class JdbcSessionRepositoryHsqldbTests {
 
@@ -124,6 +126,54 @@ class JdbcSessionRepositoryHsqldbTests {
 
 		assertThat(new JdbcTemplate(dataSource).queryForObject("SELECT COUNT(*) FROM AI_SESSION", Integer.class))
 			.isEqualTo(1);
+	}
+
+	@Test
+	void idsThatDifferOnlyByTrailingSpacesAreTheSameId() {
+		// HSQLDB pads strings with spaces to compare them (sql.pad_space, on by default)
+		this.repository.save(Session.builder().id("abc").metadata("owner", "first").build());
+
+		assertThat(this.repository.findById("abc ")).isNotNull();
+		assertThat(this.repository.saveIfAbsent(Session.builder().id("abc ").metadata("owner", "second").build()))
+			.isFalse();
+		this.repository.save(Session.builder().id("abc ").metadata("owner", "third").build());
+
+		Session stored = this.repository.findById("abc");
+		assertThat(stored).isNotNull();
+		assertThat(stored.metadata()).containsEntry("owner", "third");
+		assertThat(new JdbcTemplate(dataSource).queryForObject("SELECT COUNT(*) FROM AI_SESSION", Integer.class))
+			.isEqualTo(1);
+
+		this.repository
+			.appendEvent(SessionEvent.builder().id("e1").sessionId("abc").message(new UserMessage("one")).build());
+		this.repository
+			.appendEvent(SessionEvent.builder().id("e1 ").sessionId("abc").message(new UserMessage("two")).build());
+
+		assertThat(this.repository.findEvents("abc", EventFilter.all())).extracting(SessionEvent::getId)
+			.containsExactly("e1");
+	}
+
+	@Test
+	void saveUpdatesExistingSessionWhenLongvarcharIsLob() {
+		// With sql.longvar_is_lob=true an id cast to LONGVARCHAR is a CLOB, which the
+		// MERGE cannot compare with the id column
+		DriverManagerDataSource lobDataSource = new DriverManagerDataSource(
+				"jdbc:hsqldb:mem:" + UUID.randomUUID() + ";sql.longvar_is_lob=true", "sa", "");
+		new ResourceDatabasePopulator(new ClassPathResource(SCHEMA)).execute(lobDataSource);
+		JdbcSessionRepository lobRepository = JdbcSessionRepository.builder().dataSource(lobDataSource).build();
+		try {
+			String sessionId = UUID.randomUUID().toString();
+			lobRepository.save(Session.builder().id(sessionId).metadata("owner", "first").build());
+
+			lobRepository.save(Session.builder().id(sessionId).metadata("owner", "second").build());
+
+			Session stored = lobRepository.findById(sessionId);
+			assertThat(stored).isNotNull();
+			assertThat(stored.metadata()).containsEntry("owner", "second");
+		}
+		finally {
+			new JdbcTemplate(lobDataSource).execute("SHUTDOWN");
+		}
 	}
 
 	@Test
