@@ -191,7 +191,8 @@ public final class McpJsonSchemaGenerator {
 			if (isMethodParameterRequired(method, i)) {
 				required.add(parameterName);
 			}
-			ObjectNode parameterNode = SUBTYPE_SCHEMA_GENERATOR.generateSchema(parameterType);
+			ObjectNode parameterNode = SUBTYPE_SCHEMA_GENERATOR
+				.generateSchema(JsonSchemaUtils.unwrapOptional(parameterType));
 			// victools generates self-contained schemas where $defs and the $ref
 			// pointers into them are rooted at the sub-schema. Inlining the
 			// sub-schema under properties.<paramName> re-parents existing
@@ -298,6 +299,13 @@ public final class McpJsonSchemaGenerator {
 
 	private static boolean isMethodParameterRequired(Method method, int index) {
 		Parameter parameter = method.getParameters()[index];
+
+		// An Optional parameter is absent when the caller omits it, which passes
+		// Optional.empty() rather than null, so it is never required. This also wins
+		// over the required() default of the annotations below.
+		if (JsonSchemaUtils.isOptional(parameter.getParameterizedType())) {
+			return false;
+		}
 
 		var toolParamAnnotation = parameter.getAnnotation(McpToolParam.class);
 		if (toolParamAnnotation != null) {

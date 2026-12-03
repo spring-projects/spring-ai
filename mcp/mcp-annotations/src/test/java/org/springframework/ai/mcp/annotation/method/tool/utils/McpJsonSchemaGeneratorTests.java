@@ -18,6 +18,7 @@ package org.springframework.ai.mcp.annotation.method.tool.utils;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -33,6 +34,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class McpJsonSchemaGeneratorTests {
 
 	private static final JsonHelper jsonHelper = new JsonHelper();
+
+	@Test
+	void optionalParameterUsesWrappedTypeAndIsNotRequired() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("optionalMethod", Optional.class, String.class);
+
+		String schema = McpJsonSchemaGenerator.generateForMethodInput(method);
+		JsonNode schemaNode = jsonHelper.fromJson(schema, JsonNode.class);
+
+		assertThat(schemaNode.at("/properties/o/type").asString()).isEqualTo("string");
+		assertThat(schemaNode.at("/required").toString()).doesNotContain("\"o\"");
+		assertThat(schemaNode.at("/required").toString()).contains("\"q\"");
+	}
 
 	// gh-5888: when a method parameter type transitively contains a recursive type,
 	// victools emits $defs nested inside the parameter sub-schema while $ref values
@@ -154,6 +167,9 @@ class McpJsonSchemaGeneratorTests {
 	static class TestMethods {
 
 		public void searchBooksMethod(SearchRequest request) {
+		}
+
+		public void optionalMethod(Optional<String> o, String q) {
 		}
 
 		public void sameOuterTwoParamsMethod(SearchRequest a, SearchRequest b) {
