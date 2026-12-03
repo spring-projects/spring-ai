@@ -96,7 +96,7 @@ public class ToolCallbackConverterAutoConfiguration {
 		return tools.stream() // Key: tool name
 			.collect(Collectors.toMap(tool -> tool.getToolDefinition().name(), tool -> tool,
 					// Value: the tool itself
-					(existing, replacement) -> existing, LinkedHashMap::new)))
+					(existing, replacement) -> existing, LinkedHashMap::new))
 			.values()
 			.stream()
 			.map(tool -> {
