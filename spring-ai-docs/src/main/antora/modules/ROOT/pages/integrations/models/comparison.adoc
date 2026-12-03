@@ -29,6 +29,9 @@ The table compares the chat model integrations of Spring AI:
 | xref:integrations/models/google-genai/chat.adoc[Google GenAI]
 | text, PDF, image, audio, video | Yes | Yes | Yes | Yes | Yes | No | No
 
+| xref:integrations/models/jitllm.adoc[jitLLM]
+| text | Yes | Yes | No | Yes | No | Yes | No
+
 | xref:integrations/models/mistral-ai/chat.adoc[Mistral AI]
 | text, image | Yes | Yes | Yes | Yes | Yes | No | Yes
 
