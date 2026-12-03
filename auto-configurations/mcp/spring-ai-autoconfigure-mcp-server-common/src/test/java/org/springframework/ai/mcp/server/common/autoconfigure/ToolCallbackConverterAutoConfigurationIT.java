@@ -258,9 +258,9 @@ public class ToolCallbackConverterAutoConfigurationIT {
 				assertThat(syncTools).hasSize(1);
 			});
 	}
-private static List<String> expectedToolNames() {
-	return IntStream.rangeClosed(1, 30).mapToObj(i -> "tool_%02d".formatted(i)).toList();
-}
+	private static List<String> expectedToolNames() {
+		return IntStream.rangeClosed(1, 30).mapToObj(i -> "tool_%02d".formatted(i)).toList();
+	}
 	
 	@Configuration
 	static class TestToolConfiguration {
