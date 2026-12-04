@@ -36,8 +36,8 @@ public class GoogleGenAiTextEmbeddingOptions implements EmbeddingOptions {
 
 	/**
 	 * The embedding model name to use. Supported models are: gemini-embedding-001
-	 * (recommended for Gemini API), text-embedding-004, text-multilingual-embedding-002
-	 * and multimodalembedding@001.
+	 * (recommended for Gemini API), gemini-embedding-2, text-embedding-004 and
+	 * text-multilingual-embedding-002.
 	 */
 	private final @Nullable String model;
 
@@ -45,7 +45,8 @@ public class GoogleGenAiTextEmbeddingOptions implements EmbeddingOptions {
 
 	/**
 	 * The intended downstream application to help the model produce better quality embeddings.
-	 * Not all model versions support all task types.
+	 * Not all model versions support all task types. Sent only when set: without it the API
+	 * applies its own default. Not sent to the gemini-embedding-2 model, which takes none.
 	 */
 	private final @Nullable TaskType taskType;
 
@@ -57,13 +58,15 @@ public class GoogleGenAiTextEmbeddingOptions implements EmbeddingOptions {
 	private final @Nullable Integer dimensions;
 
 	/**
-	 * Optional title, only valid with task_type=RETRIEVAL_DOCUMENT.
+	 * Optional title, only valid with task_type=RETRIEVAL_DOCUMENT. Not sent to the
+	 * gemini-embedding-2 model.
 	 */
 	private final @Nullable String title;
 
 	/**
 	 * When set to true, input text will be truncated. When set to false, an error is returned
 	 * if the input text is longer than the maximum length supported by the model. Defaults to true.
+	 * Sent to Vertex AI only: the Gemini Developer API has no such option.
 	 */
 	private final @Nullable Boolean autoTruncate;
 
@@ -73,7 +76,7 @@ public class GoogleGenAiTextEmbeddingOptions implements EmbeddingOptions {
 		if (StringUtils.hasText(title) && taskType != TaskType.RETRIEVAL_DOCUMENT) {
 			throw new IllegalArgumentException("Title is only valid with task_type=RETRIEVAL_DOCUMENT");
 		}
-		this.taskType = (taskType != null ? taskType : TaskType.RETRIEVAL_DOCUMENT);
+		this.taskType = taskType;
 		this.dimensions = dimensions;
 		this.title = title;
 		this.autoTruncate = autoTruncate;
