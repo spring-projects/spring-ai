@@ -10,8 +10,8 @@ The benefit of using dense vector embeddings in generative AI is that instead of
 
 [NOTE]
 ====
-Currently, the Google GenAI SDK supports text embeddings only.
-Multimodal embeddings support is pending and will be added when available in the SDK.
+This module creates text embeddings only.
+The `gemini-embedding-2` model also embeds images, audio, video and documents, which Spring AI doesn't support yet.
 ====
 
 This implementation provides two authentication modes:
@@ -117,9 +117,9 @@ The prefix `spring.ai.google.genai.embedding.text` is the property prefix that l
 | Property | Description | Default
 
 | spring.ai.model.embedding.text | Enable Google GenAI Embedding API model. | google-genai
-| spring.ai.google.genai.embedding.text.model | The https://ai.google.dev/gemini-api/docs/models/gemini#text-embedding[Google GenAI Text Embedding model] to use. Supported models include `gemini-embedding-001`, `text-embedding-004` and `text-multilingual-embedding-002`. | `gemini-embedding-001`
-| spring.ai.google.genai.embedding.text.task-type | The intended downstream application to help the model produce better quality embeddings. Available link:https://ai.google.dev/api/embeddings#tasktype[task-types]: `RETRIEVAL_QUERY`, `RETRIEVAL_DOCUMENT`, `SEMANTIC_SIMILARITY`, `CLASSIFICATION`, `CLUSTERING`, `QUESTION_ANSWERING`, `FACT_VERIFICATION`  | `RETRIEVAL_DOCUMENT`
-| spring.ai.google.genai.embedding.text.title | Optional title, only valid with task_type=RETRIEVAL_DOCUMENT.  | -
+| spring.ai.google.genai.embedding.text.model | The https://ai.google.dev/gemini-api/docs/models/gemini#text-embedding[Google GenAI Text Embedding model] to use. Supported models include `gemini-embedding-001`, `gemini-embedding-2`, `text-embedding-004` and `text-multilingual-embedding-002`. | `gemini-embedding-001`
+| spring.ai.google.genai.embedding.text.task-type | The intended downstream application to help the model produce better quality embeddings. Available link:https://ai.google.dev/api/embeddings#tasktype[task-types]: `RETRIEVAL_QUERY`, `RETRIEVAL_DOCUMENT`, `SEMANTIC_SIMILARITY`, `CLASSIFICATION`, `CLUSTERING`, `QUESTION_ANSWERING`, `FACT_VERIFICATION`. Sent only when set; without it the API applies its own default. Not sent to `gemini-embedding-2`. | -
+| spring.ai.google.genai.embedding.text.title | Optional title, only valid with task_type=RETRIEVAL_DOCUMENT. Not sent to `gemini-embedding-2`.  | -
 | spring.ai.google.genai.embedding.text.dimensions | The number of dimensions the resulting output embeddings should have. Supported for model version 004 and later. You can use this parameter to reduce the embedding size, for example, for storage optimization.  | -
 |====
 
@@ -208,7 +208,6 @@ GoogleGenAiEmbeddingConnectionDetails connectionDetails =
 
 GoogleGenAiTextEmbeddingOptions options = GoogleGenAiTextEmbeddingOptions.builder()
     .model(GoogleGenAiTextEmbeddingOptions.DEFAULT_MODEL_NAME)
-    .taskType(TaskType.RETRIEVAL_DOCUMENT)
     .build();
 
 var embeddingModel = new GoogleGenAiTextEmbeddingModel(connectionDetails, options);
@@ -229,7 +228,6 @@ GoogleGenAiEmbeddingConnectionDetails connectionDetails =
 
 GoogleGenAiTextEmbeddingOptions options = GoogleGenAiTextEmbeddingOptions.builder()
     .model(GoogleGenAiTextEmbeddingOptions.DEFAULT_MODEL_NAME)
-    .taskType(TaskType.RETRIEVAL_DOCUMENT)
     .build();
 
 var embeddingModel = new GoogleGenAiTextEmbeddingModel(connectionDetails, options);
@@ -268,6 +266,28 @@ GoogleGenAiTextEmbeddingOptions queryOptions = GoogleGenAiTextEmbeddingOptions.b
     .build();
 ----
 
+The task type is sent only when you set one.
+Without it the API applies its own default.
+A task type set on the options of the model applies to every call, including the queries that a `VectorStore` embeds.
+
+The `autoTruncate` option is sent to Vertex AI only, since the Gemini Developer API has no such option.
+
+== Gemini Embedding 2
+
+The `gemini-embedding-2` model works with the same options, with these differences:
+
+* Its embeddings can't be compared with those of `gemini-embedding-001`, so re-embed your documents when you switch model.
+* It takes no task type, so Spring AI sends it neither the task type nor the title of the options.
+State the task in the text instead, as the https://ai.google.dev/gemini-api/docs/embeddings[Google documentation] describes, for example `+task: search result | query: {content}+` for a query and `+title: {title} | text: {content}+` for a document.
+* On Vertex AI, check the https://cloud.google.com/vertex-ai/generative-ai/docs/learn/locations[locations] that serve it, which may not include `us-central1`, the default location of `GoogleGenAiEmbeddingConnectionDetails`.
+
+[source,java]
+----
+GoogleGenAiTextEmbeddingOptions options = GoogleGenAiTextEmbeddingOptions.builder()
+    .model(GoogleGenAiTextEmbeddingModelName.GEMINI_EMBEDDING_2)
+    .build();
+----
+
 == Dimension Reduction
 
 For model version 004 and later, you can reduce the embedding dimensions for storage optimization:
@@ -279,6 +299,8 @@ GoogleGenAiTextEmbeddingOptions options = GoogleGenAiTextEmbeddingOptions.builde
     .dimensions(256)  // Reduce from the default 3072 to 256 dimensions
     .build();
 ----
+
+The `dimensions()` method of the model then reports that size.
 
 == Migration from Vertex AI Text Embeddings
 

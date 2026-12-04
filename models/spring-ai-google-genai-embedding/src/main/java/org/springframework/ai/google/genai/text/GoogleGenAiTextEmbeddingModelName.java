@@ -47,7 +47,16 @@ public enum GoogleGenAiTextEmbeddingModelName implements EmbeddingModelDescripti
 	 * dimensions (configurable via outputDimensionality). Use this as default for API key
 	 * mode.
 	 */
-	GEMINI_EMBEDDING_001("gemini-embedding-001", "001", 3072, "Multilingual embedding model");
+	GEMINI_EMBEDDING_001("gemini-embedding-001", "001", 3072, "Multilingual embedding model"),
+
+	/**
+	 * Multimodal embedding model, of which this module uses the text input only. 3072
+	 * dimensions (configurable via outputDimensionality). Its embeddings can't be
+	 * compared with those of another model, GEMINI_EMBEDDING_001 included. It takes no
+	 * task type, so none is sent to it: state the task in the text instead.
+	 * @since 2.1.1
+	 */
+	GEMINI_EMBEDDING_2("gemini-embedding-2", "2", 3072, "Multimodal embedding model");
 
 	private final String modelVersion;
 
