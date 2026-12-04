@@ -16,6 +16,7 @@
 
 package org.springframework.ai.model.tool;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,6 +26,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -117,6 +125,12 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 
 	private final ToolCallLimits toolCallLimits;
 
+	private final int maxConcurrentToolCalls;
+
+	private final @Nullable Executor toolCallExecutor;
+
+	private final @Nullable Duration concurrentToolCallTimeout;
+
 	/**
 	 * Whether a call to a tool that is not part of the request's tool callbacks may still
 	 * be executed by resolving it through the {@link ToolCallbackResolver}. When
@@ -177,11 +191,25 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 	DefaultToolCallingManager(ObservationRegistry observationRegistry, ToolCallbackResolver toolCallbackResolver,
 			ToolExecutionExceptionProcessor toolExecutionExceptionProcessor, ToolCallLimits toolCallLimits,
 			boolean resolutionFallbackEnabled, ToolCallConfirmationPolicy toolCallConfirmationPolicy) {
+		this(observationRegistry, toolCallbackResolver, toolExecutionExceptionProcessor, toolCallLimits,
+				resolutionFallbackEnabled, toolCallConfirmationPolicy, 1, null, null);
+	}
+
+	DefaultToolCallingManager(ObservationRegistry observationRegistry, ToolCallbackResolver toolCallbackResolver,
+			ToolExecutionExceptionProcessor toolExecutionExceptionProcessor, ToolCallLimits toolCallLimits,
+			boolean resolutionFallbackEnabled, ToolCallConfirmationPolicy toolCallConfirmationPolicy,
+			int maxConcurrentToolCalls, @Nullable Executor toolCallExecutor,
+			@Nullable Duration concurrentToolCallTimeout) {
 		Assert.notNull(observationRegistry, "observationRegistry cannot be null");
 		Assert.notNull(toolCallbackResolver, "toolCallbackResolver cannot be null");
 		Assert.notNull(toolExecutionExceptionProcessor, "toolCallExceptionConverter cannot be null");
 		Assert.notNull(toolCallLimits, "toolCallLimits cannot be null");
 		Assert.notNull(toolCallConfirmationPolicy, "toolCallConfirmationPolicy cannot be null");
+		Assert.isTrue(maxConcurrentToolCalls > 0, "maxConcurrentToolCalls must be greater than 0");
+		Assert.isTrue(
+				concurrentToolCallTimeout == null
+						|| !concurrentToolCallTimeout.isNegative() && !concurrentToolCallTimeout.isZero(),
+				"concurrentToolCallTimeout must be greater than zero");
 
 		this.observationRegistry = observationRegistry;
 		this.toolCallbackResolver = toolCallbackResolver;
@@ -189,6 +217,9 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 		this.toolCallLimits = toolCallLimits;
 		this.resolutionFallbackEnabled = resolutionFallbackEnabled;
 		this.toolCallConfirmationPolicy = toolCallConfirmationPolicy;
+		this.maxConcurrentToolCalls = maxConcurrentToolCalls;
+		this.toolCallExecutor = toolCallExecutor;
+		this.concurrentToolCallTimeout = concurrentToolCallTimeout;
 	}
 
 	@Override
@@ -291,6 +322,11 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 		}
 		else {
 			checkDecisions(decisions, assistantMessage, toolCallKeys, toolCallbacks);
+		}
+
+		if (this.maxConcurrentToolCalls > 1 || this.concurrentToolCallTimeout != null) {
+			return executeToolCallsConcurrently(prompt, assistantMessage, toolContext, decisions, toolCallKeys,
+					toolCallbacks);
 		}
 
 		List<ToolResponseMessage.ToolResponse> toolResponses = new ArrayList<>();
@@ -418,6 +454,225 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 				Objects.requireNonNullElse(returnDirect, false) && !denied);
 	}
 
+	private InternalToolExecutionResult executeToolCallsConcurrently(Prompt prompt, AssistantMessage assistantMessage,
+			ToolContext toolContext, @Nullable ToolCallDecisions decisions, List<String> toolCallKeys,
+			List<ToolCallback> toolCallbacks) {
+		List<ToolResponseMessage.ToolResponse> responsesByIndex = new ArrayList<>();
+		for (int i = 0; i < assistantMessage.getToolCalls().size(); i++) {
+			responsesByIndex.add(null);
+		}
+
+		List<ConcurrentToolCall> toolCallsToExecute = new ArrayList<>();
+		Boolean returnDirect = null;
+		boolean denied = false;
+
+		Map<String, Integer> toolCallCounts = ToolCallLimits.countPriorToolCalls(prompt.getInstructions());
+		int totalToolCallCount = toolCallCounts.values().stream().mapToInt(Integer::intValue).sum();
+		List<AssistantMessage.ToolCall> toolCalls = assistantMessage.getToolCalls();
+
+		for (int i = 0; i < toolCalls.size(); i++) {
+			AssistantMessage.ToolCall toolCall = toolCalls.get(i);
+			String toolName = toolCall.name();
+
+			ToolCallDecision decision = (decisions != null) ? decisions.decisionOn(toolCallKeys.get(i)) : null;
+			if (decision != null && !decision.allowed()) {
+				responsesByIndex.set(i,
+						new ToolResponseMessage.ToolResponse(toolCall.id(), toolName, decision.denyMessage()));
+				denied = true;
+				continue;
+			}
+
+			totalToolCallCount++;
+			int toolCallCount = toolCallCounts.merge(toolName, 1, Integer::sum);
+			ToolCallLimits.Breach limitBreach = this.toolCallLimits.check(toolName, toolCallCount, totalToolCallCount);
+			if (limitBreach != null) {
+				responsesByIndex.set(i,
+						new ToolResponseMessage.ToolResponse(toolCall.id(), toolName, limitBreach.message()));
+				if (this.toolCallLimits.onLimitExceeded() == ToolCallLimitBehavior.THROW) {
+					executeConcurrentToolCalls(toolCallsToExecute, responsesByIndex);
+					ToolResponseMessage partialToolResponseMessage = ToolResponseMessage.builder()
+						.responses(compactToolResponses(responsesByIndex))
+						.build();
+					List<Message> partialConversationHistory = buildConversationHistoryAfterToolExecution(
+							prompt.getInstructions(), assistantMessage, partialToolResponseMessage);
+					ToolExecutionResult partialToolExecutionResult = ToolExecutionResult.builder()
+						.conversationHistory(partialConversationHistory)
+						.returnDirect(Objects.requireNonNullElse(returnDirect, false))
+						.build();
+					throw new ToolCallLimitExceededException(limitBreach.toolName(), limitBreach.limit(),
+							partialToolExecutionResult);
+				}
+				continue;
+			}
+
+			String toolInputArguments = toolCall.arguments();
+			final String finalToolInputArguments;
+			if (!StringUtils.hasText(toolInputArguments)) {
+				if (logger.isWarnEnabled()) {
+					logger.warn("Tool call arguments are null or empty for tool: " + toolName
+							+ ". Using empty JSON object as default.");
+				}
+				finalToolInputArguments = "{}";
+			}
+			else {
+				finalToolInputArguments = toolInputArguments;
+			}
+
+			ToolCallback toolCallback = this.resolveToolCallback(toolCallbacks, toolName);
+			if (toolCallback == null) {
+				executeConcurrentToolCalls(toolCallsToExecute, responsesByIndex);
+				if (logger.isWarnEnabled()) {
+					logger.warn(POSSIBLE_LLM_TOOL_NAME_CHANGE_WARNING_START + toolName
+							+ POSSIBLE_LLM_TOOL_NAME_CHANGE_WARNING_END);
+				}
+				throw new IllegalStateException("No ToolCallback found for tool name: " + toolName);
+			}
+
+			if (returnDirect == null) {
+				returnDirect = toolCallback.getToolMetadata().returnDirect();
+			}
+			else {
+				returnDirect = returnDirect && toolCallback.getToolMetadata().returnDirect();
+			}
+
+			Observation parent = ToolCallReactiveContextHolder.getContext()
+				.getOrDefault(ObservationThreadLocalAccessor.KEY, this.observationRegistry.getCurrentObservation());
+			ToolCallingObservationContext observationContext = ToolCallingObservationContext.builder()
+				.toolDefinition(toolCallback.getToolDefinition())
+				.toolMetadata(toolCallback.getToolMetadata())
+				.toolCallId(toolCall.id())
+				.toolType(toolCall.type())
+				.toolCallArguments(finalToolInputArguments)
+				.build();
+			toolCallsToExecute.add(new ConcurrentToolCall(i, toolName, toolCallback, observationContext,
+					finalToolInputArguments, toolContext, parent));
+		}
+
+		executeConcurrentToolCalls(toolCallsToExecute, responsesByIndex);
+		return new InternalToolExecutionResult(
+				ToolResponseMessage.builder().responses(compactToolResponses(responsesByIndex)).build(),
+				Objects.requireNonNullElse(returnDirect, false) && !denied);
+	}
+
+	private static List<ToolResponseMessage.ToolResponse> compactToolResponses(
+			List<ToolResponseMessage.ToolResponse> responsesByIndex) {
+		List<ToolResponseMessage.ToolResponse> responses = new ArrayList<>();
+		for (ToolResponseMessage.ToolResponse response : responsesByIndex) {
+			if (response != null) {
+				responses.add(response);
+			}
+		}
+		return responses;
+	}
+
+	private void executeConcurrentToolCalls(List<ConcurrentToolCall> toolCalls,
+			List<ToolResponseMessage.ToolResponse> responsesByIndex) {
+		if (toolCalls.isEmpty()) {
+			return;
+		}
+
+		ForkJoinPool ownedPool = null;
+		Executor executor = this.toolCallExecutor;
+		if (executor == null) {
+			ownedPool = new ForkJoinPool(this.maxConcurrentToolCalls);
+			executor = ownedPool;
+		}
+
+		CompletionService<ConcurrentToolResult> completionService = new ExecutorCompletionService<>(executor);
+		Map<Future<ConcurrentToolResult>, ConcurrentToolCall> inFlight = new HashMap<>();
+		long timeoutNanos = this.concurrentToolCallTimeout != null ? this.concurrentToolCallTimeout.toNanos() : 0;
+		long startNanos = System.nanoTime();
+		try {
+			int nextToSubmit = 0;
+			int window = Math.min(this.maxConcurrentToolCalls, toolCalls.size());
+			for (int submitted = 0; submitted < window; submitted++) {
+				ConcurrentToolCall toolCall = toolCalls.get(nextToSubmit++);
+				Future<ConcurrentToolResult> future = completionService
+					.submit(() -> executeConcurrentToolCall(toolCall));
+				inFlight.put(future, toolCall);
+			}
+
+			while (!inFlight.isEmpty()) {
+				Future<ConcurrentToolResult> future;
+				if (this.concurrentToolCallTimeout != null) {
+					long remainingNanos = timeoutNanos - (System.nanoTime() - startNanos);
+					future = remainingNanos > 0 ? completionService.poll(remainingNanos, TimeUnit.NANOSECONDS) : null;
+					if (future == null) {
+						throw new IllegalStateException(
+								"Tool call batch timed out after " + this.concurrentToolCallTimeout);
+					}
+				}
+				else {
+					future = completionService.take();
+				}
+
+				inFlight.remove(future);
+				ConcurrentToolResult completed = getFutureResult(future);
+				responsesByIndex.set(completed.index(), new ToolResponseMessage.ToolResponse(completed.toolCallId(),
+						completed.toolName(), completed.result() != null ? completed.result() : ""));
+
+				if (nextToSubmit < toolCalls.size()) {
+					ConcurrentToolCall toolCall = toolCalls.get(nextToSubmit++);
+					Future<ConcurrentToolResult> nextFuture = completionService
+						.submit(() -> executeConcurrentToolCall(toolCall));
+					inFlight.put(nextFuture, toolCall);
+				}
+			}
+		}
+		catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("Interrupted while waiting for concurrent tool calls", ex);
+		}
+		finally {
+			for (Future<ConcurrentToolResult> future : inFlight.keySet()) {
+				future.cancel(true);
+			}
+			if (ownedPool != null) {
+				ownedPool.shutdownNow();
+			}
+		}
+	}
+
+	private ConcurrentToolResult executeConcurrentToolCall(ConcurrentToolCall toolCall) {
+		String toolCallResult = ToolCallingObservationDocumentation.TOOL_CALL
+			.observation(this.observationConvention, DEFAULT_OBSERVATION_CONVENTION,
+					() -> toolCall.observationContext(), this.observationRegistry)
+			.parentObservation(toolCall.parent())
+			.observe(() -> {
+				String result;
+				try {
+					result = toolCall.toolCallback().call(toolCall.arguments(), toolCall.toolContext());
+				}
+				catch (ToolExecutionException ex) {
+					result = this.toolExecutionExceptionProcessor.process(ex);
+				}
+				toolCall.observationContext().setToolCallResult(result);
+				return result;
+			});
+		return new ConcurrentToolResult(toolCall.index(), toolCall.observationContext().getToolCallId(),
+				toolCall.toolName(), toolCallResult != null ? toolCallResult : "");
+	}
+
+	private static ConcurrentToolResult getFutureResult(Future<ConcurrentToolResult> future) {
+		try {
+			return future.get();
+		}
+		catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("Interrupted while retrieving a concurrent tool-call result", ex);
+		}
+		catch (ExecutionException ex) {
+			Throwable cause = ex.getCause();
+			if (cause instanceof RuntimeException runtimeException) {
+				throw runtimeException;
+			}
+			if (cause instanceof Error error) {
+				throw error;
+			}
+			throw new IllegalStateException("Concurrent tool call failed", cause);
+		}
+	}
+
 	/**
 	 * The keys of the calls that need a person's confirmation before they run, in the
 	 * order the model asked for them. The policy sees the metadata of the tool the call
@@ -518,6 +773,12 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 		private final Set<String> toolsExcludedFromLimit = new HashSet<>();
 
 		private int maxTotalToolCalls = DEFAULT_MAX_TOTAL_TOOL_CALLS;
+
+		private int maxConcurrentToolCalls = 1;
+
+		private @Nullable Executor toolCallExecutor;
+
+		private @Nullable Duration concurrentToolCallTimeout;
 
 		private ToolCallLimitBehavior onLimitExceeded = ToolCallLimitBehavior.THROW;
 
@@ -660,9 +921,63 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 					this.toolsExcludedFromLimit, this.maxTotalToolCalls, this.onLimitExceeded);
 			return new DefaultToolCallingManager(this.observationRegistry, this.toolCallbackResolver,
 					this.toolExecutionExceptionProcessor, toolCallLimits, this.resolutionFallbackEnabled,
-					this.toolCallConfirmationPolicy);
+					this.toolCallConfirmationPolicy, this.maxConcurrentToolCalls, this.toolCallExecutor,
+					this.concurrentToolCallTimeout);
 		}
 
+		/**
+		 * Maximum number of tool calls this manager may execute concurrently for one
+		 * assistant message. Defaults to {@code 1}, preserving sequential execution. Set
+		 * a value greater than one only when callbacks in a batch are independent and
+		 * safe to invoke concurrently. A custom shared executor can additionally bound
+		 * execution across multiple concurrent requests.
+		 * @param maxConcurrentToolCalls the per-message concurrency limit
+		 * @return this builder
+		 */
+		public Builder maxConcurrentToolCalls(int maxConcurrentToolCalls) {
+			Assert.isTrue(maxConcurrentToolCalls > 0, "maxConcurrentToolCalls must be greater than 0");
+			this.maxConcurrentToolCalls = maxConcurrentToolCalls;
+			return this;
+		}
+
+		/**
+		 * Executor used for concurrent tool callbacks. When omitted, the manager creates
+		 * a bounded executor for each concurrent batch. Supply an application-managed,
+		 * shared executor to impose a process-wide resource limit; its lifecycle remains
+		 * the application's responsibility.
+		 * @param toolCallExecutor the executor
+		 * @return this builder
+		 */
+		public Builder toolCallExecutor(Executor toolCallExecutor) {
+			Assert.notNull(toolCallExecutor, "toolCallExecutor cannot be null");
+			this.toolCallExecutor = toolCallExecutor;
+			return this;
+		}
+
+		/**
+		 * Maximum time to wait for completion of a concurrent tool-call batch. On
+		 * timeout, outstanding futures are cancelled and an {@link IllegalStateException}
+		 * is thrown. Callbacks should respond to interruption for cancellation to stop
+		 * their work promptly.
+		 * @param concurrentToolCallTimeout positive batch timeout
+		 * @return this builder
+		 */
+		public Builder concurrentToolCallTimeout(Duration concurrentToolCallTimeout) {
+			Assert.notNull(concurrentToolCallTimeout, "concurrentToolCallTimeout cannot be null");
+			Assert.isTrue(!concurrentToolCallTimeout.isNegative() && !concurrentToolCallTimeout.isZero(),
+					"concurrentToolCallTimeout must be greater than zero");
+			this.concurrentToolCallTimeout = concurrentToolCallTimeout;
+			return this;
+		}
+
+	}
+
+	private record ConcurrentToolCall(int index, String toolName, ToolCallback toolCallback,
+			ToolCallingObservationContext observationContext, String arguments, ToolContext toolContext,
+			@Nullable Observation parent) {
+	}
+
+	private record ConcurrentToolResult(int index, String toolCallId, String toolName, String result) {
 	}
 
 }
