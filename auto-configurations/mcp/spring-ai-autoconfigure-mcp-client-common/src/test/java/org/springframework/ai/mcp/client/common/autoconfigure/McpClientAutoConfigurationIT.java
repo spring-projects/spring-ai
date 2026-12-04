@@ -27,6 +27,8 @@ import io.modelcontextprotocol.json.TypeRef;
 import io.modelcontextprotocol.spec.McpClientTransport;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mockito;
 import reactor.core.publisher.Mono;
 
@@ -245,6 +247,38 @@ public class McpClientAutoConfigurationIT {
 				.hasSingleBean(McpClientAutoConfiguration.CloseableMcpSyncClients.class));
 	}
 
+	@ParameterizedTest
+	@CsvSource({ "SYNC,true,true", "SYNC,false,true", "ASYNC,true,true", "ASYNC,false,true", "SYNC,true,false",
+			"SYNC,false,false", "ASYNC,true,false", "ASYNC,false,false" })
+	void rootChangeNotificationConfiguresClientCapabilities(String type, boolean listChanged, boolean scannerEnabled) {
+		this.contextRunner.withUserConfiguration(TestTransportConfiguration.class)
+			.withPropertyValues("spring.ai.mcp.client.initialized=false", "spring.ai.mcp.client.type=" + type,
+					"spring.ai.mcp.client.root-change-notification=" + listChanged,
+					"spring.ai.mcp.client.annotation-scanner.enabled=" + scannerEnabled)
+			.run(context -> {
+				assertThat(context).hasNotFailed();
+				List<?> clients = context.getBean(type.equals("SYNC") ? "mcpSyncClients" : "mcpAsyncClients",
+						List.class);
+				assertThat(clients).hasSize(1);
+				McpSchema.ClientCapabilities capabilities = type.equals("SYNC")
+						? ((McpSyncClient) clients.get(0)).getClientCapabilities()
+						: ((McpAsyncClient) clients.get(0)).getClientCapabilities();
+				assertThat(capabilities.roots()).isNotNull();
+				assertThat(capabilities.roots().listChanged()).isEqualTo(listChanged);
+			});
+	}
+
+	@Test
+	void rootCapabilitiesCanStillBeOverriddenByCustomizer() {
+		this.contextRunner.withUserConfiguration(TestTransportConfiguration.class, RootsCustomizerConfiguration.class)
+			.withPropertyValues("spring.ai.mcp.client.initialized=false")
+			.run(context -> {
+				assertThat(context).hasNotFailed();
+				McpSyncClient client = (McpSyncClient) context.getBean("mcpSyncClients", List.class).get(0);
+				assertThat(client.getClientCapabilities().roots().listChanged()).isFalse();
+			});
+	}
+
 	@Configuration
 	static class TestTransportConfiguration {
 
@@ -312,6 +346,16 @@ public class McpClientAutoConfigurationIT {
 		@Override
 		public Mono<Void> closeGracefully() {
 			return Mono.empty(); // Test implementation
+		}
+
+	}
+
+	@Configuration
+	static class RootsCustomizerConfiguration {
+
+		@Bean
+		McpClientCustomizer<McpClient.SyncSpec> rootsCustomizer() {
+			return (name, spec) -> spec.capabilities(McpSchema.ClientCapabilities.builder().roots(false).build());
 		}
 
 	}
