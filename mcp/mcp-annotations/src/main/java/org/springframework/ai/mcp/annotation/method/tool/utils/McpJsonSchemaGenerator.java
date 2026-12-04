@@ -188,16 +188,12 @@ public final class McpJsonSchemaGenerator {
 				continue;
 			}
 
-			if (isMethodParameterRequired(method, i)) {
+			boolean parameterRequired = isMethodParameterRequired(method, i);
+			if (parameterRequired) {
 				required.add(parameterName);
 			}
 			ObjectNode parameterNode = SUBTYPE_SCHEMA_GENERATOR.generateSchema(parameterType);
-			// victools generates self-contained schemas where $defs and the $ref
-			// pointers into them are rooted at the sub-schema. Inlining the
-			// sub-schema under properties.<paramName> re-parents existing
-			// "#/$defs/<Name>" refs to the outer root, leaving them unresolvable.
-			// Hoist $defs to the outer root so those refs resolve again.
-			JsonSchemaUtils.hoistDefsToRoot(schema, parameterNode);
+			JsonSchemaUtils.resolveParameterReferences(schema, parameterName, parameterNode, parameterRequired);
 			String parameterDescription = getMethodParameterDescription(method, i);
 			if (Utils.hasText(parameterDescription)) {
 				parameterNode.put("description", parameterDescription);
