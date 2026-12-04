@@ -16,12 +16,14 @@
 
 package org.springframework.ai.util.json.schema;
 
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import com.github.victools.jsonschema.generator.Option;
@@ -76,6 +78,39 @@ public final class JsonSchemaUtils {
 	}
 
 	private JsonSchemaUtils() {
+	}
+
+	/**
+	 * Whether the given type is a {@link Optional} of some other type.
+	 * <p>
+	 * A raw {@code Optional} without a type argument is not considered: its element type
+	 * is unknown, so there is no schema to generate and no value to inject.
+	 * @param type the type to inspect
+	 * @return {@code true} for a parameterized {@code Optional<T>}
+	 * @since 2.1.1
+	 */
+	public static boolean isOptional(@Nullable Type type) {
+		return type instanceof ParameterizedType parameterizedType
+				&& parameterizedType.getRawType().equals(Optional.class);
+	}
+
+	/**
+	 * The element type of a {@link Optional} parameter, or the type itself when it is not
+	 * an {@code Optional}.
+	 * <p>
+	 * A tool parameter declared as {@code Optional<T>} is described by the schema of
+	 * {@code T}: the caller may omit it, and the method receives {@link Optional#empty()}
+	 * rather than {@code null}.
+	 * @param type the type to unwrap
+	 * @return the element type for a parameterized {@code Optional<T>}, otherwise
+	 * {@code type}
+	 * @since 2.1.1
+	 */
+	public static Type unwrapOptional(Type type) {
+		if (isOptional(type)) {
+			return ((ParameterizedType) type).getActualTypeArguments()[0];
+		}
+		return type;
 	}
 
 	/**

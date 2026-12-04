@@ -22,6 +22,7 @@ import java.lang.reflect.Type;
 import java.lang.reflect.UndeclaredThrowableException;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import io.modelcontextprotocol.common.McpTransportContext;
@@ -36,6 +37,7 @@ import org.springframework.ai.mcp.annotation.context.McpAsyncRequestContext;
 import org.springframework.ai.mcp.annotation.context.McpRequestContextTypes;
 import org.springframework.ai.mcp.annotation.context.McpSyncRequestContext;
 import org.springframework.ai.util.JsonHelper;
+import org.springframework.ai.util.json.schema.JsonSchemaUtils;
 
 /**
  * Abstract base class for creating Function callbacks around tool methods.
@@ -149,7 +151,9 @@ public abstract class AbstractMcpToolMethodCallback<T, RC extends McpRequestCont
 	 */
 	protected Object buildTypedArgument(@Nullable Object value, Type type) {
 		if (value == null) {
-			return null;
+			// An omitted Optional parameter is empty, not null: the method may call
+			// orElse() on it, and the schema no longer marks it as required.
+			return JsonSchemaUtils.isOptional(type) ? Optional.empty() : null;
 		}
 
 		if (type instanceof Class<?>) {
