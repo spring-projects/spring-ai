@@ -161,7 +161,7 @@ The input is what the questions are about.
 
 | `text(String)`
 | A plain text, such as a customer message.
-For a text with images, use `content(MessagePart...)`.
+For a text with images, use `+content(MessagePart...)+`.
 It takes the same content parts as a chat message, such as a `TextPart` followed by a `MediaPart`.
 
 | `fields(Map)`
@@ -310,6 +310,7 @@ When the provider reports them, it also has the response id and the model that a
 
 * xref:integrations/models/ollama/decision.adoc[Ollama Decision Models]
 * xref:integrations/models/openai/decision.adoc[OpenAI Decision Models]
+* xref:integrations/models/jinfer/decision.adoc[Quixotic AI Decision Models], for local, in-JVM inference
 * xref:integrations/models/systemone.adoc[System One Decision Models], for TypeSafe, Laya, llmman, and Ollama
 
 == Observability
