@@ -6,6 +6,7 @@
 === Google GenAI Java SDK 2.x
 
 The Google GenAI modules now use version 2.x of the https://github.com/googleapis/java-genai[Google GenAI Java SDK], up from 1.x.
+They need version 2.7.0 or later of the SDK.
 
 ==== Impact
 

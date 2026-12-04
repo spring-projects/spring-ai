@@ -21,11 +21,11 @@ import java.util.Optional;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.genai.ApiClient;
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.util.StringUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -127,24 +127,20 @@ class GoogleGenAiImageConnectionDetailsTests {
 		// The environment of the SDK can turn an API-key client into a Vertex AI one,
 		// or name another version.
 		Assumptions.assumeThat(client.vertexAI()).isFalse();
-		Assumptions.assumeThat(StringUtils.hasText(System.getenv("GOOGLE_GENAI_API_VERSION"))).isFalse();
+		Assumptions.assumeThat(System.getenv("GOOGLE_GENAI_API_VERSION")).isNullOrEmpty();
 
 		// The SDK defaults to v1, which doesn't serve every model and feature.
 		assertThat(apiVersion(client)).contains("v1beta");
 	}
 
 	@Test
-	void apiKeyClientUsesTheBetaApiVersionUnlessTheEnvironmentNamesOne() {
-		assertThat(apiVersion(GoogleGenAiImageConnectionDetails
-			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), null))).contains("v1beta");
-		assertThat(apiVersion(GoogleGenAiImageConnectionDetails
-			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), " "))).contains("v1beta");
+	void apiKeyClientKeepsTheApiVersionOfTheBuilder() {
+		Client.Builder configured = Client.builder()
+			.apiKey("test-key")
+			.vertexAI(false)
+			.httpOptions(HttpOptions.builder().apiVersion("v1alpha").build());
 
-		// The SDK reads the variable itself, so the client is left as the SDK builds it.
-		Client plainClient = Client.builder().apiKey("test-key").vertexAI(false).build();
-		assertThat(apiVersion(GoogleGenAiImageConnectionDetails
-			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), "v1")))
-			.isEqualTo(apiVersion(plainClient));
+		assertThat(apiVersion(GoogleGenAiImageConnectionDetails.apiKeyClient(configured))).contains("v1alpha");
 	}
 
 	@Test

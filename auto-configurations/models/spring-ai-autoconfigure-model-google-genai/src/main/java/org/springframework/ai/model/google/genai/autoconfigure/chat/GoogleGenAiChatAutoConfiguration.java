@@ -74,25 +74,17 @@ public class GoogleGenAiChatAutoConfiguration {
 	private static final String GEMINI_API_VERSION = "v1beta";
 
 	/**
-	 * The environment variable of the SDK that names the API version to use.
-	 */
-	private static final String API_VERSION_VARIABLE = "GOOGLE_GENAI_API_VERSION";
-
-	/**
 	 * Builds a client that authenticates with an API key. A Gemini Developer API client
-	 * is built for {@code v1beta}, unless the {@code GOOGLE_GENAI_API_VERSION} variable
-	 * of the SDK names a version, which the client then uses. When the environment of the
-	 * SDK asks for Vertex AI, with {@code GOOGLE_GENAI_USE_VERTEXAI}, the API key makes a
-	 * Vertex AI client instead, which keeps the version of the SDK since Vertex AI
-	 * doesn't serve {@code v1beta}.
+	 * is built for {@code v1beta}, unless a version is already configured for it, with
+	 * the {@code GOOGLE_GENAI_API_VERSION} variable of the SDK or with the HTTP options
+	 * of the builder, which the client then uses. When the environment of the SDK asks
+	 * for Vertex AI, with {@code GOOGLE_GENAI_USE_VERTEXAI}, the API key makes a Vertex
+	 * AI client instead, which keeps the version of the SDK since Vertex AI doesn't serve
+	 * {@code v1beta}.
 	 */
 	static Client apiKeyClient(Client.Builder clientBuilder) {
-		return apiKeyClient(clientBuilder, System.getenv(API_VERSION_VARIABLE));
-	}
-
-	static Client apiKeyClient(Client.Builder clientBuilder, @Nullable String environmentApiVersion) {
 		Client client = clientBuilder.build();
-		if (client.vertexAI() || StringUtils.hasText(environmentApiVersion)) {
+		if (client.vertexAI() || !client.isDefaultApiVersion()) {
 			return client;
 		}
 		client.close();

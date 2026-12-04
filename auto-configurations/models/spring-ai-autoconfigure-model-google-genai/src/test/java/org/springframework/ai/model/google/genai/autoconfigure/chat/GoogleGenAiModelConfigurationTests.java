@@ -20,6 +20,7 @@ import java.util.Optional;
 
 import com.google.genai.ApiClient;
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
@@ -106,17 +107,13 @@ class GoogleGenAiModelConfigurationTests {
 	}
 
 	@Test
-	void apiKeyClientUsesTheBetaApiVersionUnlessTheEnvironmentNamesOne() {
-		assertThat(apiVersion(GoogleGenAiChatAutoConfiguration
-			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), null))).contains("v1beta");
-		assertThat(apiVersion(GoogleGenAiChatAutoConfiguration
-			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), " "))).contains("v1beta");
+	void apiKeyClientKeepsTheApiVersionOfTheBuilder() {
+		Client.Builder configured = Client.builder()
+			.apiKey("test-key")
+			.vertexAI(false)
+			.httpOptions(HttpOptions.builder().apiVersion("v1alpha").build());
 
-		// The SDK reads the variable itself, so the client is left as the SDK builds it.
-		Client plainClient = Client.builder().apiKey("test-key").vertexAI(false).build();
-		assertThat(apiVersion(GoogleGenAiChatAutoConfiguration
-			.apiKeyClient(Client.builder().apiKey("test-key").vertexAI(false), "v1")))
-			.isEqualTo(apiVersion(plainClient));
+		assertThat(apiVersion(GoogleGenAiChatAutoConfiguration.apiKeyClient(configured))).contains("v1alpha");
 	}
 
 	@Test

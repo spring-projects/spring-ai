@@ -39,7 +39,6 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.util.StringUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -98,7 +97,7 @@ class GoogleGenAiApiVersionTests {
 			// The environment of the SDK can turn an API-key client into a Vertex AI one,
 			// or name another version.
 			Assumptions.assumeThat(genAiClient.vertexAI()).isFalse();
-			Assumptions.assumeThat(StringUtils.hasText(System.getenv("GOOGLE_GENAI_API_VERSION"))).isFalse();
+			Assumptions.assumeThat(System.getenv("GOOGLE_GENAI_API_VERSION")).isNullOrEmpty();
 			assertThat(apiVersion(genAiClient)).contains("v1beta");
 		});
 	}
