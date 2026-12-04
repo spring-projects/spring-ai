@@ -20,13 +20,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.messages.part.MediaPart;
+import org.springframework.ai.chat.messages.part.ReasoningPart;
 import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.content.Media;
+import org.springframework.ai.decision.input.ConversationInput;
 import org.springframework.ai.decision.input.DecisionInput;
 import org.springframework.ai.decision.input.TextInput;
 import org.springframework.ai.decision.question.ChoiceQuestion;
@@ -47,15 +52,16 @@ class DecisionPromptTests {
 	@Test
 	void buildsPromptWithQuestionsInOrder() {
 		var prompt = DecisionPrompt.builder()
-			.text("Help! My payouts are late")
-			.question("urgent", YesNoQuestion.of("Is it urgent?"))
-			.question("team", ChoiceQuestion.of("Which team?", "billing", "technical"))
+			.text("Where is my order? I ordered it two weeks ago.")
+			.question("defect", YesNoQuestion.of("Does the customer report a defect?"))
+			.question("topic", ChoiceQuestion.of("What is the message about?", "delivery", "product"))
 			.options(DecisionOptions.builder().model("jev-latest").build())
 			.build();
 
 		assertThat(prompt.getInstructions()).isInstanceOf(TextInput.class);
-		assertThat(((TextInput) prompt.getInstructions()).getText()).isEqualTo("Help! My payouts are late");
-		assertThat(prompt.getQuestions().keySet()).containsExactly("urgent", "team");
+		assertThat(((TextInput) prompt.getInstructions()).getText())
+			.isEqualTo("Where is my order? I ordered it two weeks ago.");
+		assertThat(prompt.getQuestions().keySet()).containsExactly("defect", "topic");
 		assertThat(prompt.getOptions()).isNotNull();
 		assertThat(prompt.getOptions().getModel()).isEqualTo("jev-latest");
 	}
@@ -64,9 +70,10 @@ class DecisionPromptTests {
 	void rejectsDuplicateAndMissingQuestions() {
 		assertThatThrownBy(() -> DecisionPrompt.builder()
 			.text("x")
-			.question("urgent", YesNoQuestion.of("Is it urgent?"))
-			.question("urgent", YesNoQuestion.of("Is it urgent?"))).isInstanceOf(IllegalArgumentException.class)
-			.hasMessageContaining("duplicate question 'urgent'");
+			.question("defect", YesNoQuestion.of("Does the customer report a defect?"))
+			.question("defect", YesNoQuestion.of("Does the customer report a defect?")))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("duplicate question 'defect'");
 		assertThatThrownBy(() -> DecisionPrompt.builder().text("x").build()).isInstanceOf(IllegalStateException.class)
 			.hasMessageContaining("at least one question");
 		assertThatThrownBy(() -> DecisionPrompt.builder().question("q", YesNoQuestion.of("?")).build())
@@ -78,7 +85,7 @@ class DecisionPromptTests {
 	void mutateKeepsEverything() {
 		var prompt = DecisionPrompt.builder()
 			.text("x")
-			.question("urgent", YesNoQuestion.of("Is it urgent?"))
+			.question("defect", YesNoQuestion.of("Does the customer report a defect?"))
 			.options(DecisionOptions.builder().model("a").build())
 			.build();
 
@@ -161,6 +168,37 @@ class DecisionPromptTests {
 
 		assertThat(DecisionInput.conversation(messages).getMessages()).containsExactlyElementsOf(messages);
 		assertThatThrownBy(() -> DecisionInput.conversation(List.of())).isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void conversationMessagePartsFallBackToTheText() {
+		var reasoning = ReasoningPart.of("Thinking.");
+		var assistant = AssistantMessage.builder().reasoning(reasoning).content("Hello").build();
+
+		assertThat(ConversationInput.parts(assistant)).isEqualTo(assistant.getParts());
+		assertThat(ConversationInput.parts(message("Hi"))).containsExactly(TextPart.of("Hi"));
+		assertThat(ConversationInput.parts(message(null))).isEmpty();
+	}
+
+	private static Message message(@Nullable String text) {
+		return new Message() {
+
+			@Override
+			public MessageType getMessageType() {
+				return MessageType.USER;
+			}
+
+			@Override
+			public @Nullable String getText() {
+				return text;
+			}
+
+			@Override
+			public Map<String, Object> getMetadata() {
+				return Map.of();
+			}
+
+		};
 	}
 
 }
