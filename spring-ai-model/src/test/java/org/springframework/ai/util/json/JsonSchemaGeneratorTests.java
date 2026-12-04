@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -245,6 +246,32 @@ class JsonSchemaGeneratorTests {
 				    "required": [
 				        "password"
 				    ],
+				    "additionalProperties": false
+				}
+				""";
+
+		assertThat(schema).isEqualToIgnoringWhitespace(expectedJsonSchema);
+	}
+
+	@Test
+	void generateSchemaForMethodWithOptionalParameters() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("optionalMethod", Optional.class, Optional.class);
+
+		String schema = JsonSchemaGenerator.generateForMethodInput(method);
+		String expectedJsonSchema = """
+				{
+				    "$schema": "https://json-schema.org/draft/2020-12/schema",
+				    "type": "object",
+				    "properties": {
+				        "username": {
+				            "type": "string",
+				            "description": "The username of the customer"
+				        },
+				        "age": {
+				            "type": "integer"
+				        }
+				    },
+				    "required": [],
 				    "additionalProperties": false
 				}
 				""";
@@ -1009,6 +1036,10 @@ class JsonSchemaGeneratorTests {
 		}
 
 		public void nullableMethod(@Nullable String username, String password) {
+		}
+
+		public void optionalMethod(@ToolParam(description = "The username of the customer") Optional<String> username,
+				Optional<Integer> age) {
 		}
 
 		public void complexMethod(List<String> items, TestData data, MoreTestData moreData) {

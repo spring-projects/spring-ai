@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
@@ -180,6 +181,25 @@ public class SyncMcpToolMethodCallbackTests {
 		assertThat(result.content()).hasSize(1);
 		assertThat(result.content().get(0)).isInstanceOf(TextContent.class);
 		assertThat(((TextContent) result.content().get(0)).text()).isEqualTo("No parameters needed");
+	}
+
+	@Test
+	public void testToolWithOptionalParameter() throws Exception {
+		TestToolProvider provider = new TestToolProvider();
+		Method method = TestToolProvider.class.getMethod("optionalTool", Optional.class);
+		SyncMcpToolMethodCallback callback = new SyncMcpToolMethodCallback(ReturnMode.TEXT, method, provider);
+
+		McpSyncServerExchange exchange = mock(McpSyncServerExchange.class);
+
+		CallToolResult missing = callback.apply(exchange,
+				CallToolRequest.builder("optional-tool").arguments(Map.of()).build());
+		assertThat(missing.isError()).isFalse();
+		assertThat(((TextContent) missing.content().get(0)).text()).isEqualTo("empty");
+
+		CallToolResult present = callback.apply(exchange,
+				CallToolRequest.builder("optional-tool").arguments(Map.of("value", "hello")).build());
+		assertThat(present.isError()).isFalse();
+		assertThat(((TextContent) present.content().get(0)).text()).isEqualTo("hello");
 	}
 
 	@Test
@@ -584,6 +604,11 @@ public class SyncMcpToolMethodCallbackTests {
 		@McpTool(name = "simple-tool", description = "A simple tool")
 		public String simpleTool(String input) {
 			return "Processed: " + input;
+		}
+
+		@McpTool(name = "optional-tool", description = "Tool with an optional parameter")
+		public String optionalTool(Optional<String> value) {
+			return value.orElse("empty");
 		}
 
 		@McpTool(name = "math-tool", description = "A math tool")
