@@ -22,6 +22,7 @@ import com.google.cloud.aiplatform.v1.PredictRequest;
 import com.google.cloud.aiplatform.v1.PredictResponse;
 import com.google.cloud.aiplatform.v1.PredictionServiceClient;
 import com.google.cloud.aiplatform.v1.PredictionServiceSettings;
+import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Struct;
 import com.google.protobuf.Value;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +37,7 @@ import org.springframework.ai.embedding.EmbeddingResponse;
 import org.springframework.ai.retry.RetryUtils;
 import org.springframework.ai.retry.TransientAiException;
 import org.springframework.ai.vertexai.embedding.VertexAiEmbeddingConnectionDetails;
+import org.springframework.ai.vertexai.embedding.VertexAiEmbeddingUtils;
 import org.springframework.core.retry.RetryListener;
 import org.springframework.core.retry.RetryPolicy;
 import org.springframework.core.retry.RetryTemplate;
@@ -144,6 +146,22 @@ public class VertexAiTextEmbeddingRetryTests {
 	}
 
 	@Test
+	void returnsBillableCharacterCountInMetadata() throws InvalidProtocolBufferException {
+		PredictResponse response = PredictResponse.newBuilder().addPredictions(VertexAiEmbeddingUtils.jsonToValue("""
+				{"embeddings": {"values": [0.1, 0.2], "statistics": {"token_count": 11}}}
+				""")).setMetadata(VertexAiEmbeddingUtils.jsonToValue("""
+				{"billableCharacterCount": 153}
+				""")).build();
+		given(this.mockPredictionServiceClient.predict(any())).willReturn(response);
+
+		EmbeddingOptions options = VertexAiTextEmbeddingOptions.builder().model("model").build();
+		EmbeddingResponse result = this.embeddingModel.call(new EmbeddingRequest(List.of("text"), options));
+
+		assertThat(result.getMetadata().<Double>get("billableCharacterCount")).isEqualTo(153.0);
+		assertThat(result.getMetadata().getUsage().getTotalTokens()).isEqualTo(11);
+	}
+
+	@Test
 	public void vertexAiEmbeddingWithEmptyTextList() {
 		PredictResponse emptyResponse = PredictResponse.newBuilder().build();
 		given(this.mockPredictionServiceClient.predict(any())).willReturn(emptyResponse);
@@ -152,6 +170,7 @@ public class VertexAiTextEmbeddingRetryTests {
 		EmbeddingResponse result = this.embeddingModel.call(new EmbeddingRequest(List.of(), options));
 
 		assertThat(result).isNotNull();
+		assertThat(result.getMetadata().<Double>get("billableCharacterCount")).isNull();
 		// Behavior depends on implementation - might be empty results or exception
 		verify(this.mockPredictionServiceClient, times(1)).predict(any());
 	}
