@@ -16,6 +16,7 @@
 
 package org.springframework.ai.reader.markdown;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.reader.markdown.config.MarkdownDocumentReaderConfig;
+import org.springframework.core.io.ByteArrayResource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
@@ -281,6 +283,19 @@ class MarkdownDocumentReaderTest {
 		Document documentsFirst = documents.get(0);
 		assertThat(documentsFirst.getMetadata()).isEqualTo(Map.of("service", "some-service-name", "env", "prod"));
 		assertThat(documentsFirst.getText()).startsWith("Lorem ipsum dolor sit amet, consectetur adipiscing elit.");
+	}
+
+	@Test
+	void testNonAsciiContentIsDecodedAsUtf8() {
+		String markdown = "Grüße aus Málaga: naïve café, 日本語 and €";
+		ByteArrayResource resource = new ByteArrayResource(markdown.getBytes(StandardCharsets.UTF_8));
+
+		MarkdownDocumentReader reader = new MarkdownDocumentReader(resource,
+				MarkdownDocumentReaderConfig.defaultConfig());
+
+		List<Document> documents = reader.get();
+
+		assertThat(documents).extracting(Document::getText).containsExactly(markdown);
 	}
 
 }
