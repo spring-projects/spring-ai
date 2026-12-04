@@ -308,6 +308,7 @@ When the provider reports them, it also has the response id and the model that a
 
 == Available Implementations [[available-implementations]]
 
+* xref:integrations/models/google-genai/decision.adoc[Google GenAI Decision Models]
 * xref:integrations/models/ollama/decision.adoc[Ollama Decision Models]
 * xref:integrations/models/openai/decision.adoc[OpenAI Decision Models]
 * xref:integrations/models/jinfer/decision.adoc[Quixotic AI Decision Models], for local, in-JVM inference
