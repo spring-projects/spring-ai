@@ -20,8 +20,12 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import org.springframework.ai.vectorstore.filter.Filter;
 
@@ -224,9 +228,22 @@ class SimpleVectorStoreFilterExpressionEvaluatorTests {
 		assertThat(this.evaluator.evaluate(expr, Map.of("temperature", 21.0))).isFalse();
 	}
 
+	@ParameterizedTest
+	@MethodSource("integralCrossTypeValues")
+	void testIntegralCrossTypeComparison(Number metadataValue, Number filterValue) {
+		var expr = new Filter.Expression(EQ, new Filter.Key("value"), new Filter.Value(filterValue));
+		assertThat(this.evaluator.evaluate(expr, Map.of("value", metadataValue))).isTrue();
+	}
+
+	static Stream<Arguments> integralCrossTypeValues() {
+		return Stream.of(Arguments.of((byte) 42, 42L), Arguments.of(42L, (byte) 42), Arguments.of((short) 42, 42L),
+				Arguments.of(42L, (short) 42), Arguments.of(42, 42L), Arguments.of(42L, 42), Arguments.of(42L, 42.0),
+				Arguments.of(42.0, 42L));
+	}
+
 	@Test
 	void testNumericCrossTypeComparison() {
-		// metadata Integer vs filter Integer — should work via double promotion
+		// metadata Integer vs filter Integer
 		var expr = new Filter.Expression(GTE, new Filter.Key("year"), new Filter.Value(2020));
 		assertThat(this.evaluator.evaluate(expr, Map.of("year", 2020))).isTrue();
 		// metadata Integer vs filter Double
@@ -235,7 +252,7 @@ class SimpleVectorStoreFilterExpressionEvaluatorTests {
 
 	@Test
 	void testInNumericCrossType() {
-		// metadata Integer, filter list contains Long — must match via double promotion
+		// metadata Integer, filter list contains Long
 		var expr = new Filter.Expression(IN, new Filter.Key("year"), new Filter.Value(List.of(2019L, 2020L, 2021L)));
 		assertThat(this.evaluator.evaluate(expr, Map.of("year", Integer.valueOf(2020)))).isTrue();
 		assertThat(this.evaluator.evaluate(expr, Map.of("year", Integer.valueOf(2022)))).isFalse();
