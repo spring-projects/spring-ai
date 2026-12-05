@@ -39,14 +39,6 @@ public class ToolSearchAdvisorProperties {
 	public static final String CONFIG_PREFIX = "spring.ai.chat.client.tool-search-advisor";
 
 	/**
-	 * Enable the {@code ToolSearchToolCallingAdvisor} as a replacement for the default
-	 * {@code ToolCallingAdvisor}. When {@code true}, the advisor is registered in the
-	 * {@code ChatClient} builder and the default advisor is suppressed via
-	 * {@code @ConditionalOnMissingBean}.
-	 */
-	private boolean enabled = false;
-
-	/**
 	 * {@link ToolIndex} implementation to use for tool search.
 	 * <p>
 	 * Supported values:
@@ -103,14 +95,6 @@ public class ToolSearchAdvisorProperties {
 	private final Lucene lucene = new Lucene();
 
 	private final Decision decision = new Decision();
-
-	public boolean isEnabled() {
-		return this.enabled;
-	}
-
-	public void setEnabled(boolean enabled) {
-		this.enabled = enabled;
-	}
 
 	public String getToolIndexType() {
 		return this.toolIndexType;

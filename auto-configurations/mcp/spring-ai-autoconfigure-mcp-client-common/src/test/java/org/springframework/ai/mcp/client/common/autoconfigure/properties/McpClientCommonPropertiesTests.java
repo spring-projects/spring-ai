@@ -40,7 +40,6 @@ class McpClientCommonPropertiesTests {
 	void defaultValues() {
 		this.contextRunner.run(context -> {
 			McpClientCommonProperties properties = context.getBean(McpClientCommonProperties.class);
-			assertThat(properties.isEnabled()).isTrue();
 			assertThat(properties.getName()).isEqualTo("spring-ai-mcp-client");
 			assertThat(properties.getVersion()).isEqualTo("1.0.0");
 			assertThat(properties.isInitialized()).isTrue();
@@ -59,7 +58,6 @@ class McpClientCommonPropertiesTests {
 					"spring.ai.mcp.client.root-change-notification=false")
 			.run(context -> {
 				McpClientCommonProperties properties = context.getBean(McpClientCommonProperties.class);
-				assertThat(properties.isEnabled()).isFalse();
 				assertThat(properties.getName()).isEqualTo("custom-client");
 				assertThat(properties.getVersion()).isEqualTo("2.0.0");
 				assertThat(properties.isInitialized()).isFalse();
@@ -72,10 +70,6 @@ class McpClientCommonPropertiesTests {
 	@Test
 	void setterGetterMethods() {
 		McpClientCommonProperties properties = new McpClientCommonProperties();
-
-		// Test enabled property
-		properties.setEnabled(false);
-		assertThat(properties.isEnabled()).isFalse();
 
 		// Test name property
 		properties.setName("test-client");
@@ -128,7 +122,6 @@ class McpClientCommonPropertiesTests {
 					"spring.ai.mcp.client.root-change-notification=false")
 			.run(context -> {
 				McpClientCommonProperties properties = context.getBean(McpClientCommonProperties.class);
-				assertThat(properties.isEnabled()).isFalse();
 				assertThat(properties.getName()).isEqualTo("test-mcp-client");
 				assertThat(properties.getVersion()).isEqualTo("0.5.0");
 				assertThat(properties.isInitialized()).isFalse();
@@ -168,7 +161,6 @@ class McpClientCommonPropertiesTests {
 					"spring.ai.mcp.client.root-change-notification=false")
 			.run(context -> {
 				McpClientCommonProperties properties = context.getBean(McpClientCommonProperties.class);
-				assertThat(properties.isEnabled()).isFalse();
 				assertThat(properties.getName()).isEqualTo("test-mcp-client-yaml");
 				assertThat(properties.getVersion()).isEqualTo("0.6.0");
 				assertThat(properties.isInitialized()).isFalse();
@@ -193,7 +185,6 @@ class McpClientCommonPropertiesTests {
 	void disabledProperties() {
 		this.contextRunner.withPropertyValues("spring.ai.mcp.client.enabled=false").run(context -> {
 			McpClientCommonProperties properties = context.getBean(McpClientCommonProperties.class);
-			assertThat(properties.isEnabled()).isFalse();
 			// Other properties should still have their default values
 			assertThat(properties.getName()).isEqualTo("spring-ai-mcp-client");
 			assertThat(properties.getVersion()).isEqualTo("1.0.0");
@@ -210,7 +201,6 @@ class McpClientCommonPropertiesTests {
 			McpClientCommonProperties properties = context.getBean(McpClientCommonProperties.class);
 			assertThat(properties.isInitialized()).isFalse();
 			// Other properties should still have their default values
-			assertThat(properties.isEnabled()).isTrue();
 			assertThat(properties.getName()).isEqualTo("spring-ai-mcp-client");
 			assertThat(properties.getVersion()).isEqualTo("1.0.0");
 			assertThat(properties.getRequestTimeout()).isEqualTo(Duration.ofSeconds(20));
@@ -225,7 +215,6 @@ class McpClientCommonPropertiesTests {
 			McpClientCommonProperties properties = context.getBean(McpClientCommonProperties.class);
 			assertThat(properties.isRootChangeNotification()).isFalse();
 			// Other properties should still have their default values
-			assertThat(properties.isEnabled()).isTrue();
 			assertThat(properties.getName()).isEqualTo("spring-ai-mcp-client");
 			assertThat(properties.getVersion()).isEqualTo("1.0.0");
 			assertThat(properties.isInitialized()).isTrue();
@@ -240,7 +229,6 @@ class McpClientCommonPropertiesTests {
 			McpClientCommonProperties properties = context.getBean(McpClientCommonProperties.class);
 			assertThat(properties.getRequestTimeout()).isEqualTo(Duration.ofSeconds(120));
 			// Other properties should still have their default values
-			assertThat(properties.isEnabled()).isTrue();
 			assertThat(properties.getName()).isEqualTo("spring-ai-mcp-client");
 			assertThat(properties.getVersion()).isEqualTo("1.0.0");
 			assertThat(properties.isInitialized()).isTrue();
@@ -255,7 +243,6 @@ class McpClientCommonPropertiesTests {
 			McpClientCommonProperties properties = context.getBean(McpClientCommonProperties.class);
 			assertThat(properties.getType()).isEqualTo(McpClientCommonProperties.ClientType.ASYNC);
 			// Other properties should still have their default values
-			assertThat(properties.isEnabled()).isTrue();
 			assertThat(properties.getName()).isEqualTo("spring-ai-mcp-client");
 			assertThat(properties.getVersion()).isEqualTo("1.0.0");
 			assertThat(properties.isInitialized()).isTrue();
@@ -273,7 +260,6 @@ class McpClientCommonPropertiesTests {
 				assertThat(properties.getName()).isEqualTo("custom-mcp-client");
 				assertThat(properties.getVersion()).isEqualTo("2.5.0");
 				// Other properties should still have their default values
-				assertThat(properties.isEnabled()).isTrue();
 				assertThat(properties.isInitialized()).isTrue();
 				assertThat(properties.getRequestTimeout()).isEqualTo(Duration.ofSeconds(20));
 				assertThat(properties.getType()).isEqualTo(McpClientCommonProperties.ClientType.SYNC);
