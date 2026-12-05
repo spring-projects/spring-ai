@@ -193,4 +193,34 @@ class WebMvcStreamableServerTransportProviderTests {
 			.value(body -> assertThat(body).contains("Session already initialized"));
 	}
 
+	@Test
+	void errorResponseBodyDoesNotSerialiseTheMcpErrorStackTrace() {
+		String toolsListRequest = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
+
+		WebMvcStreamableServerTransportProvider provider = WebMvcStreamableServerTransportProvider.builder().build();
+		WebTestClient client = MockMvcWebTestClient.bindToRouterFunction(provider.getRouterFunction()).build();
+
+		client.post()
+			.uri("/mcp")
+			.contentType(MediaType.APPLICATION_JSON)
+			.accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+			.bodyValue(toolsListRequest)
+			.exchange()
+			.expectStatus()
+			.isEqualTo(HttpStatus.BAD_REQUEST)
+			.expectBody(String.class)
+			.value(body -> {
+				System.out.println("=== ACTUAL RESPONSE BODY (" + body.length() + " chars) ===");
+				System.out.println(body);
+				System.out.println("=== END BODY ===");
+				assertThat(body).doesNotContain("stackTrace")
+					.doesNotContain("localizedMessage")
+					.doesNotContain("suppressed")
+					.contains("\"jsonrpc\":\"2.0\"")
+					.contains("\"id\":null")
+					.contains("\"code\":-32601")
+					.contains("Session ID missing");
+			});
+	}
+
 }
