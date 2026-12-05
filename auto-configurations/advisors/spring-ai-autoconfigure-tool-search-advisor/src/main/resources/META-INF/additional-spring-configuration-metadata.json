@@ -1,0 +1,10 @@
+{
+  "properties": [
+    {
+      "name": "spring.ai.chat.client.tool-search-advisor.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Enable the ToolSearchToolCallingAdvisor as a replacement for the default ToolCallingAdvisor. When true, the advisor is registered in the ChatClient builder and the default advisor is suppressed.",
+      "defaultValue": false
+    }
+  ]
+}
