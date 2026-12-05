@@ -17,12 +17,16 @@
 package org.springframework.ai.chat.client.advisor;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -32,11 +36,14 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.rag.Query;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
+import org.springframework.ai.rag.preretrieval.query.expansion.QueryExpander;
 import org.springframework.ai.rag.preretrieval.query.transformation.QueryTransformer;
 import org.springframework.ai.rag.retrieval.search.DocumentRetriever;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -63,6 +70,44 @@ class RetrievalAugmentationAdvisorTests {
 		assertThatThrownBy(() -> RetrievalAugmentationAdvisor.builder().documentRetriever(null).build())
 			.isInstanceOf(IllegalStateException.class)
 			.hasMessageContaining("documentRetriever cannot be null");
+	}
+
+	@Test
+	void whenExpandedQueriesContainDuplicatesThenDoNotFail() {
+		Query original = Query.builder().text("original").build();
+		DocumentRetriever documentRetriever = mock(DocumentRetriever.class);
+		given(documentRetriever.retrieve(any(Query.class))).willReturn(List.of(Document.builder().text("doc").build()));
+		// The expander returns a variant that is identical to the original query.
+		QueryExpander queryExpander = query -> List.of(query, query);
+		RetrievalAugmentationAdvisor advisor = RetrievalAugmentationAdvisor.builder()
+			.queryExpander(queryExpander)
+			.documentRetriever(documentRetriever)
+			.build();
+
+		ChatClientRequest request = ChatClientRequest.builder().prompt(new Prompt(original.text())).build();
+
+		assertThatCode(() -> advisor.before(request, null)).doesNotThrowAnyException();
+	}
+
+	@Test
+	void whenQueryIsExpandedThenJoinerReceivesQueriesInExpansionOrder() {
+		List<String> texts = IntStream.rangeClosed(1, 20).mapToObj(i -> "query-" + i).toList();
+		DocumentRetriever documentRetriever = mock(DocumentRetriever.class);
+		given(documentRetriever.retrieve(any(Query.class))).willReturn(List.of());
+		QueryExpander queryExpander = query -> texts.stream().map(text -> query.mutate().text(text).build()).toList();
+		AtomicReference<Map<Query, List<List<Document>>>> joined = new AtomicReference<>();
+		RetrievalAugmentationAdvisor advisor = RetrievalAugmentationAdvisor.builder()
+			.queryExpander(queryExpander)
+			.documentRetriever(documentRetriever)
+			.documentJoiner(documentsForQuery -> {
+				joined.set(documentsForQuery);
+				return List.of();
+			})
+			.build();
+
+		advisor.before(ChatClientRequest.builder().prompt(new Prompt("original")).build(), null);
+
+		assertThat(joined.get().keySet()).extracting(Query::text).containsExactlyElementsOf(texts);
 	}
 
 	@Test
