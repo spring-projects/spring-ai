@@ -35,9 +35,12 @@ import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.messages.part.UnknownPart;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.metadata.EmptyRateLimit;
 import org.springframework.ai.chat.metadata.RateLimit;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.content.Media;
+import org.springframework.ai.support.UsageCalculator;
 import org.springframework.util.MimeTypeUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -343,13 +346,100 @@ class MessageAggregatorTests {
 		assertThat(usage.getPromptTokens()).isEqualTo(1);
 		assertThat(usage.getCompletionTokens()).isEqualTo(2);
 		assertThat(usage.getTotalTokens()).isEqualTo(3);
+		assertThat(usage.getCacheReadInputTokens()).isNull();
+		assertThat(usage.getCacheWriteInputTokens()).isNull();
 		assertThat(usage.getNativeUsage()).containsEntry("totalTokens", 3);
 	}
 
-	private static AssistantMessage aggregate(Flux<ChatResponse> responses) {
+	@Test
+	void cachedTokensFromStreamedChunkSurviveAggregation() {
+		Usage usage = new DefaultUsage(2023, 50, 2073, null, 1897L, 120L);
+		Flux<ChatResponse> responses = Flux.just(chunk("Hello", new EmptyRateLimit()), chunk(" world", usage));
+
 		AtomicReference<ChatResponse> aggregated = new AtomicReference<>();
 		new MessageAggregator().aggregate(responses, aggregated::set).blockLast();
-		return aggregated.get().getResult().getOutput();
+
+		Usage aggregatedUsage = aggregated.get().getMetadata().getUsage();
+		assertThat(aggregatedUsage.getPromptTokens()).isEqualTo(2023);
+		assertThat(aggregatedUsage.getCompletionTokens()).isEqualTo(50);
+		assertThat(aggregatedUsage.getTotalTokens()).isEqualTo(2073);
+		assertThat(aggregatedUsage.getCacheReadInputTokens()).isEqualTo(1897L);
+		assertThat(aggregatedUsage.getCacheWriteInputTokens()).isEqualTo(120L);
+	}
+
+	@Test
+	void cachedTokensAreNotOverwrittenByLaterNullOrZeroChunks() {
+		Flux<ChatResponse> responses = Flux.just(chunk("Hello", new DefaultUsage(100, 10, 110, null, 1897L, 120L)),
+				chunk(" world", new DefaultUsage(100, 20, 120, null, null, 0L)));
+
+		AtomicReference<ChatResponse> aggregated = new AtomicReference<>();
+		new MessageAggregator().aggregate(responses, aggregated::set).blockLast();
+
+		Usage aggregatedUsage = aggregated.get().getMetadata().getUsage();
+		assertThat(aggregatedUsage.getCacheReadInputTokens()).isEqualTo(1897L);
+		assertThat(aggregatedUsage.getCacheWriteInputTokens()).isEqualTo(120L);
+	}
+
+	@Test
+	void cachedTokensStayNullWhenNotReportedByProvider() {
+		Flux<ChatResponse> responses = Flux.just(chunk("Hello", new DefaultUsage(10, 5, 15)),
+				chunk(" world", new DefaultUsage(10, 10, 20)));
+
+		AtomicReference<ChatResponse> aggregated = new AtomicReference<>();
+		new MessageAggregator().aggregate(responses, aggregated::set).blockLast();
+
+		Usage aggregatedUsage = aggregated.get().getMetadata().getUsage();
+		assertThat(aggregatedUsage.getCacheReadInputTokens()).isNull();
+		assertThat(aggregatedUsage.getCacheWriteInputTokens()).isNull();
+	}
+
+	@Test
+	void cachedTokensZeroIsPreservedWhenExplicitlyReported() {
+		Flux<ChatResponse> responses = Flux.just(chunk("Hello", new DefaultUsage(10, 5, 15, null, 0L, 0L)));
+
+		AtomicReference<ChatResponse> aggregated = new AtomicReference<>();
+		new MessageAggregator().aggregate(responses, aggregated::set).blockLast();
+
+		Usage aggregatedUsage = aggregated.get().getMetadata().getUsage();
+		assertThat(aggregatedUsage.getCacheReadInputTokens()).isZero();
+		assertThat(aggregatedUsage.getCacheWriteInputTokens()).isZero();
+	}
+
+	@Test
+	void cachedTokensOfEveryRoundOfAStreamedToolLoopAreAccumulated() {
+		// gh-7491: each round of a streamed tool loop is aggregated before its usage is
+		// folded into the loop total, so the aggregated usage has to keep the cache
+		// counts of that round.
+		ChatResponse firstRound = aggregateResponse(Flux.just(chunk("", new EmptyRateLimit()),
+				usageOnlyChunk(new DefaultUsage(2023, 20, 2043, null, 1897L, null))));
+		ChatResponse secondRound = aggregateResponse(Flux.just(chunk("Hi", new EmptyRateLimit()),
+				usageOnlyChunk(new DefaultUsage(2201, 20, 2221, null, 2020L, null))));
+
+		ChatResponse loopTotal = UsageCalculator.accumulateResponseUsage(secondRound,
+				UsageCalculator.accumulateResponseUsage(firstRound, null));
+
+		Usage total = loopTotal.getMetadata().getUsage();
+		assertThat(total.getPromptTokens()).isEqualTo(4224);
+		assertThat(total.getCacheReadInputTokens()).isEqualTo(3917L);
+	}
+
+	private static ChatResponse usageOnlyChunk(Usage usage) {
+		return new ChatResponse(List.of(), ChatResponseMetadata.builder().usage(usage).build());
+	}
+
+	private static ChatResponse chunk(String text, Usage usage) {
+		ChatResponseMetadata metadata = ChatResponseMetadata.builder().usage(usage).build();
+		return new ChatResponse(List.of(new Generation(new AssistantMessage(text))), metadata);
+	}
+
+	private static ChatResponse aggregateResponse(Flux<ChatResponse> responses) {
+		AtomicReference<ChatResponse> aggregated = new AtomicReference<>();
+		new MessageAggregator().aggregate(responses, aggregated::set).blockLast();
+		return aggregated.get();
+	}
+
+	private static AssistantMessage aggregate(Flux<ChatResponse> responses) {
+		return aggregateResponse(responses).getResult().getOutput();
 	}
 
 	private static ToolCallPart toolCallDelta(String arguments) {
