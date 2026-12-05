@@ -62,12 +62,12 @@ public class GoogleGenAiChatOptions implements ToolCallingChatOptions, Structure
 	/**
 	 * Optional. Controls the randomness of predictions.
 	 */
-	private final Double temperature;
+	private final @Nullable Double temperature;
 
 	/**
 	 * Optional. If specified, nucleus sampling will be used.
 	 */
-	private final Double topP;
+	private final @Nullable Double topP;
 
 	/**
 	 * Optional. If specified, top k sampling will be used.
@@ -223,9 +223,9 @@ public class GoogleGenAiChatOptions implements ToolCallingChatOptions, Structure
 		this.maxOutputTokens = maxOutputTokens;
 		this.presencePenalty = presencePenalty;
 		this.stopSequences = (stopSequences != null ? List.copyOf(stopSequences) : null);
-		this.temperature = temperature != null ? temperature : 0.7;
+		this.temperature = temperature;
 		this.topK = topK;
-		this.topP = topP != null ? topP : 1.0;
+		this.topP = topP;
 		this.toolChoice = toolChoice;
 		this.toolCallbacks = (toolCallbacks != null ? List.copyOf(toolCallbacks) : null);
 		this.toolContext = (toolContext != null ? Map.copyOf(toolContext) : null);
@@ -257,12 +257,12 @@ public class GoogleGenAiChatOptions implements ToolCallingChatOptions, Structure
 	}
 
 	@Override
-	public Double getTemperature() {
+	public @Nullable Double getTemperature() {
 		return this.temperature;
 	}
 
 	@Override
-	public Double getTopP() {
+	public @Nullable Double getTopP() {
 		return this.topP;
 	}
 

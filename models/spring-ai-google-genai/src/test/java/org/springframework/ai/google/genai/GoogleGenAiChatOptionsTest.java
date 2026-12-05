@@ -50,6 +50,16 @@ public class GoogleGenAiChatOptionsTest extends AbstractChatOptionsTests<GoogleG
 	}
 
 	@Test
+	public void unsetTemperatureAndTopPStayNull() {
+		GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder().model("test-model").build();
+
+		assertThat(options.getTemperature()).isNull();
+		assertThat(options.getTopP()).isNull();
+		assertThat(options.mutate().build().getTemperature()).isNull();
+		assertThat(options.mutate().build().getTopP()).isNull();
+	}
+
+	@Test
 	public void testThinkingBudgetWithBuilder() {
 		GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
 			.model("test-model")
