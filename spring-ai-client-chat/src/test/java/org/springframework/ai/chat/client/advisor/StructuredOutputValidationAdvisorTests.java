@@ -599,17 +599,67 @@ class StructuredOutputValidationAdvisorTests {
 	}
 
 	@Test
-	void testAdviseStreamThrowsUnsupportedOperationException() {
+	void testAdviseStreamValidatesAggregatedOutput() {
 		StructuredOutputValidationAdvisor advisor = StructuredOutputValidationAdvisor.builder()
-			.outputType(new TypeReference<Person>() {
-			})
+			.outputJsonSchema("""
+					{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}
+					""")
 			.build();
 		ChatClientRequest request = createMockRequest();
+		ChatClientResponse first = createMockResponse("{\"name\":");
+		ChatClientResponse second = createMockResponse("\"Alice\"}");
+		List<ChatResponse> received = new ArrayList<>();
+		when(this.streamAdvisorChain.nextStream(request)).thenReturn(Flux.just(first).concatWith(Flux.defer(() -> {
+			assertThat(received).containsExactly(first.chatResponse());
+			return Flux.just(second);
+		})));
 
-		Flux<ChatClientResponse> result = advisor.adviseStream(request, this.streamAdvisorChain);
+		advisor.adviseStream(request, this.streamAdvisorChain)
+			.doOnNext(chunk -> received.add(chunk.chatResponse()))
+			.blockLast();
 
-		assertThatThrownBy(() -> result.blockFirst()).isInstanceOf(UnsupportedOperationException.class)
-			.hasMessageContaining("Structured Output Validation Advisor does not support streaming");
+		assertThat(received).containsExactly(first.chatResponse(), second.chatResponse());
+	}
+
+	@Test
+	void testAdviseStreamSignalsValidationErrorAfterEmittingChunks() {
+		StructuredOutputValidationAdvisor advisor = StructuredOutputValidationAdvisor.builder()
+			.outputJsonSchema("""
+					{"type":"object","required":["name"]}
+					""")
+			.build();
+		ChatClientRequest request = createMockRequest();
+		ChatClientResponse first = createMockResponse("{");
+		ChatClientResponse second = createMockResponse("}");
+		when(this.streamAdvisorChain.nextStream(request)).thenReturn(Flux.just(first, second));
+		List<ChatResponse> received = new ArrayList<>();
+
+		assertThatThrownBy(() -> advisor.adviseStream(request, this.streamAdvisorChain)
+			.doOnNext(chunk -> received.add(chunk.chatResponse()))
+			.blockLast()).isInstanceOf(IllegalStateException.class)
+			.hasMessageContaining("Output JSON validation failed because of:")
+			.hasMessageContaining("name");
+		assertThat(received).containsExactly(first.chatResponse(), second.chatResponse());
+	}
+
+	@Test
+	void testAdviseStreamPreservesToolCallsAndRefusals() {
+		StructuredOutputValidationAdvisor advisor = StructuredOutputValidationAdvisor.builder()
+			.outputType(Person.class)
+			.build();
+		ChatClientRequest request = createMockRequest();
+		ChatClientResponse toolCall = createToolCallResponse();
+		ChatClientResponse refusal = ChatClientResponse.builder()
+			.chatResponse(new ChatResponse(List.of(GuardrailRefusal.generation("I can't help with that."))))
+			.build();
+		ChatClientResponse filtered = createFilteredResponse("{");
+		when(this.streamAdvisorChain.nextStream(request)).thenReturn(Flux.just(toolCall), Flux.just(refusal),
+				Flux.just(filtered));
+
+		Flux<ChatClientResponse> stream = advisor.adviseStream(request, this.streamAdvisorChain);
+		assertThat(stream.blockLast()).isEqualTo(toolCall);
+		assertThat(stream.blockLast()).isEqualTo(refusal);
+		assertThat(stream.blockLast()).isEqualTo(filtered);
 	}
 
 	@Test
