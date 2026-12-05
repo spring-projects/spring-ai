@@ -16,6 +16,8 @@
 
 package org.springframework.ai.vectorstore.filter;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 import org.springframework.ai.vectorstore.filter.Filter.ExpressionType;
@@ -89,20 +91,33 @@ public class FilterExpressionBuilder {
 		return new Op(new Filter.Expression(ExpressionType.OR, left.expression, right.expression));
 	}
 
+	/**
+	 * A single {@link Collection} argument is taken as the values, not as one value.
+	 */
 	public Op in(String key, Object... values) {
-		return this.in(key, List.of(values));
+		return this.in(key, valueList(values));
 	}
 
-	public Op in(String key, List<Object> values) {
+	public Op in(String key, List<?> values) {
 		return new Op(new Filter.Expression(ExpressionType.IN, new Key(key), new Value(values)));
 	}
 
+	/**
+	 * A single {@link Collection} argument is taken as the values, not as one value.
+	 */
 	public Op nin(String key, Object... values) {
-		return this.nin(key, List.of(values));
+		return this.nin(key, valueList(values));
 	}
 
-	public Op nin(String key, List<Object> values) {
+	public Op nin(String key, List<?> values) {
 		return new Op(new Filter.Expression(ExpressionType.NIN, new Key(key), new Value(values)));
+	}
+
+	private static List<?> valueList(Object[] values) {
+		if (values.length == 1 && values[0] instanceof Collection<?> collection) {
+			return new ArrayList<>(collection);
+		}
+		return List.of(values);
 	}
 
 	public Op isNull(String key) {
