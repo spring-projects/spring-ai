@@ -153,6 +153,7 @@
 *** xref:integrations/models/stability-ai.adoc[Stability AI]
 *** xref:integrations/models/systemone.adoc[System One]
 *** xref:integrations/models/transformers.adoc[Transformers (ONNX)]
+*** xref:integrations/models/jitllm.adoc[jitLLM]
 *** xref:integrations/models/postgresml.adoc[PostgresML]
 *** xref:integrations/models/jinfer/index.adoc[Quixotic AI Jinfer (Community)]
 **** xref:integrations/models/jinfer/chat.adoc[Chat]
