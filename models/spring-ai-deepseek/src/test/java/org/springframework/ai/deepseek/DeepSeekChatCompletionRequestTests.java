@@ -16,12 +16,15 @@
 
 package org.springframework.ai.deepseek;
 
+import java.net.URI;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.content.Media;
 import org.springframework.ai.deepseek.api.DeepSeekApi;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionMessage;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionRequest.ReasoningEffort;
@@ -217,6 +220,82 @@ public class DeepSeekChatCompletionRequestTests {
 		var request = client.createRequest(prompt, false);
 
 		assertThat(request.reasoningEffort()).isNull();
+	}
+
+	@Test
+	public void createRequestWithImageMediaUrl() {
+		var client = DeepSeekChatModel.builder().deepSeekApi(DeepSeekApi.builder().apiKey("TEST").build()).build();
+
+		var userMessage = UserMessage.builder()
+			.text("What's in this image?")
+			.media(new Media(Media.Format.IMAGE_PNG, URI.create("https://example.com/test.png")))
+			.build();
+		var prompt = new Prompt(userMessage, DeepSeekChatOptions.builder().model("deepseek-flash").build());
+
+		var request = client.createRequest(prompt, false);
+
+		assertThat(request.messages()).hasSize(1);
+		ChatCompletionMessage message = request.messages().get(0);
+		assertThat(message.role()).isEqualTo(ChatCompletionMessage.Role.USER);
+		assertThat(message.content()).isInstanceOf(List.class);
+		@SuppressWarnings("unchecked")
+		var contentChunks = (List<ChatCompletionMessage.ContentChunk>) message.content();
+		assertThat(contentChunks).hasSize(2);
+		var textChunk = (ChatCompletionMessage.TextChunk) contentChunks.get(0);
+		assertThat(textChunk.text()).isEqualTo("What's in this image?");
+		var imageUrlChunk = (ChatCompletionMessage.ImageUrlChunk) contentChunks.get(1);
+		assertThat(imageUrlChunk.imageUrl().url()).isEqualTo("https://example.com/test.png");
+	}
+
+	@Test
+	public void createRequestWithImageMediaBytes() {
+		var client = DeepSeekChatModel.builder().deepSeekApi(DeepSeekApi.builder().apiKey("TEST").build()).build();
+
+		var userMessage = UserMessage.builder()
+			.text("Describe this image.")
+			.media(new Media(Media.Format.IMAGE_PNG,
+					new org.springframework.core.io.ByteArrayResource(new byte[] { 1, 2, 3 })))
+			.build();
+		var prompt = new Prompt(userMessage, DeepSeekChatOptions.builder().model("deepseek-flash").build());
+
+		var request = client.createRequest(prompt, false);
+
+		ChatCompletionMessage message = request.messages().get(0);
+		@SuppressWarnings("unchecked")
+		var contentChunks = (List<ChatCompletionMessage.ContentChunk>) message.content();
+		assertThat(contentChunks).hasSize(2);
+		var imageUrlChunk = (ChatCompletionMessage.ImageUrlChunk) contentChunks.get(1);
+		assertThat(imageUrlChunk.imageUrl().url())
+			.isEqualTo("data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(new byte[] { 1, 2, 3 }));
+	}
+
+	@Test
+	public void createRequestWithoutMediaKeepsStringContent() {
+		var client = DeepSeekChatModel.builder().deepSeekApi(DeepSeekApi.builder().apiKey("TEST").build()).build();
+
+		var prompt = new Prompt("Test message content", DeepSeekChatOptions.builder().model("DEFAULT_MODEL").build());
+
+		var request = client.createRequest(prompt, false);
+
+		assertThat(request.messages().get(0).content()).isEqualTo("Test message content");
+	}
+
+	@Test
+	public void multimodalContentSerializesToJsonArray() throws Exception {
+		var client = DeepSeekChatModel.builder().deepSeekApi(DeepSeekApi.builder().apiKey("TEST").build()).build();
+
+		var userMessage = UserMessage.builder()
+			.text("What's in this image?")
+			.media(new Media(Media.Format.IMAGE_PNG, URI.create("https://example.com/test.png")))
+			.build();
+		var prompt = new Prompt(userMessage, DeepSeekChatOptions.builder().model("deepseek-flash").build());
+
+		var request = client.createRequest(prompt, false);
+
+		var json = new org.springframework.ai.util.JsonHelper().toJson(request.messages().get(0));
+		assertThat(json).isEqualTo("{\"content\":[{\"type\":\"text\",\"text\":\"What's in this image?\"},"
+				+ "{\"type\":\"image_url\",\"image_url\":{\"url\":\"https://example.com/test.png\"}}],"
+				+ "\"role\":\"user\"}");
 	}
 
 }

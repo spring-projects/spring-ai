@@ -35,6 +35,8 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.messages.part.MediaPart;
 import org.springframework.ai.chat.messages.part.MessagePart;
 import org.springframework.ai.chat.messages.part.ReasoningPart;
 import org.springframework.ai.chat.messages.part.StreamingPartIndexer;
@@ -57,6 +59,7 @@ import org.springframework.ai.chat.observation.ChatModelObservationConvention;
 import org.springframework.ai.chat.observation.ChatModelObservationDocumentation;
 import org.springframework.ai.chat.observation.DefaultChatModelObservationConvention;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.content.Media;
 import org.springframework.ai.deepseek.api.DeepSeekApi;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletion;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletion.Choice;
@@ -450,8 +453,9 @@ public class DeepSeekChatModel implements ChatModel {
 		}
 		// An empty content has no text part: a tool-call answer or a reasoning-only
 		// chunk carries none, and an empty text part between two reasoning deltas would
-		// split the reasoning in two.
-		String text = message.content();
+		// split the reasoning in two. The content of a completion is always plain text:
+		// only requests carry the multimodal list of content chunks.
+		String text = (message.content() instanceof String textContent) ? textContent : null;
 		if (StringUtils.hasLength(text)) {
 			parts.add(TextPart.of(text));
 		}
@@ -557,11 +561,13 @@ public class DeepSeekChatModel implements ChatModel {
 		// message restored from chat memory earlier in the conversation is a plain turn.
 		Message lastMessage = instructions.isEmpty() ? null : instructions.get(instructions.size() - 1);
 		List<ChatCompletionMessage> chatCompletionMessages = instructions.stream().map(message -> {
-			if (message.getMessageType() == MessageType.USER || message.getMessageType() == MessageType.SYSTEM) {
+			if (message.getMessageType() == MessageType.USER) {
+				return List.of(createUserChatCompletionMessage(message));
+			}
+			else if (message.getMessageType() == MessageType.SYSTEM) {
 				String text = message.getText();
 				Assert.state(text != null, "text must not be null");
-				return List.of(new ChatCompletionMessage(text,
-						ChatCompletionMessage.Role.valueOf(message.getMessageType().name())));
+				return List.of(new ChatCompletionMessage(text, ChatCompletionMessage.Role.SYSTEM));
 			}
 			else if (message.getMessageType() == MessageType.ASSISTANT) {
 				var assistantMessage = (AssistantMessage) message;
@@ -654,6 +660,70 @@ public class DeepSeekChatModel implements ChatModel {
 		}
 
 		return requestBuilder.build();
+	}
+
+	/**
+	 * Create a user chat completion message: a plain text content, or a list of content
+	 * chunks when the user message holds media, so that images reach the DeepSeek vision
+	 * API as {@code image_url} content parts.
+	 */
+	private ChatCompletionMessage createUserChatCompletionMessage(Message message) {
+		if (message instanceof UserMessage userMessage && hasMediaPart(userMessage)) {
+			// One chunk per part, in part order, so that text and images interleave as
+			// the message was built. Messages built with text(...) and media(...) keep
+			// sending the text first.
+			List<ChatCompletionMessage.ContentChunk> contentChunks = new ArrayList<>();
+			for (MessagePart part : userMessage.getParts()) {
+				if (part instanceof TextPart textPart) {
+					if (!textPart.text().isEmpty()) {
+						contentChunks.add(new ChatCompletionMessage.TextChunk(textPart.text()));
+					}
+				}
+				else if (part instanceof MediaPart mediaPart) {
+					ChatCompletionMessage.ImageUrlChunk imageUrlChunk = imageUrlChunk(mediaPart.media());
+					if (imageUrlChunk != null) {
+						contentChunks.add(imageUrlChunk);
+					}
+				}
+				else {
+					logger.debug("Skipping a user message part the DeepSeek API has no content chunk for: "
+							+ part.getClass().getSimpleName());
+				}
+			}
+			return new ChatCompletionMessage(contentChunks, ChatCompletionMessage.Role.USER);
+		}
+		String text = message.getText();
+		Assert.state(text != null, "text must not be null");
+		return new ChatCompletionMessage(text, ChatCompletionMessage.Role.USER);
+	}
+
+	private static boolean hasMediaPart(UserMessage userMessage) {
+		return userMessage.getParts().stream().anyMatch(MediaPart.class::isInstance);
+	}
+
+	/**
+	 * Convert one media to an image URL content chunk: the URL it holds, or a base64
+	 * encoded data URL for its bytes. Returns {@code null} for a media type the DeepSeek
+	 * vision API has no content chunk for.
+	 */
+	private static ChatCompletionMessage.@Nullable ImageUrlChunk imageUrlChunk(Media media) {
+		if (!"image".equals(media.getMimeType().getType())) {
+			logger.debug("Skipping media of mime type " + media.getMimeType()
+					+ " the DeepSeek vision API has no content chunk for");
+			return null;
+		}
+		Object data = media.getData();
+		if (data instanceof byte[] bytes) {
+			return new ChatCompletionMessage.ImageUrlChunk(
+					ChatCompletionMessage.ImageUrlChunk.ImageUrl.fromImageData(media.getMimeType(), bytes));
+		}
+		else if (data instanceof String text) {
+			// Assume the text is a URL, or a base64 encoded image prefixed by the user.
+			return new ChatCompletionMessage.ImageUrlChunk(new ChatCompletionMessage.ImageUrlChunk.ImageUrl(text));
+		}
+		else {
+			throw new IllegalArgumentException("Unsupported media data type: " + data.getClass().getSimpleName());
+		}
 	}
 
 	/**
