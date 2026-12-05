@@ -20,7 +20,6 @@ import javax.sql.DataSource;
 
 import org.springframework.ai.session.SessionRepository;
 import org.springframework.ai.session.jdbc.JdbcSessionRepository;
-import org.springframework.ai.session.jdbc.JdbcSessionRepositoryDialect;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -43,6 +42,8 @@ import org.springframework.util.ClassUtils;
  * Auto-configuration of the {@link JdbcSessionRepository} on the single
  * {@link DataSource} bean, and of the schema initialization. Backs off when the
  * application declares a {@link SessionRepository} of its own, of any type.
+ * {@link JdbcSessionRepositoryBuilderCustomizer} beans change the builder of the
+ * repository without replacing it.
  * <p>
  * Ordered after Boot's data source auto-configuration: a bean condition sees only the
  * definitions registered before it, so the {@code DataSource} must be defined by then.
@@ -70,13 +71,14 @@ public class JdbcSessionRepositoryAutoConfiguration {
 	@ConditionalOnMissingBean(SessionRepository.class)
 	@DependsOnDatabaseInitialization
 	JdbcSessionRepository jdbcSessionRepository(DataSource dataSource, JdbcSessionRepositoryProperties properties,
-			ObjectProvider<JdbcTemplate> jdbcTemplate, ObjectProvider<PlatformTransactionManager> transactionManager) {
+			ObjectProvider<JdbcTemplate> jdbcTemplate, ObjectProvider<PlatformTransactionManager> transactionManager,
+			ObjectProvider<JdbcSessionRepositoryBuilderCustomizer> customizers) {
 		// Boot's JdbcTemplate carries spring.jdbc.template.*, and the application's
 		// transaction manager keeps the session writes in its transactions, when it
-		// manages this data source
+		// manages this data source. The dialect is left to the builder, which detects
+		// it from the data source unless a customizer sets one.
 		JdbcSessionRepository.Builder builder = JdbcSessionRepository.builder()
 			.dataSource(dataSource)
-			.dialect(JdbcSessionRepositoryDialect.from(dataSource))
 			.indexedAttributes(properties.getIndexedAttributes());
 		JdbcTemplate template = jdbcTemplate.getIfUnique();
 		if (template != null) {
@@ -86,6 +88,7 @@ public class JdbcSessionRepositoryAutoConfiguration {
 		if (manager != null && managesDataSource(manager, dataSource)) {
 			builder.transactionManager(manager);
 		}
+		customizers.orderedStream().forEach(customizer -> customizer.customize(builder));
 		return builder.build();
 	}
 

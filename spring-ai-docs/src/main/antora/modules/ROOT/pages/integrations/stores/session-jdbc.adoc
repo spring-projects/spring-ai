@@ -54,6 +54,7 @@ Each supported database has a dialect, detected from the database metadata, and 
 |===
 
 Another database is rejected at startup with an `IllegalStateException`; to use one, implement `JdbcSessionRepositoryDialect` and pass it to the builder.
+With the auto-configuration, a `JdbcSessionRepositoryBuilderCustomizer` bean passes it; see <<session-jdbc-auto-configuration>>.
 
 With the auto-configuration, `initialize-schema` applies the script on startup.
 Otherwise use Spring Boot's SQL initialization, `spring.sql.init.schema-locations=classpath:org/springframework/ai/session/jdbc/schema-postgresql.sql`, or copy the script into your migration tool.
@@ -138,6 +139,7 @@ A page is read from the first match on: the query is limited to the page and the
 There is no text index: the search scans the rows of one session, which the `(session_id, seq)` index bounds.
 A dialect can change the predicate and the bound value with `getKeywordPredicate()` and `toKeywordParameter(keyword)`.
 
+[[session-jdbc-auto-configuration]]
 == Auto-configuration
 
 The starter, `spring-ai-starter-model-session-jdbc`, brings the two auto-configurations with Spring Boot's JDBC starter.
@@ -145,6 +147,28 @@ The starter, `spring-ai-starter-model-session-jdbc`, brings the two auto-configu
 Both use `@ConditionalOnMissingBean`: declare your own bean of either type and the auto-configuration backs off.
 The repository runs its writes in the application's single `PlatformTransactionManager` when that manager is on the same `DataSource`, JDBC or JPA, or a JTA one; with any other manager, one for a message broker or a document store for example, it uses a `DataSourceTransactionManager` of its own.
 A `SessionServiceDecorator` bean wraps the auto-configured service, for a cross-cutting concern such as authorization, without post-processing every `SessionService` bean.
+
+A `JdbcSessionRepositoryBuilderCustomizer` bean changes the builder of the auto-configured repository, without replacing the bean:
+
+[source,java]
+----
+@Bean
+JdbcSessionRepositoryBuilderCustomizer sessionJsonMapper() {
+    JsonMapper sessionMapper = JsonMapper.builder().addModule(new MyMetadataModule()).build();
+    return builder -> builder.jsonMapper(sessionMapper);
+}
+----
+
+The mapper's configuration is the storage format of the metadata and the payloads, so keep it stable.
+Give the repository a mapper of its own rather than the application's `JsonMapper` bean, whose `spring.jackson.*` settings change for other reasons.
+
+The customizers are applied in their order, after the auto-configuration has set the data source, the indexed attributes, the `JdbcTemplate` and the transaction manager, and just before the repository is built.
+A customizer can set the JSON mapper and the dialect, and replace the `JdbcTemplate`, the transaction manager and the indexed attributes.
+The indexed attributes it sets replace those of `spring.ai.session.repository.jdbc.indexed-attributes`; they are not added to them.
+The repository stays on the auto-configured `DataSource`: a `JdbcTemplate` or a transaction manager a customizer sets must be on that data source, and for a repository on another one you declare a `SessionRepository` bean of your own.
+
+A customizer can also name the dialect of a database that has none, which the auto-configuration otherwise rejects at startup.
+Such a database needs a schema script of its own too: set it with `spring.ai.session.repository.jdbc.schema` and `spring.ai.session.repository.jdbc.initialize-schema=always`, or create the tables with a migration tool.
 
 [cols="2,1,3"]
 |===
