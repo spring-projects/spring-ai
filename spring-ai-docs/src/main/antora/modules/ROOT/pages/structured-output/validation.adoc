@@ -34,8 +34,8 @@ image::structured-output-self-correction.png[Structured Output Self-Correction L
 This is powered by `StructuredOutputValidationAdvisor`, a xref:advisors/recursive.adoc[recursive advisor] that is auto-registered when you call `validateSchema()`.
 You do not have to wire anything; the switch is the entire configuration.
 
-NOTE: Streaming is not supported when `validateSchema()` is active.
-The advisor needs the complete response to validate it.
+`validateSchema()` configures validation for blocking `.call().entity(...)` calls.
+To validate a stream, register the advisor explicitly as shown below.
 
 == Customizing the Advisor
 
@@ -84,6 +84,25 @@ A guardrail marks its refusal with the `GuardrailRefusal.FINISH_REASON` finish r
 * Optionally supports a custom `JsonMapper`.
 
 For details on the recursive-advisor mechanics behind this advisor, see xref:advisors/recursive.adoc#structured-output-validation-advisor[`StructuredOutputValidationAdvisor`].
+
+== Validating Streaming Output
+
+Register a `StructuredOutputValidationAdvisor` with the expected type or JSON schema before calling `.stream()`.
+
+[source,java]
+----
+Flux<String> chunks = chatClient.prompt()
+    .user("Generate the filmography for a random actor as JSON.")
+    .advisors(StructuredOutputValidationAdvisor.builder().outputType(ActorsFilms.class).build())
+    .stream()
+    .content();
+----
+
+The advisor forwards chunks as they arrive and validates the aggregated output when the model stream completes.
+If validation fails, the stream terminates with an `IllegalStateException` containing the validation error.
+Chunks received before completion are provisional.
+Tool calls, guardrail refusals, and responses stopped by a safety filter or model refusal pass through without validation.
+`maxRepeatAttempts` applies only to blocking calls.
 
 == Combining with Provider-Native Output
 
