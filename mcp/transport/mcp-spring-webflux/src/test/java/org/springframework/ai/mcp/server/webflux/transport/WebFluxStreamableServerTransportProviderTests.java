@@ -163,4 +163,31 @@ class WebFluxStreamableServerTransportProviderTests {
 			.value(body -> assertThat(body).contains("Session already initialized"));
 	}
 
+	@Test
+	void errorResponseIsJsonRpcErrorWithoutExceptionDetails() {
+		WebFluxStreamableServerTransportProvider provider = WebFluxStreamableServerTransportProvider.builder().build();
+		provider.setSessionFactory(initializeRequest -> {
+			throw new IllegalStateException("The session factory must not be reached");
+		});
+
+		WebTestClient client = WebTestClient.bindToRouterFunction(provider.getRouterFunction()).build();
+
+		client.post()
+			.uri("/mcp")
+			.contentType(MediaType.APPLICATION_JSON)
+			.accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+			.header(HttpHeaders.MCP_SESSION_ID, "some-existing-session-id")
+			.bodyValue(INITIALIZE_REQUEST)
+			.exchange()
+			.expectStatus()
+			.isEqualTo(HttpStatus.BAD_REQUEST)
+			.expectBody(String.class)
+			.value(body -> assertThat(body).contains("\"jsonrpc\":\"2.0\"")
+				.contains("\"id\":null")
+				.contains("\"error\":{\"code\":" + McpSchema.ErrorCodes.INTERNAL_ERROR)
+				.contains("\"message\":\"Session already initialized\"")
+				.doesNotContain("stackTrace")
+				.doesNotContain("localizedMessage"));
+	}
+
 }
