@@ -898,6 +898,26 @@ class JsonSchemaGeneratorTests {
 			.isEqualTo("#/$defs/Filter_2");
 	}
 
+	// gh-7530: victools refers to a self-referencing main type as "#". Once the
+	// parameter sub-schema is inlined under properties.<paramName>, "#" points at the
+	// method input schema, so the type must be emitted as a definition instead.
+	@Test
+	void generateSchemaForMethodWithSelfReferencingParameterTypeUsesDefinition() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("treeMethod", TreeNode.class, String.class);
+
+		String schema = JsonSchemaGenerator.generateForMethodInput(method);
+		JsonNode schemaNode = jsonHelper.fromJson(schema, JsonNode.class);
+
+		assertThat(schema).doesNotContain("\"#\"");
+		assertThat(schemaNode.at("/properties/root/$ref").asString()).isEqualTo("#/$defs/TreeNode");
+		assertThat(schemaNode.at("/properties/root/description").asString()).isEqualTo("The root node");
+		assertThat(schemaNode.at("/$defs/TreeNode/properties/name/type").asString()).isEqualTo("string");
+		assertThat(schemaNode.at("/$defs/TreeNode/properties/children/items/$ref").asString())
+			.isEqualTo("#/$defs/TreeNode");
+		assertThat(schemaNode.at("/$defs/TreeNode/additionalProperties").asBoolean(true)).isFalse();
+		assertThat(schemaNode.at("/properties/query/type").asString()).isEqualTo("string");
+	}
+
 	// gh-5888: forbidAdditionalProperties walks the whole schema tree including the
 	// hoisted $defs block, so each definition that has a "properties" key must also
 	// receive "additionalProperties": false.
@@ -1032,12 +1052,18 @@ class JsonSchemaGeneratorTests {
 		public void peerReferenceMethod(PeerA.SearchRequest a, PeerB.SearchRequest b) {
 		}
 
+		public void treeMethod(@ToolParam(description = "The root node") TreeNode root, String query) {
+		}
+
 	}
 
 	record RecursiveFilter(String field, String operator, List<RecursiveFilter> filters) {
 	}
 
 	record SearchRequest(List<RecursiveFilter> filters, int limit) {
+	}
+
+	record TreeNode(String name, List<TreeNode> children) {
 	}
 
 	static class OuterA {

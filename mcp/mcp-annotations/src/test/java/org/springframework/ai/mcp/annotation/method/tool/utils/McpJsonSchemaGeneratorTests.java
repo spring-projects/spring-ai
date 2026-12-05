@@ -22,6 +22,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
+import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.util.JsonHelper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -126,6 +127,25 @@ class McpJsonSchemaGeneratorTests {
 			.isEqualTo("#/$defs/Filter_2");
 	}
 
+	// gh-7530: victools refers to a self-referencing main type as "#". Once the
+	// parameter sub-schema is inlined under properties.<paramName>, "#" points at the
+	// method input schema, so the type must be emitted as a definition instead.
+	@Test
+	void generateSchemaForMethodWithSelfReferencingParameterTypeUsesDefinition() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("treeMethod", TreeNode.class, String.class);
+
+		String schema = McpJsonSchemaGenerator.generateForMethodInput(method);
+		JsonNode schemaNode = jsonHelper.fromJson(schema, JsonNode.class);
+
+		assertThat(schema).doesNotContain("\"#\"");
+		assertThat(schemaNode.at("/properties/root/$ref").asString()).isEqualTo("#/$defs/TreeNode");
+		assertThat(schemaNode.at("/properties/root/description").asString()).isEqualTo("root node");
+		assertThat(schemaNode.at("/$defs/TreeNode/properties/name/type").asString()).isEqualTo("string");
+		assertThat(schemaNode.at("/$defs/TreeNode/properties/children/items/$ref").asString())
+			.isEqualTo("#/$defs/TreeNode");
+		assertThat(schemaNode.at("/properties/query/type").asString()).isEqualTo("string");
+	}
+
 	@Test
 	void generateForMethodInputThrowsWhenMethodIsNull() {
 		assertThatThrownBy(() -> McpJsonSchemaGenerator.generateForMethodInput(null))
@@ -165,12 +185,18 @@ class McpJsonSchemaGeneratorTests {
 		public void peerReferenceMethod(PeerA.SearchRequest a, PeerB.SearchRequest b) {
 		}
 
+		public void treeMethod(@McpToolParam(description = "root node") TreeNode root, String query) {
+		}
+
 	}
 
 	record RecursiveFilter(String field, String operator, List<RecursiveFilter> filters) {
 	}
 
 	record SearchRequest(List<RecursiveFilter> filters, int limit) {
+	}
+
+	record TreeNode(String name, List<TreeNode> children) {
 	}
 
 	static class OuterA {
