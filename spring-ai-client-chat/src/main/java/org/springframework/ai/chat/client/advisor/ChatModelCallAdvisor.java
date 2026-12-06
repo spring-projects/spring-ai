@@ -23,6 +23,7 @@ import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.UserMessageReplay;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -52,7 +53,8 @@ public final class ChatModelCallAdvisor implements CallAdvisor {
 	public ChatClientResponse adviseCall(ChatClientRequest chatClientRequest, CallAdvisorChain callAdvisorChain) {
 		Assert.notNull(chatClientRequest, "the chatClientRequest cannot be null");
 
-		ChatClientRequest formattedChatClientRequest = augmentWithFormatInstructions(chatClientRequest);
+		ChatClientRequest formattedChatClientRequest = UserMessageReplay
+			.prepare(augmentWithFormatInstructions(chatClientRequest));
 
 		ChatResponse chatResponse = this.chatModel.call(formattedChatClientRequest.prompt());
 

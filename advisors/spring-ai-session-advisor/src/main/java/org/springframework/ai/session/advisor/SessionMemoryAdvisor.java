@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -40,10 +41,12 @@ import org.springframework.ai.chat.client.advisor.api.AdvisorChain;
 import org.springframework.ai.chat.client.advisor.api.BaseAdvisor;
 import org.springframework.ai.chat.client.advisor.api.MemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.UserMessageReplay;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.session.EventFilter;
 import org.springframework.ai.session.MessageFilter;
@@ -217,6 +220,9 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 			.prompt(request.prompt().mutate().messages(prompt).build());
 		if (requestEventId != null) {
 			forwarded.context(REQUEST_EVENT_ID_CONTEXT_KEY, requestEventId);
+			if (userMessage instanceof UserMessage user) {
+				forwarded.context(UserMessageReplay.CONTEXT_KEY, new UserMessageReplay(user, user));
+			}
 		}
 		return forwarded.build();
 	}
@@ -224,6 +230,10 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 	@Override
 	public ChatClientResponse after(ChatClientResponse response, AdvisorChain advisorChain) {
 		String sessionId = SessionContexts.sessionId(response.context());
+		Map<String, @Nullable Object> context = new HashMap<>(response.context());
+		Object replay = context.remove(UserMessageReplay.CONTEXT_KEY);
+		Map<String, Object> replayMetadata = replayMetadata(replay, context.get(REQUEST_EVENT_ID_CONTEXT_KEY),
+				sessionId);
 
 		// 1. Append the assistant message(s) produced by the model, subject to the
 		// configured message filter. By default excludes messages that carry no
@@ -235,16 +245,35 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 					return;
 				}
 				String eventId = UUID.randomUUID().toString();
-				this.sessionService
-					.appendEvent(SessionEvent.builder().id(eventId).sessionId(sessionId).message(reply).build());
+				this.sessionService.appendEvent(SessionEvent.builder()
+					.id(eventId)
+					.sessionId(sessionId)
+					.message(reply)
+					.metadata(replayMetadata)
+					.build());
 				responseEventIds.add(eventId);
 			});
 		}
-		ChatClientResponse named = response.mutate()
+		ChatClientResponse named = ChatClientResponse.builder()
+			.chatResponse(response.chatResponse())
+			.context(context)
 			.context(RESPONSE_EVENT_IDS_CONTEXT_KEY, List.copyOf(responseEventIds))
 			.build();
 
 		return named;
+	}
+
+	private Map<String, Object> replayMetadata(@Nullable Object value, @Nullable Object requestEventId,
+			String sessionId) {
+		if (value instanceof UserMessageReplay replay && requestEventId instanceof String eventId) {
+			String text = replay.augmented().getText();
+			if (text != null && !Objects.equals(text, replay.original().getText())
+					&& shouldPersist(replay.augmented(), sessionId)) {
+				// The original event has already been appended to the session log.
+				return Map.of(PromptHistory.REPLAY_USER_EVENT_ID, eventId, PromptHistory.REPLAY_USER_TEXT, text);
+			}
+		}
+		return Map.of();
 	}
 
 	/** Whether a read with the filter returns every stored system message of the view. */
@@ -283,8 +312,18 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 				.flatMapMany(chain::nextStream)
 				.publishOn(this.scheduler)
 				.transform(flux -> new ChatClientMessageAggregator().aggregateChatClientResponse(flux,
-						r -> withContext(context, () -> this.after(withRequestContext(r, request), chain))));
+						r -> withContext(context, () -> this.after(withRequestContext(r, request), chain))))
+				.map(SessionMemoryAdvisor::withoutReplayContext);
 		});
+	}
+
+	private static ChatClientResponse withoutReplayContext(ChatClientResponse response) {
+		if (!response.context().containsKey(UserMessageReplay.CONTEXT_KEY)) {
+			return response;
+		}
+		Map<String, @Nullable Object> context = new HashMap<>(response.context());
+		context.remove(UserMessageReplay.CONTEXT_KEY);
+		return ChatClientResponse.builder().chatResponse(response.chatResponse()).context(context).build();
 	}
 
 	/**
