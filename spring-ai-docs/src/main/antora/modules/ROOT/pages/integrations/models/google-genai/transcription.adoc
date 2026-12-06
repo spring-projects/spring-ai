@@ -106,27 +106,19 @@ The prefix `spring.ai.google.genai.transcription` is the property prefix that le
 |====
 | Property | Description | Default
 
-| spring.ai.google.genai.transcription.model | The Gemini transcription model to use (`gemini-3.5-transcribe` or `gemini-3.5-transcribe-live`). | gemini-3.5-transcribe
-| spring.ai.google.genai.transcription.prompt | Natural-language instruction guiding the transcription (e.g. formatting, vocabulary hints). | Transcribe the audio.
-| spring.ai.google.genai.transcription.language | BCP-47 language code of the audio (e.g. `en-US`), used as a hint in the transcription instruction. | -
-| spring.ai.google.genai.transcription.temperature | Sampling temperature to use for the transcription request. | -
-| spring.ai.google.genai.transcription.top-p | The maximum cumulative probability of tokens to consider when sampling (nucleus sampling). | -
-| spring.ai.google.genai.transcription.top-k | The maximum number of tokens to consider when sampling (top-k sampling). | -
-| spring.ai.google.genai.transcription.candidate-count | Number of transcription candidates to generate. | -
-| spring.ai.google.genai.transcription.max-output-tokens | The maximum number of tokens to generate in the transcription. | -
-| spring.ai.google.genai.transcription.stop-sequences | Sequences where the model stops generating the transcription. | -
-| spring.ai.google.genai.transcription.response-mime-type | The MIME type of the transcription response (e.g. `text/plain`). | -
-| spring.ai.google.genai.transcription.presence-penalty | Penalty applied to tokens based on their presence in the generated transcription. | -
-| spring.ai.google.genai.transcription.frequency-penalty | Penalty applied to tokens based on their frequency in the generated transcription. | -
-| spring.ai.google.genai.transcription.seed | Seed used for deterministic sampling. | -
+| spring.ai.google.genai.transcription.model | The Gemini transcription model to use. | gemini-3.5-transcribe
+| spring.ai.google.genai.transcription.language | BCP-47 language code of the audio (e.g. `en-US`), mapped to a single language hint. | -
+| spring.ai.google.genai.transcription.language-codes | BCP-47 language codes providing hints about the languages present in the audio. Takes precedence over `language`. If omitted, the model auto-detects the language. | -
+| spring.ai.google.genai.transcription.custom-vocabulary | Custom vocabulary phrases biasing recognition towards these terms. | -
+| spring.ai.google.genai.transcription.diarization | Whether to enable speaker diarization. | -
+| spring.ai.google.genai.transcription.word-timestamp | Whether to generate word-level timestamps. | -
+| spring.ai.google.genai.transcription.mode | Transcription mode: `VERBATIM` (default) or `SMART` (disfluency removal and automatic formatting; incompatible with diarization and word timestamps). | -
 |====
 
 == Model Selection
 
-Two Gemini transcription models are available:
-
-* `gemini-3.5-transcribe` (the default) transcribes audio files through a standard `generateContent` request.
-* `gemini-3.5-transcribe-live` is designed for real-time (streaming) speech-to-text through the Gemini Live API.
+`gemini-3.5-transcribe` (the default) transcribes audio files through a standard `generateContent` request.
+Transcription behavior is configured natively through the audio transcription configuration options (`language-codes`, `custom-vocabulary`, `diarization`, `word-timestamp`, `mode`) rather than natural-language instructions.
 
 == Runtime Options
 
@@ -139,9 +131,9 @@ For example:
 ----
 GoogleGenAiAudioTranscriptionOptions transcriptionOptions = GoogleGenAiAudioTranscriptionOptions.builder()
     .model("gemini-3.5-transcribe")
-    .prompt("Transcribe this interview verbatim, including speaker labels.")
     .language("en-US")
-    .temperature(0.1f)
+    .diarization(true)
+    .mode("VERBATIM")
     .build();
 
 AudioTranscriptionPrompt transcriptionRequest = new AudioTranscriptionPrompt(audioFile, transcriptionOptions);

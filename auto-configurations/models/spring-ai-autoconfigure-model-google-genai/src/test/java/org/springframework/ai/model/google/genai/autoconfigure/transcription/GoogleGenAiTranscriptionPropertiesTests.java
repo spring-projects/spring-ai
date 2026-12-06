@@ -71,8 +71,12 @@ class GoogleGenAiTranscriptionPropertiesTests {
 	void optionsPropertiesBinding() {
 		this.contextRunner
 			.withPropertyValues("spring.ai.google.genai.transcription.model=gemini-2.5-flash",
-					"spring.ai.google.genai.transcription.prompt=Transcribe this audio",
 					"spring.ai.google.genai.transcription.language=en-US",
+					"spring.ai.google.genai.transcription.language-codes=en-US,fr-FR",
+					"spring.ai.google.genai.transcription.custom-vocabulary=Spring AI,Gemini",
+					"spring.ai.google.genai.transcription.diarization=true",
+					"spring.ai.google.genai.transcription.word-timestamp=true",
+					"spring.ai.google.genai.transcription.mode=SMART",
 					"spring.ai.google.genai.transcription.temperature=0.3",
 					"spring.ai.google.genai.transcription.top-p=0.9", "spring.ai.google.genai.transcription.top-k=40",
 					"spring.ai.google.genai.transcription.candidate-count=2",
@@ -86,8 +90,12 @@ class GoogleGenAiTranscriptionPropertiesTests {
 				GoogleGenAiTranscriptionProperties props = context.getBean(GoogleGenAiTranscriptionProperties.class);
 				GoogleGenAiAudioTranscriptionOptions options = props.toOptions();
 				assertThat(options.getModel()).isEqualTo("gemini-2.5-flash");
-				assertThat(options.getPrompt()).isEqualTo("Transcribe this audio");
 				assertThat(options.getLanguage()).isEqualTo("en-US");
+				assertThat(options.getLanguageCodes()).containsExactly("en-US", "fr-FR");
+				assertThat(options.getCustomVocabulary()).containsExactly("Spring AI", "Gemini");
+				assertThat(options.getDiarization()).isTrue();
+				assertThat(options.getWordTimestamp()).isTrue();
+				assertThat(options.getMode()).isEqualTo("SMART");
 				assertThat(options.getTemperature()).isEqualTo(0.3f);
 				assertThat(options.getTopP()).isEqualTo(0.9f);
 				assertThat(options.getTopK()).isEqualTo(40.0f);
@@ -107,8 +115,12 @@ class GoogleGenAiTranscriptionPropertiesTests {
 			GoogleGenAiTranscriptionProperties props = context.getBean(GoogleGenAiTranscriptionProperties.class);
 			GoogleGenAiAudioTranscriptionOptions options = props.toOptions();
 			assertThat(options.getModel()).isEqualTo(GoogleGenAiAudioTranscriptionOptions.DEFAULT_MODEL_NAME);
-			assertThat(options.getPrompt()).isNull();
 			assertThat(options.getLanguage()).isNull();
+			assertThat(options.getLanguageCodes()).isNull();
+			assertThat(options.getCustomVocabulary()).isNull();
+			assertThat(options.getDiarization()).isNull();
+			assertThat(options.getWordTimestamp()).isNull();
+			assertThat(options.getMode()).isNull();
 			assertThat(options.getTemperature()).isNull();
 			assertThat(options.getTopP()).isNull();
 			assertThat(options.getTopK()).isNull();
@@ -141,8 +153,12 @@ class GoogleGenAiTranscriptionPropertiesTests {
 	void transcriptionPropertiesGettersAndSetters() {
 		GoogleGenAiTranscriptionProperties props = new GoogleGenAiTranscriptionProperties();
 		props.setModel("model");
-		props.setPrompt("prompt");
 		props.setLanguage("en-US");
+		props.setLanguageCodes(List.of("en-US", "fr-FR"));
+		props.setCustomVocabulary(List.of("Spring AI"));
+		props.setDiarization(true);
+		props.setWordTimestamp(true);
+		props.setMode("SMART");
 		props.setTemperature(0.3f);
 		props.setTopP(0.9f);
 		props.setTopK(40f);
@@ -155,8 +171,12 @@ class GoogleGenAiTranscriptionPropertiesTests {
 		props.setSeed(42);
 
 		assertThat(props.getModel()).isEqualTo("model");
-		assertThat(props.getPrompt()).isEqualTo("prompt");
 		assertThat(props.getLanguage()).isEqualTo("en-US");
+		assertThat(props.getLanguageCodes()).containsExactly("en-US", "fr-FR");
+		assertThat(props.getCustomVocabulary()).containsExactly("Spring AI");
+		assertThat(props.getDiarization()).isTrue();
+		assertThat(props.getWordTimestamp()).isTrue();
+		assertThat(props.getMode()).isEqualTo("SMART");
 		assertThat(props.getTemperature()).isEqualTo(0.3f);
 		assertThat(props.getTopP()).isEqualTo(0.9f);
 		assertThat(props.getTopK()).isEqualTo(40f);

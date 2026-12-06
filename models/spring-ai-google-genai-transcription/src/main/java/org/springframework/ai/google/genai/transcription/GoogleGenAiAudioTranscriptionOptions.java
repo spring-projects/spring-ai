@@ -38,32 +38,46 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	public static final String DEFAULT_MODEL_NAME = "gemini-3.5-transcribe";
 
 	/**
-	 * The Gemini live transcription model name, used with the Gemini Live API for
-	 * real-time (streaming) speech-to-text.
-	 */
-	public static final String LIVE_MODEL_NAME = "gemini-3.5-transcribe-live";
-
-	/**
-	 * The default instruction sent alongside the audio.
-	 */
-	public static final String DEFAULT_TRANSCRIPTION_PROMPT = "Transcribe the audio.";
-
-	/**
 	 * The Gemini transcription model to use (e.g. {@code gemini-3.5-transcribe}).
 	 */
 	private final @Nullable String model;
 
 	/**
-	 * Natural-language instruction guiding the transcription (e.g. formatting, vocabulary
-	 * hints). Overrides {@link #DEFAULT_TRANSCRIPTION_PROMPT} when set.
-	 */
-	private final @Nullable String prompt;
-
-	/**
-	 * BCP-47 language code of the audio (e.g. {@code en-US}). Used as a hint in the
-	 * transcription instruction.
+	 * BCP-47 language code of the audio (e.g. {@code en-US}). Mapped to a single-element
+	 * {@code languageCodes} hint in the transcription configuration.
 	 */
 	private final @Nullable String language;
+
+	/**
+	 * BCP-47 language codes providing hints about the languages present in the audio.
+	 * Takes precedence over {@link #language}. If omitted or empty, the model
+	 * auto-detects the language.
+	 */
+	private final @Nullable List<String> languageCodes;
+
+	/**
+	 * Custom vocabulary phrases biasing the speech recognition model towards these
+	 * specific terms.
+	 */
+	private final @Nullable List<String> customVocabulary;
+
+	/**
+	 * Whether to enable speaker diarization.
+	 */
+	private final @Nullable Boolean diarization;
+
+	/**
+	 * Whether to generate word-level timestamps.
+	 */
+	private final @Nullable Boolean wordTimestamp;
+
+	/**
+	 * Transcription mode: {@code VERBATIM} (default) or {@code SMART}. In {@code SMART}
+	 * mode the model removes disfluencies, applies light grammatical cleanup and
+	 * automatic formatting. {@code SMART} is incompatible with diarization and word
+	 * timestamps.
+	 */
+	private final @Nullable String mode;
 
 	/**
 	 * Sampling temperature to use for the transcription request.
@@ -116,14 +130,19 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	 */
 	private final @Nullable Integer seed;
 
-	protected GoogleGenAiAudioTranscriptionOptions(@Nullable String model, @Nullable String prompt,
-			@Nullable String language, @Nullable Float temperature, @Nullable Float topP, @Nullable Float topK,
-			@Nullable Integer candidateCount, @Nullable Integer maxOutputTokens, @Nullable List<String> stopSequences,
-			@Nullable String responseMimeType, @Nullable Float presencePenalty, @Nullable Float frequencyPenalty,
-			@Nullable Integer seed) {
+	protected GoogleGenAiAudioTranscriptionOptions(@Nullable String model, @Nullable String language,
+			@Nullable List<String> languageCodes, @Nullable List<String> customVocabulary,
+			@Nullable Boolean diarization, @Nullable Boolean wordTimestamp, @Nullable String mode,
+			@Nullable Float temperature, @Nullable Float topP, @Nullable Float topK, @Nullable Integer candidateCount,
+			@Nullable Integer maxOutputTokens, @Nullable List<String> stopSequences, @Nullable String responseMimeType,
+			@Nullable Float presencePenalty, @Nullable Float frequencyPenalty, @Nullable Integer seed) {
 		this.model = model;
-		this.prompt = prompt;
 		this.language = language;
+		this.languageCodes = languageCodes != null ? List.copyOf(languageCodes) : null;
+		this.customVocabulary = customVocabulary != null ? List.copyOf(customVocabulary) : null;
+		this.diarization = diarization;
+		this.wordTimestamp = wordTimestamp;
+		this.mode = mode;
 		this.temperature = temperature;
 		this.topP = topP;
 		this.topK = topK;
@@ -145,12 +164,28 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		return this.model != null ? this.model : DEFAULT_MODEL_NAME;
 	}
 
-	public @Nullable String getPrompt() {
-		return this.prompt;
-	}
-
 	public @Nullable String getLanguage() {
 		return this.language;
+	}
+
+	public @Nullable List<String> getLanguageCodes() {
+		return this.languageCodes;
+	}
+
+	public @Nullable List<String> getCustomVocabulary() {
+		return this.customVocabulary;
+	}
+
+	public @Nullable Boolean getDiarization() {
+		return this.diarization;
+	}
+
+	public @Nullable Boolean getWordTimestamp() {
+		return this.wordTimestamp;
+	}
+
+	public @Nullable String getMode() {
+		return this.mode;
 	}
 
 	public @Nullable Float getTemperature() {
@@ -199,10 +234,13 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			return false;
 		}
 		final GoogleGenAiAudioTranscriptionOptions that = (GoogleGenAiAudioTranscriptionOptions) o;
-		return Objects.equals(this.model, that.model) && Objects.equals(this.prompt, that.prompt)
-				&& Objects.equals(this.language, that.language) && Objects.equals(this.temperature, that.temperature)
-				&& Objects.equals(this.topP, that.topP) && Objects.equals(this.topK, that.topK)
-				&& Objects.equals(this.candidateCount, that.candidateCount)
+		return Objects.equals(this.model, that.model) && Objects.equals(this.language, that.language)
+				&& Objects.equals(this.languageCodes, that.languageCodes)
+				&& Objects.equals(this.customVocabulary, that.customVocabulary)
+				&& Objects.equals(this.diarization, that.diarization)
+				&& Objects.equals(this.wordTimestamp, that.wordTimestamp) && Objects.equals(this.mode, that.mode)
+				&& Objects.equals(this.temperature, that.temperature) && Objects.equals(this.topP, that.topP)
+				&& Objects.equals(this.topK, that.topK) && Objects.equals(this.candidateCount, that.candidateCount)
 				&& Objects.equals(this.maxOutputTokens, that.maxOutputTokens)
 				&& Objects.equals(this.stopSequences, that.stopSequences)
 				&& Objects.equals(this.responseMimeType, that.responseMimeType)
@@ -212,18 +250,27 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(this.model, this.prompt, this.language, this.temperature, this.topP, this.topK,
-				this.candidateCount, this.maxOutputTokens, this.stopSequences, this.responseMimeType,
-				this.presencePenalty, this.frequencyPenalty, this.seed);
+		return Objects.hash(this.model, this.language, this.languageCodes, this.customVocabulary, this.diarization,
+				this.wordTimestamp, this.mode, this.temperature, this.topP, this.topK, this.candidateCount,
+				this.maxOutputTokens, this.stopSequences, this.responseMimeType, this.presencePenalty,
+				this.frequencyPenalty, this.seed);
 	}
 
 	public static final class Builder {
 
 		private @Nullable String model;
 
-		private @Nullable String prompt;
-
 		private @Nullable String language;
+
+		private @Nullable List<String> languageCodes;
+
+		private @Nullable List<String> customVocabulary;
+
+		private @Nullable Boolean diarization;
+
+		private @Nullable Boolean wordTimestamp;
+
+		private @Nullable String mode;
 
 		private @Nullable Float temperature;
 
@@ -255,8 +302,12 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		 */
 		public Builder from(GoogleGenAiAudioTranscriptionOptions options) {
 			this.model = options.getModel();
-			this.prompt = options.getPrompt();
 			this.language = options.getLanguage();
+			this.languageCodes = options.getLanguageCodes();
+			this.customVocabulary = options.getCustomVocabulary();
+			this.diarization = options.getDiarization();
+			this.wordTimestamp = options.getWordTimestamp();
+			this.mode = options.getMode();
 			this.temperature = options.getTemperature();
 			this.topP = options.getTopP();
 			this.topK = options.getTopK();
@@ -286,11 +337,23 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 				if (googleOptions.model != null) {
 					this.model = googleOptions.model;
 				}
-				if (googleOptions.getPrompt() != null) {
-					this.prompt = googleOptions.getPrompt();
-				}
 				if (googleOptions.getLanguage() != null) {
 					this.language = googleOptions.getLanguage();
+				}
+				if (googleOptions.getLanguageCodes() != null) {
+					this.languageCodes = googleOptions.getLanguageCodes();
+				}
+				if (googleOptions.getCustomVocabulary() != null) {
+					this.customVocabulary = googleOptions.getCustomVocabulary();
+				}
+				if (googleOptions.getDiarization() != null) {
+					this.diarization = googleOptions.getDiarization();
+				}
+				if (googleOptions.getWordTimestamp() != null) {
+					this.wordTimestamp = googleOptions.getWordTimestamp();
+				}
+				if (googleOptions.getMode() != null) {
+					this.mode = googleOptions.getMode();
 				}
 				if (googleOptions.getTemperature() != null) {
 					this.temperature = googleOptions.getTemperature();
@@ -334,13 +397,33 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			return this;
 		}
 
-		public Builder prompt(@Nullable String prompt) {
-			this.prompt = prompt;
+		public Builder language(@Nullable String language) {
+			this.language = language;
 			return this;
 		}
 
-		public Builder language(@Nullable String language) {
-			this.language = language;
+		public Builder languageCodes(@Nullable List<String> languageCodes) {
+			this.languageCodes = languageCodes;
+			return this;
+		}
+
+		public Builder customVocabulary(@Nullable List<String> customVocabulary) {
+			this.customVocabulary = customVocabulary;
+			return this;
+		}
+
+		public Builder diarization(@Nullable Boolean diarization) {
+			this.diarization = diarization;
+			return this;
+		}
+
+		public Builder wordTimestamp(@Nullable Boolean wordTimestamp) {
+			this.wordTimestamp = wordTimestamp;
+			return this;
+		}
+
+		public Builder mode(@Nullable String mode) {
+			this.mode = mode;
 			return this;
 		}
 
@@ -395,9 +478,10 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		}
 
 		public GoogleGenAiAudioTranscriptionOptions build() {
-			return new GoogleGenAiAudioTranscriptionOptions(this.model, this.prompt, this.language, this.temperature,
-					this.topP, this.topK, this.candidateCount, this.maxOutputTokens, this.stopSequences,
-					this.responseMimeType, this.presencePenalty, this.frequencyPenalty, this.seed);
+			return new GoogleGenAiAudioTranscriptionOptions(this.model, this.language, this.languageCodes,
+					this.customVocabulary, this.diarization, this.wordTimestamp, this.mode, this.temperature, this.topP,
+					this.topK, this.candidateCount, this.maxOutputTokens, this.stopSequences, this.responseMimeType,
+					this.presencePenalty, this.frequencyPenalty, this.seed);
 		}
 
 	}
