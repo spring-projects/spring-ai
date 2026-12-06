@@ -9,7 +9,7 @@ This page helps you pick one to start with.
 * *Hosted providers* such as xref:integrations/models/openai/index.adoc[OpenAI], xref:integrations/models/anthropic/index.adoc[Anthropic], xref:integrations/models/google-genai/index.adoc[Google GenAI], xref:integrations/models/mistral-ai/index.adoc[Mistral AI] and xref:integrations/models/bedrock/index.adoc[Amazon Bedrock] need an account and credentials, and nothing else to install.
 * *Local models* run on your own machine.
 xref:integrations/models/ollama/index.adoc[Ollama] serves models over a local HTTP API, and xref:integrations/models/transformers.adoc[Transformers (ONNX)] computes embeddings inside the JVM.
-The community-maintained xref:integrations/models/jinfer/index.adoc[Qxotic jinfer] runs chat, embedding and audio models inside the JVM.
+The community-maintained xref:integrations/models/jinfer/index.adoc[Quixotic AI Jinfer] runs chat, embedding, audio and decision models inside the JVM.
 None of them needs an API key.
 
 == What Each Provider Supports

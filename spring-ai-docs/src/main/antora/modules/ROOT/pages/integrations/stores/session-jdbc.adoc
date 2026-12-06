@@ -3,7 +3,7 @@
 :page-aliases: api/session/jdbc.adoc
 
 `spring-ai-session-jdbc` stores sessions in a relational database.
-It supports PostgreSQL, MySQL, MariaDB, Microsoft SQL Server and H2 out of the box.
+It supports PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, H2 and HSQLDB out of the box.
 
 [source,xml]
 ----
@@ -47,6 +47,10 @@ Each supported database has a dialect, detected from the database metadata, and 
 | H2
 | `H2JdbcSessionRepositoryDialect`
 | `org/springframework/ai/session/jdbc/schema-h2.sql`
+
+| HSQLDB
+| `HsqldbJdbcSessionRepositoryDialect`
+| `org/springframework/ai/session/jdbc/schema-hsqldb.sql`
 |===
 
 Another database is rejected at startup with an `IllegalStateException`; to use one, implement `JdbcSessionRepositoryDialect` and pass it to the builder.
@@ -117,7 +121,7 @@ The newest boundary of a session, read before every view, is served by the `(ses
 
 *Keys are case-sensitive.*
 On MySQL and MariaDB the id and index columns use the `utf8mb4_bin` collation, and on SQL Server the `Latin1_General_100_BIN2` collation, so `findByMetadata` and the id lookups are case-sensitive, as on the other databases.
-These three databases ignore trailing spaces when they compare keys, so a session id or an event id must not differ from another only by trailing spaces: `abc` and `abc` followed by a space are the same id there, and different ids on PostgreSQL and H2.
+These three databases and HSQLDB ignore trailing spaces when they compare keys, so a session id or an event id must not differ from another only by trailing spaces: `abc` and `abc` followed by a space are the same id there, and different ids on PostgreSQL and H2.
 `findByMetadata` is not affected, because it compares the whole value again on the sessions the query returns.
 
 *Indexed attributes.*
@@ -196,7 +200,7 @@ Override it when the store can match text in its query, and agree with the refer
 Existing events never move, change or disappear; `CompactionBoundary.project(log)` is the reference projection.
 * *`findByMetadata` is the one scoped lookup*: every store indexes `SessionAttributes.PRINCIPAL_NAME`.
 
-`spring-ai-test` ships `AbstractSessionRepositoryContractTests`, the suite the in-memory, H2, PostgreSQL, MySQL, MariaDB and SQL Server repositories run.
+`spring-ai-test` ships `AbstractSessionRepositoryContractTests`, the suite the in-memory, H2, HSQLDB, PostgreSQL, MySQL, MariaDB and SQL Server repositories run.
 Extend it and return your repository:
 
 [source,xml]

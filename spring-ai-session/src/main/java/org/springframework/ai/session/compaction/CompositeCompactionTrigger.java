@@ -22,7 +22,8 @@ import java.util.List;
 import org.springframework.util.Assert;
 
 /**
- * Fires when any of its triggers fires.
+ * Fires when any of its triggers fires. The triggers are evaluated in the order given and
+ * the evaluation stops at the first one that fires, so list the cheaper triggers first.
  *
  * @author Christian Tzolov
  * @since 2.1.0
@@ -36,9 +37,15 @@ public final class CompositeCompactionTrigger implements CompactionTrigger {
 		this.triggers = List.copyOf(triggers);
 	}
 
-	/** A trigger that fires when any of the given triggers fires. */
+	/**
+	 * A trigger that fires when any of the given triggers fires, evaluating them in order
+	 * up to the first one that does.
+	 * @throws IllegalArgumentException if no trigger is given or one of them is
+	 * {@code null}
+	 */
 	public static CompositeCompactionTrigger anyOf(CompactionTrigger... triggers) {
 		Assert.notEmpty(triggers, "triggers must not be empty");
+		Assert.noNullElements(triggers, "triggers must not contain null elements");
 		return new CompositeCompactionTrigger(Arrays.asList(triggers));
 	}
 

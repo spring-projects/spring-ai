@@ -27,7 +27,8 @@ Follow a link for the dependency, configuration properties and provider-specific
 | xref:integrations/models/google-genai/image.adoc[Yes]
 | xref:integrations/models/google-genai/speech.adoc[Yes]
 | xref:integrations/models/google-genai/transcription.adoc[Yes]
-| |
+|
+| xref:integrations/models/google-genai/decision.adoc[Yes]
 
 | xref:integrations/models/vertex-ai/index.adoc[Google Vertex AI]
 |
@@ -80,13 +81,14 @@ Follow a link for the dependency, configuration properties and provider-specific
 | xref:integrations/models/postgresml.adoc[Yes]
 | | | | |
 
-| xref:integrations/models/jinfer/index.adoc[Qxotic jinfer] (Community)
+| xref:integrations/models/jinfer/index.adoc[Quixotic AI Jinfer] (Community)
 | xref:integrations/models/jinfer/chat.adoc[Yes]
 | xref:integrations/models/jinfer/embeddings.adoc[Yes]
 |
 | xref:integrations/models/jinfer/speech.adoc[Yes]
 | xref:integrations/models/jinfer/transcription.adoc[Yes]
-| |
+|
+| xref:integrations/models/jinfer/decision.adoc[Yes]
 |===
 
 For a feature-by-feature comparison of the chat models, see xref:integrations/models/comparison.adoc[Chat Model Comparison].

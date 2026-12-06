@@ -1,0 +1,242 @@
+= Quixotic AI Decision Models
+
+https://github.com/qxoticai/qxotic/tree/main/jinfer[jinfer] is a pure-JVM inference engine from the https://qxotic.ai[Quixotic AI] project.
+It runs GGUF decision models inside your application's JVM, without an API key or external service, through the xref:models/decision.adoc[Decision Models] API.
+A decision model picks one result from a known set of possible results, such as yes or no, one of a few categories, or a level on a scale, and tells you how likely each result is.
+
+`JinferDecisionModel` answers all the questions of a call in one forward pass of the model, without generating text.
+
+NOTE: The jinfer Spring AI integration is an external module maintained by the Quixotic AI project, not part of the Spring AI repository.
+Its artifacts are published to Maven Central under the `com.qxotic` group.
+See the https://github.com/qxoticai/qxotic/tree/main/jinfer/jinfer-spring-ai[jinfer Spring AI README] for the latest details.
+
+== Prerequisites
+
+* The same Java 25, JVM flags and Spring Boot requirements as xref:integrations/models/jinfer/chat.adoc#_prerequisites[Quixotic AI Chat].
+* A decision model family on the classpath:
++
+[cols="3,4,2", stripes=even]
+|====
+| Model | Input | Artifact
+| https://huggingface.co/LiquidAI/d1-2B-GGUF[Liquid AI d1] | Text, images and video | `jinfer-lfm3`
+| https://huggingface.co/LiquidAI/d1-Omni-2B-GGUF[Liquid AI d1-Omni] | Text, images, video and audio | `jinfer-lfm3`
+| https://huggingface.co/ggml-org/vllm-d3-mini-GGUF[vLLM Semantic Router d3] (edge, lite, nano and mini) | Text and images | `jinfer-qwen35`
+|====
+
+Models are configured as a local `.gguf` path or as a xref:integrations/models/jinfer/chat.adoc#_model_references[model reference], such as `LiquidAI/d1-2B-GGUF:Q8_0`.
+A model reference is downloaded when the application starts, or when you build the model yourself, and then cached.
+No API key or external service is required.
+
+== Auto-configuration
+
+Add the jinfer Spring Boot starter and a decision model family.
+Import both BOMs as shown in xref:integrations/models/jinfer/chat.adoc#_auto_configuration[Quixotic AI Chat].
+
+[tabs]
+======
+Maven::
++
+[source,xml]
+----
+<dependency>
+    <groupId>com.qxotic</groupId>
+    <artifactId>jinfer-spring-ai-spring-boot-starter</artifactId>
+</dependency>
+<dependency>
+    <groupId>com.qxotic</groupId>
+    <artifactId>jinfer-lfm3</artifactId>
+</dependency>
+----
+
+Gradle::
++
+[source,groovy]
+----
+dependencies {
+    implementation 'com.qxotic:jinfer-spring-ai-spring-boot-starter'
+    implementation 'com.qxotic:jinfer-lfm3'
+}
+----
+======
+
+[[decision-properties]]
+=== Decision Properties
+
+[NOTE]
+====
+The `spring.ai.model.decision` property enables and disables the decision auto-configuration.
+
+To enable it, set `spring.ai.model.decision=jinfer`.
+As for embeddings, setting `spring.ai.jinfer.decision.model` alone does not enable it.
+
+To disable it, leave `spring.ai.model.decision` unset or set it to any other value, such as `none`.
+====
+
+The prefix `spring.ai.jinfer.decision` is the property prefix to configure the jinfer decision model.
+
+[cols="3,6,1", stripes=even]
+|====
+| Property | Description | Default
+| spring.ai.model.decision | Enables the jinfer decision model. Set it to `jinfer`. | -
+| spring.ai.jinfer.decision.model | *Required.* A local GGUF path or a model reference for a decision model. | -
+| spring.ai.jinfer.decision.companions.media | The model's multimodal projector (`mmproj`), given as a path or a model reference. Required for image, video and audio input. | -
+| spring.ai.jinfer.decision.context-capacity | The upper bound of an input together with its questions, in tokens, where each row of media embeddings counts as one token. `0` uses 4096, or the model's maximum context length when it is smaller. `-1` uses the model's maximum context length. A value above the model's maximum fails at startup. | `0`
+| spring.ai.jinfer.decision.independent | Answers each question of a call as if it were asked alone. See <<independent-questions>>. | `false`
+|====
+
+A configuration for Liquid AI's d1, with its projector for image and video input, looks like this:
+
+[source,yaml]
+----
+spring:
+  ai:
+    model:
+      decision: jinfer
+    jinfer:
+      decision:
+        model: LiquidAI/d1-2B-GGUF:Q8_0
+        companions:
+          media: LiquidAI/d1-2B-GGUF/mmproj-d1-2B-F16.gguf
+----
+
+The auto-configuration creates a `JinferDecisionModel` bean, unless the application defines its own `DecisionModel` bean.
+Spring closes the bean at application shutdown, which releases the model weights.
+To change how video frames are sampled, declare a `VideoSampler` bean.
+
+== Runtime Options
+
+`JinferDecisionModel` has no options class.
+The model, the context capacity and the `independent` setting are fixed when the model is built.
+
+The portable `DecisionOptions` are accepted, but a `model` option that differs from the loaded model fails with an `UnsupportedOperationException`, because each `JinferDecisionModel` is bound to one GGUF file.
+The name of the loaded model is its file name, such as `d1-2B-Q8_0.gguf`.
+
+[[independent-questions]]
+== Several Questions in One Call
+
+By default, the questions of a call are taken the way the model was trained to take several of them.
+d1 and d1-Omni read the input once for all the questions of a call, which is several times faster than one call per question.
+In exchange, the questions are not isolated from each other, so an answer can shift with the other questions of the call.
+
+Set `spring.ai.jinfer.decision.independent=true`, or `independent(true)` on the builder, to answer each question as if it were asked alone.
+d3 is not trained to read several questions together, so it answers each question alone either way.
+
+== Supported Features
+
+[cols="3,2,5"]
+|====
+| Feature | Supported | Notes
+
+| Text input | Yes |
+| Text with media | Yes | d1 reads images and video, d1-Omni also reads audio, and d3 reads images.
+The `media` companion must be configured.
+Give a video as a local file, with a `file:` URI in `new Media(mimeType, uri)`: inline video bytes and remote URLs fail.
+Video frames are sampled with `ffmpeg`, which must be on the `PATH`.
+| Fields input | Yes | The fields are sent to the model as JSON, the form d1 was trained on, so use a `LinkedHashMap` to keep their order.
+A field that holds content parts is sent as its text, and its media are added to the input.
+A field that holds only media is sent as the kinds of its media, such as `image`.
+| Conversation input | Yes | The conversation is sent as a `{"messages": [...]}` transcript, as the System One integration sends it.
+Tool calls and tool results are sent, reasoning is not.
+A message that holds media fails with an `UnsupportedOperationException`, so pass media with `content(...)` instead.
+| Probabilities | Yes | For all three kinds of questions.
+| Confidence | Yes | For choice and score answers: the probability of the most likely option or level.
+| Refusals | No |
+| Response id | No | `response.getMetadata().getId()` is `null`.
+| Model name | Yes | The file name of the loaded GGUF, or `null` for a model built from weights that your code loaded.
+| Token usage | Yes | The input tokens are the tokens that the call read, where each row of media embeddings counts as one token.
+A decision generates no text, so the output tokens are `0`.
+|====
+
+A `ChoiceAnswer` selects the most likely option, and the first one listed when several are equally likely.
+The `getValue()` of a `ScoreAnswer` is the expected level, the average level weighted by the probabilities.
+
+For example, to ask about a photo that a customer sent with their message:
+
+[source,java]
+----
+Media photo = new Media(MimeTypeUtils.IMAGE_JPEG, new FileSystemResource("parcel.jpg"));
+
+DecisionResponse response = decisionModel.call(DecisionPrompt.builder()
+    .content(TextPart.of("The parcel arrived like this. Can I get a refund?"),
+            MediaPart.of(photo))
+    .question("damaged", YesNoQuestion.of("Is the parcel damaged?"))
+    .build());
+----
+
+== Observability
+
+Spring AI observes the calls as `decision` operations, with `jinfer` as the `gen_ai.system` key and the file name of the loaded GGUF as the `gen_ai.request.model` key.
+The auto-configuration uses the application's `ObservationRegistry` and an optional `DecisionModelObservationConvention` bean.
+When you build the model yourself, pass them with `observationRegistry(...)` and `observationConvention(...)` on the builder.
+See xref:observability/index.adoc#_decision_model[Decision Model observability].
+
+== Concurrency and Resources
+
+A `JinferDecisionModel` processes one call at a time: concurrent calls wait in a fair queue.
+For parallel calls, build several instances.
+To share the weights between them, load the model once into an arena that your code manages with `Models.loadDecisionModel(path, arena, companions)`, and build each instance with `model(loaded)`.
+Close the instances before you close the arena.
+
+`close()` waits for the call in progress to finish, then frees the model state and the weights that the instance loaded.
+Later calls fail with an `IllegalStateException`.
+
+include::partial$decision/sample-controller.adoc[]
+
+== Manual Configuration
+
+To use jinfer without Spring Boot auto-configuration, replace the starter with `com.qxotic:jinfer-spring-ai` and keep the BOMs and the model family:
+
+[tabs]
+======
+Maven::
++
+[source,xml]
+----
+<dependency>
+    <groupId>com.qxotic</groupId>
+    <artifactId>jinfer-spring-ai</artifactId>
+</dependency>
+<dependency>
+    <groupId>com.qxotic</groupId>
+    <artifactId>jinfer-lfm3</artifactId>
+</dependency>
+----
+
+Gradle::
++
+[source,groovy]
+----
+dependencies {
+    implementation 'com.qxotic:jinfer-spring-ai'
+    implementation 'com.qxotic:jinfer-lfm3'
+}
+----
+======
+
+Then build the model:
+
+[source,java]
+----
+try (var decisionModel = JinferDecisionModel.builder()
+        // or .modelPath(Path.of("d1-2B-Q8_0.gguf"))
+        .model("LiquidAI/d1-2B-GGUF:Q8_0")
+        // the projector, for images and video
+        .companion("media", "LiquidAI/d1-2B-GGUF/mmproj-d1-2B-F16.gguf")
+        .build()) {
+
+    DecisionResponse response = decisionModel.call(DecisionPrompt.builder()
+include::partial$decision/example-questions.adoc[indent=8]
+        .build());
+
+include::partial$decision/example-answers.adoc[indent=4]
+}
+----
+
+When you build the model yourself, your application owns it: use try-with-resources or close it at shutdown.
+Configure local companion files with `companionPath(capability, path)`.
+
+== Related Pages
+
+* xref:integrations/models/jinfer/chat.adoc[Quixotic AI Chat]
+* xref:integrations/models/jinfer/embeddings.adoc[Quixotic AI Embeddings and Reranking]
+* xref:models/decision.adoc[Decision Model API]

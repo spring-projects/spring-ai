@@ -19,6 +19,7 @@ package org.springframework.ai.google.genai;
 import java.util.stream.Stream;
 
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -51,7 +52,12 @@ class GoogleGenAiThinkingLevelIT {
 	@BeforeEach
 	void setUp() {
 		String apiKey = System.getenv("GOOGLE_API_KEY");
-		this.genAiClient = Client.builder().apiKey(apiKey).build();
+		this.genAiClient = Client.builder()
+			.apiKey(apiKey)
+			// The SDK defaults to v1, which has no function calling and no preview
+			// models.
+			.httpOptions(HttpOptions.builder().apiVersion("v1beta").build())
+			.build();
 	}
 
 	static Stream<Arguments> proModelUnsupportedLevels() {
