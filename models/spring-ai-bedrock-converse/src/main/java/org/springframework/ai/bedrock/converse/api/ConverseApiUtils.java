@@ -147,9 +147,12 @@ public final class ConverseApiUtils {
 	}
 
 	private static Document convertMapToDocument(Map<String, Object> value) {
+		// A LinkedHashMap, so that an ordered map, such as the properties of a tool's
+		// input schema, keeps its order end to end. See gh-6696.
 		Map<String, Document> attr = value.entrySet()
 			.stream()
-			.collect(Collectors.toMap(e -> e.getKey(), e -> convertObjectToDocument(e.getValue())));
+			.collect(Collectors.toMap(Map.Entry::getKey, e -> convertObjectToDocument(e.getValue()),
+					(left, right) -> left, LinkedHashMap::new));
 
 		return Document.fromMap(attr);
 	}
