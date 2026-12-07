@@ -230,6 +230,27 @@ class GoogleGenAiTextToSpeechModelTests {
 	}
 
 	@Test
+	void stylePromptIsSeparatedFromMultiSpeakerTurnsByNewline() {
+		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder()
+			.model("gemini-3.8-flash-tts")
+			.stylePrompt("Speak in a joyful tone")
+			.speakerVoiceConfigs(
+					List.of(new SpeakerVoiceConfig("Speaker 1", "Kore"), new SpeakerVoiceConfig("Speaker 2", "Charon")))
+			.multiSpeakerTurns(List.of(new GoogleGenAiAudioSpeechOptions.MultiSpeakerTurn("Speaker 1", "Hello!"),
+					new GoogleGenAiAudioSpeechOptions.MultiSpeakerTurn("Speaker 2", "How are you doing?")))
+			.build();
+		GoogleGenAiTextToSpeechModel model = new GoogleGenAiTextToSpeechModel(this.connectionDetails, options);
+
+		model.call(new TextToSpeechPrompt("ignored", options));
+
+		ArgumentCaptor<Content> contentCaptor = ArgumentCaptor.forClass(Content.class);
+		verify(this.models).generateContent(anyString(), contentCaptor.capture(), any(GenerateContentConfig.class));
+
+		assertThat(contentCaptor.getValue().parts().orElseThrow().get(0).text())
+			.hasValue("Speak in a joyful tone:\nSpeaker 1: Hello!\nSpeaker 2: How are you doing?\n");
+	}
+
+	@Test
 	void runtimeOptionsOverrideDefaults() {
 		GoogleGenAiAudioSpeechOptions defaults = GoogleGenAiAudioSpeechOptions.builder()
 			.model("gemini-3.8-flash-tts")
@@ -323,6 +344,38 @@ class GoogleGenAiTextToSpeechModelTests {
 		assertThat(response.getMetadata().getUsage().getPromptTokens()).isEqualTo(5);
 		assertThat(response.getMetadata().getUsage().getCompletionTokens()).isEqualTo(120);
 		assertThat(response.getMetadata().getUsage().getTotalTokens()).isEqualTo(125);
+	}
+
+	@Test
+	void toWavWrapsRawPcmInWavHeader() {
+		byte[] wav = GoogleGenAiTextToSpeechModel.toWav(AUDIO);
+
+		assertThat(wav).startsWith("RIFF".getBytes());
+		assertThat(wav[8]).isEqualTo((byte) 'W');
+		assertThat(wav[9]).isEqualTo((byte) 'A');
+		assertThat(wav[10]).isEqualTo((byte) 'V');
+		assertThat(wav[11]).isEqualTo((byte) 'E');
+		assertThat(wav.length).isEqualTo(44 + AUDIO.length);
+	}
+
+	@Test
+	void toWavReturnsExistingWavUnchanged() {
+		byte[] wav = GoogleGenAiTextToSpeechModel.toWav(AUDIO);
+
+		assertThat(GoogleGenAiTextToSpeechModel.toWav(wav)).isSameAs(wav);
+	}
+
+	@Test
+	void responseAudioIsNotRewrappedWhenApiReturnsFullWav() {
+		byte[] wav = GoogleGenAiTextToSpeechModel.toWav(AUDIO);
+		when(this.models.generateContent(anyString(), any(Content.class), any(GenerateContentConfig.class)))
+			.thenReturn(audioResponse(wav));
+		GoogleGenAiTextToSpeechModel model = new GoogleGenAiTextToSpeechModel(this.connectionDetails,
+				GoogleGenAiAudioSpeechOptions.builder().voiceName("Kore").build());
+
+		TextToSpeechResponse response = model.call(new TextToSpeechPrompt("Hello"));
+
+		assertThat(response.getResult().getOutput()).isEqualTo(wav);
 	}
 
 	@Test

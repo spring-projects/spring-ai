@@ -25,6 +25,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
 
+import com.google.genai.types.Blob;
+import com.google.genai.types.Candidate;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
@@ -176,24 +178,28 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 	private static byte[] extractAudio(GenerateContentResponse response) {
 		return response.candidates()
 			.flatMap(candidates -> candidates.stream().findFirst())
-			.flatMap(candidate -> candidate.content())
-			.flatMap(content -> content.parts())
+			.flatMap(Candidate::content)
+			.flatMap(Content::parts)
 			.flatMap(parts -> parts.stream().filter(part -> part.inlineData().isPresent()).findFirst())
-			.flatMap(part -> part.inlineData())
-			.flatMap(blob -> blob.data())
+			.flatMap(Part::inlineData)
+			.flatMap(Blob::data)
 			.orElseThrow(() -> new IllegalStateException("Gemini-TTS response contains no audio data"));
 	}
 
 	private String buildInputText(String text, GoogleGenAiAudioSpeechOptions options) {
 		final StringBuilder builder = new StringBuilder();
-		if (StringUtils.hasText(options.getStylePrompt())) {
-			builder.append(options.getStylePrompt()).append(": ");
-		}
+		final boolean hasStylePrompt = StringUtils.hasText(options.getStylePrompt());
 		if (!CollectionUtils.isEmpty(options.getMultiSpeakerTurns())) {
+			if (hasStylePrompt) {
+				builder.append(options.getStylePrompt()).append(":\n");
+			}
 			options.getMultiSpeakerTurns()
 				.forEach(turn -> builder.append(turn.speaker()).append(": ").append(turn.text()).append('\n'));
 		}
 		else {
+			if (hasStylePrompt) {
+				builder.append(options.getStylePrompt()).append(": ");
+			}
 			builder.append(text);
 		}
 		return builder.toString();
@@ -256,11 +262,16 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 	}
 
 	/**
-	 * Wraps 24 kHz, 16-bit, mono PCM data in a WAV (RIFF) header.
+	 * Wraps 24 kHz, 16-bit, mono PCM data in a WAV (RIFF) header. If the audio is already
+	 * a WAV container (some Gemini TTS responses, notably multi-speaker ones, embed a
+	 * full RIFF header), it is returned unchanged to avoid a double header.
 	 * @param pcm the raw PCM audio
 	 * @return the WAV-encoded audio
 	 */
 	static byte[] toWav(byte[] pcm) {
+		if (isWav(pcm)) {
+			return pcm;
+		}
 		try {
 			final ByteArrayOutputStream out = new ByteArrayOutputStream(44 + pcm.length);
 			out.write("RIFF".getBytes(StandardCharsets.US_ASCII));
@@ -283,6 +294,11 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 		catch (IOException exception) {
 			throw new UncheckedIOException("Failed to wrap PCM audio in a WAV header", exception);
 		}
+	}
+
+	private static boolean isWav(byte[] bytes) {
+		return bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+				&& bytes[8] == 'W' && bytes[9] == 'A' && bytes[10] == 'V' && bytes[11] == 'E';
 	}
 
 	private static byte[] intToLittleEndian(int value) {
