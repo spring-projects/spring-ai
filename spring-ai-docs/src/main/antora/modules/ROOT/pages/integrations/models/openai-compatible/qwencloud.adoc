@@ -1,0 +1,58 @@
+
+[[qwencloud]]
+= QwenCloud Chat
+
+https://www.qwencloud.com/[QwenCloud] provides access to Qwen models through an OpenAI-compatible API.
+Spring AI can access these models through the xref:integrations/models/openai/chat.adoc[OpenAI chat model] by configuring the QwenCloud endpoint, API key and model name.
+
+== Configuration
+
+Add the OpenAI starter:
+
+[source,xml]
+----
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-starter-model-openai</artifactId>
+</dependency>
+----
+
+Create an API key in the https://home.qwencloud.com/api-keys[QwenCloud console] and select a model from the https://www.qwencloud.com/models[QwenCloud model list].
+
+QwenCloud provides different endpoints depending on the region:
+
+[cols="1,3",options="header"]
+|===
+| Region | Base URL
+
+| China mainland
+| `https://maas.qianwenaiapi.com/compatible-mode/v1`
+
+| International (Singapore)
+| `https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1`
+|===
+
+The following example uses the international endpoint:
+
+[source,properties]
+----
+spring.ai.openai.base-url=https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1
+spring.ai.openai.api-key=${QWENCLOUD_API_KEY}
+spring.ai.openai.chat.model=qwen-plus
+----
+
+API keys and model availability are region-specific.
+Ensure that the API key and base URL correspond to the same region.
+
+See the QwenCloud https://docs.qwencloud.com/developer-guides/getting-started/regions[regions and endpoints documentation] for additional regional endpoints.
+
+The base URL must include the `/compatible-mode/v1` path.
+
+All other Spring AI configuration properties are described in xref:integrations/models/openai/chat.adoc[OpenAI Chat].
+
+== Differences from OpenAI
+
+Supported features and request parameters depend on the selected QwenCloud model.
+See the QwenCloud https://docs.qwencloud.com/api-reference/chat/openai-chat[OpenAI-compatible Chat API reference] for supported parameters.
+
+For provider-specific parameters that are not available in `OpenAiChatOptions`, use `extraBody`, as described in xref:integrations/models/openai-compatible/index.adoc[OpenAI-Compatible Endpoints].

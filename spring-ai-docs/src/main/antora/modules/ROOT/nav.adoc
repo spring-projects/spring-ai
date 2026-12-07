@@ -164,6 +164,7 @@
 **** xref:integrations/models/openai-compatible/groq.adoc[Groq]
 **** xref:integrations/models/openai-compatible/nvidia.adoc[NVIDIA]
 **** xref:integrations/models/openai-compatible/perplexity.adoc[Perplexity]
+**** xref:integrations/models/openai-compatible/qwencloud.adoc[QwenCloud]
 **** xref:integrations/models/openai-compatible/docker-model-runner.adoc[Docker Model Runner]
 ** xref:integrations/vector-stores/index.adoc[Vector Stores]
 *** xref:integrations/vector-stores/azure.adoc[Azure AI Search]
