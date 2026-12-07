@@ -24,6 +24,7 @@ import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions;
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.AudioEncoding;
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.MultiSpeakerTurn;
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.SpeakerVoiceConfig;
+import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.TextNormalizationMode;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -79,6 +80,12 @@ public class GoogleGenAiTextToSpeechProperties {
 	 * The format of the audio byte stream: raw PCM or WAV-wrapped PCM.
 	 */
 	private @Nullable AudioEncoding audioEncoding;
+
+	/**
+	 * The text normalization mode applied before synthesis (maps to
+	 * {@code speechConfig.textNormalization}).
+	 */
+	private @Nullable TextNormalizationMode textNormalization;
 
 	public @Nullable String getModel() {
 		return this.model;
@@ -136,6 +143,14 @@ public class GoogleGenAiTextToSpeechProperties {
 		this.audioEncoding = audioEncoding;
 	}
 
+	public @Nullable TextNormalizationMode getTextNormalization() {
+		return this.textNormalization;
+	}
+
+	public void setTextNormalization(@Nullable TextNormalizationMode textNormalization) {
+		this.textNormalization = textNormalization;
+	}
+
 	public GoogleGenAiAudioSpeechOptions toOptions() {
 		return GoogleGenAiAudioSpeechOptions.builder()
 			.model(this.model)
@@ -145,6 +160,7 @@ public class GoogleGenAiTextToSpeechProperties {
 			.speakerVoiceConfigs(this.speakerVoiceConfigs)
 			.multiSpeakerTurns(this.multiSpeakerTurns)
 			.audioEncoding(this.audioEncoding)
+			.textNormalization(this.textNormalization)
 			.build();
 	}
 

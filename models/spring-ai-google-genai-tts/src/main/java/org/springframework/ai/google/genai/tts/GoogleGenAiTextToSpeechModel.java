@@ -32,6 +32,7 @@ import com.google.genai.types.Part;
 import com.google.genai.types.PrebuiltVoiceConfig;
 import com.google.genai.types.ReplicatedVoiceConfig;
 import com.google.genai.types.SpeechConfig;
+import com.google.genai.types.TextNormalization;
 import com.google.genai.types.VoiceConfig;
 import com.google.genai.types.VoiceConsentSignature;
 import io.micrometer.observation.ObservationRegistry;
@@ -203,6 +204,10 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 		if (StringUtils.hasText(options.getLanguageCode())) {
 			speechConfigBuilder.languageCode(options.getLanguageCode());
 		}
+		if (Objects.nonNull(options.getTextNormalization())) {
+			speechConfigBuilder
+				.textNormalization(TextNormalization.Known.valueOf(options.getTextNormalization().name()));
+		}
 		if (!CollectionUtils.isEmpty(options.getSpeakerVoiceConfigs())) {
 			speechConfigBuilder.multiSpeakerVoiceConfig(com.google.genai.types.MultiSpeakerVoiceConfig.builder()
 				.speakerVoiceConfigs(options.getSpeakerVoiceConfigs()
@@ -311,7 +316,9 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 					.multiSpeakerTurns(ModelOptionsUtils.mergeOption(googleOptions.getMultiSpeakerTurns(),
 							this.defaultOptions.getMultiSpeakerTurns()))
 					.audioEncoding(ModelOptionsUtils.mergeOption(googleOptions.getAudioEncoding(),
-							this.defaultOptions.getAudioEncoding()));
+							this.defaultOptions.getAudioEncoding()))
+					.textNormalization(ModelOptionsUtils.mergeOption(googleOptions.getTextNormalization(),
+							this.defaultOptions.getTextNormalization()));
 			}
 
 			mergedOptions = builder.build();

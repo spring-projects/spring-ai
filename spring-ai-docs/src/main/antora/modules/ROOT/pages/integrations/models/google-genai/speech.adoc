@@ -101,6 +101,7 @@ These properties map to the `speechConfig` field of a `GenerateContentConfig` re
 | spring.ai.google.genai.tts.speaker-voice-configs | List of speaker-to-voice mappings for multi-speaker synthesis (maps to `speechConfig.multiSpeakerVoiceConfig.speakerVoiceConfigs`). Exactly two entries must be provided, each pairing a `speaker` (matching the speaker label used in the text) with a `voice-name` (a prebuilt voice). Mutually exclusive with `voice-name`. | -
 | spring.ai.google.genai.tts.multi-speaker-turns | List of multi-speaker turns to synthesize, rendered as `Speaker: text` lines and used instead of the plain text passed in the `TextToSpeechPrompt`. Each entry pairs a `speaker` (matching a speaker from `speaker-voice-configs`) with the `text` to speak for that turn. | -
 | spring.ai.google.genai.tts.audio-encoding | The format of the audio byte stream. The Gemini-TTS models always produce 24 kHz, 16-bit, mono PCM audio; `PCM` returns the raw bytes and `LINEAR16` wraps them in a WAV header. One of `LINEAR16`, `PCM`. | LINEAR16
+| spring.ai.google.genai.tts.text-normalization | The text normalization mode applied before synthesis (maps to `speechConfig.textNormalization`). `AUTO` leaves the decision to the model, `ENABLED` normalizes numbers, currencies, dates, and units, and `DISABLED` synthesizes the text exactly as provided. One of `AUTO`, `ENABLED`, `DISABLED`. | -
 |====
 
 NOTE: The Google GenAI SDK also supports voice cloning through `speechConfig.voiceConfig.replicatedVoiceConfig` (a voice sample plus a recorded consent).

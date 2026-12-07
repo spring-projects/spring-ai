@@ -51,6 +51,7 @@ class GoogleGenAiAudioSpeechOptionsTests {
 			.speakerVoiceConfigs(speakers)
 			.multiSpeakerTurns(turns)
 			.audioEncoding(GoogleGenAiAudioSpeechOptions.AudioEncoding.PCM)
+			.textNormalization(GoogleGenAiAudioSpeechOptions.TextNormalizationMode.ENABLED)
 			.build();
 
 		assertThat(options.getModel()).isEqualTo("gemini-2.5-pro-tts");
@@ -63,6 +64,8 @@ class GoogleGenAiAudioSpeechOptionsTests {
 		assertThat(options.getMultiSpeakerTurns()).isEqualTo(turns);
 		assertThat(options.getAudioEncoding()).isEqualTo(GoogleGenAiAudioSpeechOptions.AudioEncoding.PCM);
 		assertThat(options.getFormat()).isEqualTo("PCM");
+		assertThat(options.getTextNormalization())
+			.isEqualTo(GoogleGenAiAudioSpeechOptions.TextNormalizationMode.ENABLED);
 	}
 
 	@Test

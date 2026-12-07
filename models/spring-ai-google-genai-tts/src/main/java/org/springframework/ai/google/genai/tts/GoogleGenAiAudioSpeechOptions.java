@@ -35,7 +35,9 @@ import org.springframework.ai.audio.tts.TextToSpeechOptions;
  * {@code speechConfig.voiceConfig.replicatedVoiceConfig}, {@link #getLanguageCode()
  * languageCode} to {@code speechConfig.languageCode} and {@link #getSpeakerVoiceConfigs()
  * speakerVoiceConfigs} to
- * {@code speechConfig.multiSpeakerVoiceConfig.speakerVoiceConfigs}.
+ * {@code speechConfig.multiSpeakerVoiceConfig.speakerVoiceConfigs} and
+ * {@link #getTextNormalization() textNormalization} to
+ * {@code speechConfig.textNormalization}.
  * <p>
  * The Gemini-TTS models also accept natural-language steering: {@link #getStylePrompt()
  * stylePrompt} is prepended to the synthesized text, and {@link #getMultiSpeakerTurns()
@@ -123,6 +125,12 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 	 */
 	private @Nullable AudioEncoding audioEncoding;
 
+	/**
+	 * How the text is normalized before synthesis (maps to
+	 * {@code speechConfig.textNormalization}).
+	 */
+	private @Nullable TextNormalizationMode textNormalization;
+
 	public GoogleGenAiAudioSpeechOptions() {
 	}
 
@@ -200,6 +208,14 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 		this.audioEncoding = audioEncoding;
 	}
 
+	public @Nullable TextNormalizationMode getTextNormalization() {
+		return this.textNormalization;
+	}
+
+	public void setTextNormalization(@Nullable TextNormalizationMode textNormalization) {
+		this.textNormalization = textNormalization;
+	}
+
 	/**
 	 * The Gemini-TTS models do not expose a speaking-rate parameter; pacing is controlled
 	 * through the {@link #getStylePrompt() style prompt}.
@@ -233,13 +249,13 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 				&& Objects.equals(this.stylePrompt, that.stylePrompt)
 				&& Objects.equals(this.speakerVoiceConfigs, that.speakerVoiceConfigs)
 				&& Objects.equals(this.multiSpeakerTurns, that.multiSpeakerTurns)
-				&& this.audioEncoding == that.audioEncoding;
+				&& this.audioEncoding == that.audioEncoding && this.textNormalization == that.textNormalization;
 	}
 
 	@Override
 	public int hashCode() {
 		return Objects.hash(this.model, this.voiceName, this.replicatedVoice, this.languageCode, this.stylePrompt,
-				this.speakerVoiceConfigs, this.multiSpeakerTurns, this.audioEncoding);
+				this.speakerVoiceConfigs, this.multiSpeakerTurns, this.audioEncoding, this.textNormalization);
 	}
 
 	@Override
@@ -247,7 +263,8 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 		return "GoogleGenAiAudioSpeechOptions{" + "model='" + this.model + '\'' + ", voiceName='" + this.voiceName
 				+ '\'' + ", replicatedVoice=" + this.replicatedVoice + ", languageCode='" + this.languageCode + '\''
 				+ ", stylePrompt='" + this.stylePrompt + '\'' + ", speakerVoiceConfigs=" + this.speakerVoiceConfigs
-				+ ", multiSpeakerTurns=" + this.multiSpeakerTurns + ", audioEncoding=" + this.audioEncoding + '}';
+				+ ", multiSpeakerTurns=" + this.multiSpeakerTurns + ", audioEncoding=" + this.audioEncoding
+				+ ", textNormalization=" + this.textNormalization + '}';
 	}
 
 	/**
@@ -311,6 +328,30 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 
 	}
 
+	/**
+	 * The text normalization mode applied before synthesis (maps to
+	 * {@code speechConfig.textNormalization}).
+	 */
+	public enum TextNormalizationMode {
+
+		/**
+		 * The default behavior, determined by the model.
+		 */
+		AUTO,
+
+		/**
+		 * Enables text normalization, converting text into a form suitable for speech
+		 * synthesis (for example, expanding abbreviations and numbers).
+		 */
+		ENABLED,
+
+		/**
+		 * Disables text normalization; the text is synthesized exactly as provided.
+		 */
+		DISABLED
+
+	}
+
 	public static final class Builder {
 
 		private final GoogleGenAiAudioSpeechOptions options = new GoogleGenAiAudioSpeechOptions();
@@ -355,6 +396,11 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 
 		public Builder audioEncoding(@Nullable AudioEncoding audioEncoding) {
 			this.options.setAudioEncoding(audioEncoding);
+			return this;
+		}
+
+		public Builder textNormalization(@Nullable TextNormalizationMode textNormalization) {
+			this.options.setTextNormalization(textNormalization);
 			return this;
 		}
 

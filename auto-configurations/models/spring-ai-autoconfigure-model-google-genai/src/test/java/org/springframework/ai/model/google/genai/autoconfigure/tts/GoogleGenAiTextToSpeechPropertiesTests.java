@@ -68,7 +68,8 @@ class GoogleGenAiTextToSpeechPropertiesTests {
 			.withPropertyValues("spring.ai.google.genai.tts.model=gemini-2.5-pro-tts",
 					"spring.ai.google.genai.tts.voice-name=Kore", "spring.ai.google.genai.tts.language-code=en",
 					"spring.ai.google.genai.tts.style-prompt=Say the following in a curious way",
-					"spring.ai.google.genai.tts.audio-encoding=PCM")
+					"spring.ai.google.genai.tts.audio-encoding=PCM",
+					"spring.ai.google.genai.tts.text-normalization=ENABLED")
 			.run(context -> {
 				GoogleGenAiTextToSpeechProperties props = context.getBean(GoogleGenAiTextToSpeechProperties.class);
 				GoogleGenAiAudioSpeechOptions options = props.toOptions();
@@ -77,6 +78,8 @@ class GoogleGenAiTextToSpeechPropertiesTests {
 				assertThat(options.getLanguageCode()).isEqualTo("en");
 				assertThat(options.getStylePrompt()).isEqualTo("Say the following in a curious way");
 				assertThat(options.getAudioEncoding()).isEqualTo(GoogleGenAiAudioSpeechOptions.AudioEncoding.PCM);
+				assertThat(options.getTextNormalization())
+					.isEqualTo(GoogleGenAiAudioSpeechOptions.TextNormalizationMode.ENABLED);
 			});
 	}
 
