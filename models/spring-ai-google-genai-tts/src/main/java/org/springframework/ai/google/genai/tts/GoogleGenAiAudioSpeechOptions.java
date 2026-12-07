@@ -29,7 +29,7 @@ import org.springframework.ai.audio.tts.TextToSpeechOptions;
  * <p>
  * These options map to the {@code speechConfig} field of a {@code GenerateContentConfig}
  * requested with the {@code AUDIO} response modality: {@link #getModel() model} selects
- * the Gemini-TTS model (for example {@code gemini-2.5-flash-tts}), {@link #getVoiceName()
+ * the Gemini-TTS model (for example {@code gemini-3.8-flash-tts}), {@link #getVoiceName()
  * voiceName} maps to {@code speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName},
  * {@link #getReplicatedVoice() replicatedVoice} maps to
  * {@code speechConfig.voiceConfig.replicatedVoiceConfig}, {@link #getLanguageCode()
@@ -56,7 +56,7 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 	/**
 	 * The default Gemini-TTS model.
 	 */
-	public static final String DEFAULT_MODEL = "gemini-2.5-flash-tts";
+	public static final String DEFAULT_MODEL = "gemini-3.8-flash-tts";
 
 	/**
 	 * The default prebuilt voice.
@@ -74,7 +74,7 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 	public static final int OUTPUT_SAMPLE_RATE_HERTZ = 24000;
 
 	/**
-	 * The Gemini-TTS model to use (for example {@code gemini-2.5-flash-tts} or
+	 * The Gemini-TTS model to use (for example {@code gemini-3.8-flash-tts} or
 	 * {@code gemini-2.5-pro-tts}).
 	 */
 	private @Nullable String model;

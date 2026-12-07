@@ -94,7 +94,7 @@ These properties map to the `speechConfig` field of a `GenerateContentConfig` re
 |====
 | Property | Description | Default
 
-| spring.ai.google.genai.tts.model | The Gemini-TTS model to use. One of `gemini-2.5-flash-tts`, `gemini-2.5-pro-tts`, `gemini-2.5-flash-lite-tts`. | gemini-2.5-flash-tts
+| spring.ai.google.genai.tts.model | The Gemini-TTS model to use. One of `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`. | gemini-3.8-flash-tts
 | spring.ai.google.genai.tts.voice-name | The name of the prebuilt voice to use for single-speaker synthesis (maps to `speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName`), for example `Kore`, `Leda`, `Callirrhoe`. Mutually exclusive with `speaker-voice-configs`. | Kore
 | spring.ai.google.genai.tts.language-code | The language code (ISO 639-1) for the speech synthesis (maps to `speechConfig.languageCode`), for example `en`. | -
 | spring.ai.google.genai.tts.style-prompt | Optional natural-language styling instructions describing how the text should be spoken, for example "Say the following in a curious way". It is prepended to the text carried by the `TextToSpeechPrompt`. | -
@@ -114,7 +114,7 @@ Control tone, pace, accent and emotion through the text itself or the `style-pro
 
 Google offers different Gemini-TTS model generations with different capabilities:
 
-* `gemini-2.5-flash-tts` is low latency and cost-efficient, and supports both single- and multi-speaker synthesis.
+* `gemini-3.8-flash-tts` is low latency and cost-efficient, and supports both single- and multi-speaker synthesis.
 Ideal for real-time voice assistants and high-volume, everyday applications.
 * `gemini-2.5-pro-tts` offers high control for structured workflows such as podcast generation, audiobooks, and customer support.
 * `gemini-2.5-flash-lite-tts` is a low-latency, cost-efficient Preview model that supports single-speaker synthesis only.
@@ -131,7 +131,7 @@ For example, single-speaker synthesis with a chosen voice and style prompt:
 [source,java]
 ----
 GoogleGenAiAudioSpeechOptions ttsOptions = GoogleGenAiAudioSpeechOptions.builder()
-    .model("gemini-2.5-flash-tts")
+    .model("gemini-3.8-flash-tts")
     .voiceName("Kore")
     .languageCode("en")
     .stylePrompt("Say the following in a curious way")
@@ -146,7 +146,7 @@ Or multi-speaker synthesis, where the text names each speaker and `speakerVoiceC
 [source,java]
 ----
 GoogleGenAiAudioSpeechOptions ttsOptions = GoogleGenAiAudioSpeechOptions.builder()
-    .model("gemini-2.5-flash-tts")
+    .model("gemini-3.8-flash-tts")
     .speakerVoiceConfigs(List.of(
         new SpeakerVoiceConfig("Sam", "Kore"),
         new SpeakerVoiceConfig("Bob", "Charon")))
@@ -166,7 +166,7 @@ Multi-speaker input can also be provided directly through `multiSpeakerTurns`, i
 [source,java]
 ----
 GoogleGenAiAudioSpeechOptions ttsOptions = GoogleGenAiAudioSpeechOptions.builder()
-    .model("gemini-2.5-flash-tts")
+    .model("gemini-3.8-flash-tts")
     .speakerVoiceConfigs(List.of(
         new SpeakerVoiceConfig("Sam", "Kore"),
         new SpeakerVoiceConfig("Bob", "Charon")))
@@ -187,7 +187,7 @@ byte[] voiceSample = Files.readAllBytes(Path.of("voice-sample.wav"));
 byte[] consent = Files.readAllBytes(Path.of("consent.wav"));
 
 GoogleGenAiAudioSpeechOptions ttsOptions = GoogleGenAiAudioSpeechOptions.builder()
-    .model("gemini-2.5-flash-tts")
+    .model("gemini-3.8-flash-tts")
     .replicatedVoice(new GoogleGenAiAudioSpeechOptions.ReplicatedVoice(
         voiceSample, consent, "audio/wav", null))
     .build();
@@ -207,7 +207,7 @@ Add an `application.properties` file under `src/main/resources`:
 [source,application.properties]
 ----
 spring.ai.google.genai.api-key=YOUR_API_KEY
-spring.ai.google.genai.tts.model=gemini-2.5-flash-tts
+spring.ai.google.genai.tts.model=gemini-3.8-flash-tts
 spring.ai.google.genai.tts.voice-name=Kore
 ----
 
@@ -217,7 +217,7 @@ spring.ai.google.genai.tts.voice-name=Kore
 ----
 spring.ai.google.genai.project-id=YOUR_PROJECT_ID
 spring.ai.google.genai.location=global
-spring.ai.google.genai.tts.model=gemini-2.5-flash-tts
+spring.ai.google.genai.tts.model=gemini-3.8-flash-tts
 spring.ai.google.genai.tts.voice-name=Kore
 ----
 
@@ -275,7 +275,7 @@ var connectionDetails = GoogleGenAiTextToSpeechConnectionDetails.builder()
     .build();
 
 var options = GoogleGenAiAudioSpeechOptions.builder()
-    .model("gemini-2.5-flash-tts")
+    .model("gemini-3.8-flash-tts")
     .voiceName("Kore")
     .build();
 
@@ -296,7 +296,7 @@ var connectionDetails = GoogleGenAiTextToSpeechConnectionDetails.builder()
     .build();
 
 var options = GoogleGenAiAudioSpeechOptions.builder()
-    .model("gemini-2.5-flash-tts")
+    .model("gemini-3.8-flash-tts")
     .voiceName("Kore")
     .build();
 

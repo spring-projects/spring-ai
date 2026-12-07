@@ -85,7 +85,7 @@ class GoogleGenAiTextToSpeechModelTests {
 	@Test
 	void singleSpeakerMapsInputAndVoice() {
 		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder()
-			.model("gemini-2.5-flash-tts")
+			.model("gemini-3.8-flash-tts")
 			.voiceName("Kore")
 			.languageCode("en")
 			.stylePrompt("Say the following in a curious way")
@@ -104,7 +104,7 @@ class GoogleGenAiTextToSpeechModelTests {
 		ArgumentCaptor<GenerateContentConfig> configCaptor = ArgumentCaptor.forClass(GenerateContentConfig.class);
 		verify(this.models).generateContent(modelCaptor.capture(), contentCaptor.capture(), configCaptor.capture());
 
-		assertThat(modelCaptor.getValue()).isEqualTo("gemini-2.5-flash-tts");
+		assertThat(modelCaptor.getValue()).isEqualTo("gemini-3.8-flash-tts");
 		assertThat(contentCaptor.getValue().parts()).isPresent();
 		assertThat(contentCaptor.getValue().parts().get().get(0).text())
 			.hasValue("Say the following in a curious way: Hello world");
@@ -153,7 +153,7 @@ class GoogleGenAiTextToSpeechModelTests {
 	@Test
 	void defaultVoiceIsUsedWhenUnset() {
 		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder()
-			.model("gemini-2.5-flash-tts")
+			.model("gemini-3.8-flash-tts")
 			.build();
 		GoogleGenAiTextToSpeechModel model = new GoogleGenAiTextToSpeechModel(this.connectionDetails, options);
 
@@ -200,7 +200,7 @@ class GoogleGenAiTextToSpeechModelTests {
 	@Test
 	void multiSpeakerMapsSpeakerVoiceConfigsAndTurns() {
 		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder()
-			.model("gemini-2.5-flash-tts")
+			.model("gemini-3.8-flash-tts")
 			.speakerVoiceConfigs(
 					List.of(new SpeakerVoiceConfig("Sam", "Kore"), new SpeakerVoiceConfig("Bob", "Charon")))
 			.multiSpeakerTurns(List.of(new GoogleGenAiAudioSpeechOptions.MultiSpeakerTurn("Sam", "How's it going?"),
@@ -232,7 +232,7 @@ class GoogleGenAiTextToSpeechModelTests {
 	@Test
 	void runtimeOptionsOverrideDefaults() {
 		GoogleGenAiAudioSpeechOptions defaults = GoogleGenAiAudioSpeechOptions.builder()
-			.model("gemini-2.5-flash-tts")
+			.model("gemini-3.8-flash-tts")
 			.voiceName("Kore")
 			.build();
 		GoogleGenAiTextToSpeechModel model = new GoogleGenAiTextToSpeechModel(this.connectionDetails, defaults);
@@ -253,7 +253,7 @@ class GoogleGenAiTextToSpeechModelTests {
 			.prebuiltVoiceConfig()
 			.orElseThrow()
 			.voiceName()).hasValue("Leda");
-		assertThat(modelCaptor.getValue()).isEqualTo("gemini-2.5-flash-tts");
+		assertThat(modelCaptor.getValue()).isEqualTo("gemini-3.8-flash-tts");
 	}
 
 	@Test
@@ -282,7 +282,7 @@ class GoogleGenAiTextToSpeechModelTests {
 	@Test
 	void usageFallsBackToZeroWhenApiReturnsNoUsageMetadata() {
 		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder()
-			.model("gemini-2.5-flash-tts")
+			.model("gemini-3.8-flash-tts")
 			.voiceName("Kore")
 			.build();
 		GoogleGenAiTextToSpeechModel model = new GoogleGenAiTextToSpeechModel(this.connectionDetails, options);
@@ -313,7 +313,7 @@ class GoogleGenAiTextToSpeechModelTests {
 			.thenReturn(responseWithUsage);
 
 		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder()
-			.model("gemini-2.5-flash-tts")
+			.model("gemini-3.8-flash-tts")
 			.voiceName("Kore")
 			.build();
 		GoogleGenAiTextToSpeechModel model = new GoogleGenAiTextToSpeechModel(this.connectionDetails, options);

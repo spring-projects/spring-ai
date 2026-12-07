@@ -84,7 +84,7 @@ class GoogleGenAiAudioSpeechOptionsTests {
 
 	@Test
 	void defaultConstants() {
-		assertThat(GoogleGenAiAudioSpeechOptions.DEFAULT_MODEL).isEqualTo("gemini-2.5-flash-tts");
+		assertThat(GoogleGenAiAudioSpeechOptions.DEFAULT_MODEL).isEqualTo("gemini-3.8-flash-tts");
 		assertThat(GoogleGenAiAudioSpeechOptions.DEFAULT_VOICE).isEqualTo("Kore");
 		assertThat(GoogleGenAiAudioSpeechOptions.DEFAULT_AUDIO_ENCODING)
 			.isEqualTo(GoogleGenAiAudioSpeechOptions.AudioEncoding.LINEAR16);
@@ -94,15 +94,15 @@ class GoogleGenAiAudioSpeechOptionsTests {
 	@Test
 	void equalsAndHashCode() {
 		GoogleGenAiAudioSpeechOptions first = GoogleGenAiAudioSpeechOptions.builder()
-			.model("gemini-2.5-flash-tts")
+			.model("gemini-3.8-flash-tts")
 			.voiceName("Kore")
 			.build();
 		GoogleGenAiAudioSpeechOptions second = GoogleGenAiAudioSpeechOptions.builder()
-			.model("gemini-2.5-flash-tts")
+			.model("gemini-3.8-flash-tts")
 			.voiceName("Kore")
 			.build();
 		GoogleGenAiAudioSpeechOptions different = GoogleGenAiAudioSpeechOptions.builder()
-			.model("gemini-2.5-flash-tts")
+			.model("gemini-3.8-flash-tts")
 			.voiceName("Leda")
 			.build();
 

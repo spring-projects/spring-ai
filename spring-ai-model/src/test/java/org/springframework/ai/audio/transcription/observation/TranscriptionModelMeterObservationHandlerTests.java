@@ -78,7 +78,7 @@ class TranscriptionModelMeterObservationHandlerTests {
 		assertThat(this.meterRegistry.get(AiObservationMetricNames.TOKEN_USAGE.value())
 			.tag(LowCardinalityKeyNames.AI_OPERATION_TYPE.asString(), AiOperationType.TRANSCRIPTION.value())
 			.tag(LowCardinalityKeyNames.AI_PROVIDER.asString(), "superprovider")
-			.tag(LowCardinalityKeyNames.REQUEST_MODEL.asString(), "gemini-2.5-flash-tts")
+			.tag(LowCardinalityKeyNames.REQUEST_MODEL.asString(), "gemini-3.8-flash-tts")
 			.meters()).hasSize(3);
 		assertThat(this.meterRegistry.get(AiObservationMetricNames.TOKEN_USAGE.value())
 			.tag(AiObservationMetricAttributes.TOKEN_TYPE.value(), AiTokenType.INPUT.value())
@@ -107,7 +107,7 @@ class TranscriptionModelMeterObservationHandlerTests {
 
 	private TranscriptionModelObservationContext generateObservationContext() {
 		return TranscriptionModelObservationContext.builder()
-			.prompt(generateTranscriptionPrompt(new TestOptions("gemini-2.5-flash-tts")))
+			.prompt(generateTranscriptionPrompt(new TestOptions("gemini-3.8-flash-tts")))
 			.provider("superprovider")
 			.build();
 	}
