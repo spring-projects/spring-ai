@@ -59,11 +59,6 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	private final @Nullable Float topK;
 
 	/**
-	 * Number of transcription candidates to generate.
-	 */
-	private final @Nullable Integer candidateCount;
-
-	/**
 	 * The maximum number of tokens to generate in the transcription.
 	 */
 	private final @Nullable Integer maxOutputTokens;
@@ -74,39 +69,19 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	private final @Nullable List<String> stopSequences;
 
 	/**
-	 * The MIME type of the transcription response (e.g. {@code text/plain}).
-	 */
-	private final @Nullable String responseMimeType;
-
-	/**
-	 * Penalty applied to tokens based on their presence in the generated transcription.
-	 */
-	private final @Nullable Float presencePenalty;
-
-	/**
-	 * Penalty applied to tokens based on their frequency in the generated transcription.
-	 */
-	private final @Nullable Float frequencyPenalty;
-
-	/**
 	 * Seed used for deterministic sampling.
 	 */
 	private final @Nullable Integer seed;
 
 	protected GoogleGenAiAudioTranscriptionOptions(@Nullable String model, @Nullable Float temperature,
-			@Nullable Float topP, @Nullable Float topK, @Nullable Integer candidateCount,
-			@Nullable Integer maxOutputTokens, @Nullable List<String> stopSequences, @Nullable String responseMimeType,
-			@Nullable Float presencePenalty, @Nullable Float frequencyPenalty, @Nullable Integer seed) {
+			@Nullable Float topP, @Nullable Float topK, @Nullable Integer maxOutputTokens,
+			@Nullable List<String> stopSequences, @Nullable Integer seed) {
 		this.model = model;
 		this.temperature = temperature;
 		this.topP = topP;
 		this.topK = topK;
-		this.candidateCount = candidateCount;
 		this.maxOutputTokens = maxOutputTokens;
 		this.stopSequences = stopSequences != null ? List.copyOf(stopSequences) : null;
-		this.responseMimeType = responseMimeType;
-		this.presencePenalty = presencePenalty;
-		this.frequencyPenalty = frequencyPenalty;
 		this.seed = seed;
 	}
 
@@ -131,28 +106,12 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		return this.topK;
 	}
 
-	public @Nullable Integer getCandidateCount() {
-		return this.candidateCount;
-	}
-
 	public @Nullable Integer getMaxOutputTokens() {
 		return this.maxOutputTokens;
 	}
 
 	public @Nullable List<String> getStopSequences() {
 		return this.stopSequences;
-	}
-
-	public @Nullable String getResponseMimeType() {
-		return this.responseMimeType;
-	}
-
-	public @Nullable Float getPresencePenalty() {
-		return this.presencePenalty;
-	}
-
-	public @Nullable Float getFrequencyPenalty() {
-		return this.frequencyPenalty;
 	}
 
 	public @Nullable Integer getSeed() {
@@ -167,19 +126,14 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		final GoogleGenAiAudioTranscriptionOptions that = (GoogleGenAiAudioTranscriptionOptions) o;
 		return Objects.equals(this.model, that.model) && Objects.equals(this.temperature, that.temperature)
 				&& Objects.equals(this.topP, that.topP) && Objects.equals(this.topK, that.topK)
-				&& Objects.equals(this.candidateCount, that.candidateCount)
 				&& Objects.equals(this.maxOutputTokens, that.maxOutputTokens)
-				&& Objects.equals(this.stopSequences, that.stopSequences)
-				&& Objects.equals(this.responseMimeType, that.responseMimeType)
-				&& Objects.equals(this.presencePenalty, that.presencePenalty)
-				&& Objects.equals(this.frequencyPenalty, that.frequencyPenalty) && Objects.equals(this.seed, that.seed);
+				&& Objects.equals(this.stopSequences, that.stopSequences) && Objects.equals(this.seed, that.seed);
 	}
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(this.model, this.temperature, this.topP, this.topK, this.candidateCount,
-				this.maxOutputTokens, this.stopSequences, this.responseMimeType, this.presencePenalty,
-				this.frequencyPenalty, this.seed);
+		return Objects.hash(this.model, this.temperature, this.topP, this.topK, this.maxOutputTokens,
+				this.stopSequences, this.seed);
 	}
 
 	public static final class Builder {
@@ -192,17 +146,9 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 
 		private @Nullable Float topK;
 
-		private @Nullable Integer candidateCount;
-
 		private @Nullable Integer maxOutputTokens;
 
 		private @Nullable List<String> stopSequences;
-
-		private @Nullable String responseMimeType;
-
-		private @Nullable Float presencePenalty;
-
-		private @Nullable Float frequencyPenalty;
 
 		private @Nullable Integer seed;
 
@@ -219,12 +165,8 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			this.temperature = options.getTemperature();
 			this.topP = options.getTopP();
 			this.topK = options.getTopK();
-			this.candidateCount = options.getCandidateCount();
 			this.maxOutputTokens = options.getMaxOutputTokens();
 			this.stopSequences = options.getStopSequences();
-			this.responseMimeType = options.getResponseMimeType();
-			this.presencePenalty = options.getPresencePenalty();
-			this.frequencyPenalty = options.getFrequencyPenalty();
 			this.seed = options.getSeed();
 			return this;
 		}
@@ -254,23 +196,11 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 				if (googleOptions.getTopK() != null) {
 					this.topK = googleOptions.getTopK();
 				}
-				if (googleOptions.getCandidateCount() != null) {
-					this.candidateCount = googleOptions.getCandidateCount();
-				}
 				if (googleOptions.getMaxOutputTokens() != null) {
 					this.maxOutputTokens = googleOptions.getMaxOutputTokens();
 				}
 				if (googleOptions.getStopSequences() != null) {
 					this.stopSequences = googleOptions.getStopSequences();
-				}
-				if (googleOptions.getResponseMimeType() != null) {
-					this.responseMimeType = googleOptions.getResponseMimeType();
-				}
-				if (googleOptions.getPresencePenalty() != null) {
-					this.presencePenalty = googleOptions.getPresencePenalty();
-				}
-				if (googleOptions.getFrequencyPenalty() != null) {
-					this.frequencyPenalty = googleOptions.getFrequencyPenalty();
 				}
 				if (googleOptions.getSeed() != null) {
 					this.seed = googleOptions.getSeed();
@@ -302,11 +232,6 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			return this;
 		}
 
-		public Builder candidateCount(@Nullable Integer candidateCount) {
-			this.candidateCount = candidateCount;
-			return this;
-		}
-
 		public Builder maxOutputTokens(@Nullable Integer maxOutputTokens) {
 			this.maxOutputTokens = maxOutputTokens;
 			return this;
@@ -317,21 +242,6 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			return this;
 		}
 
-		public Builder responseMimeType(@Nullable String responseMimeType) {
-			this.responseMimeType = responseMimeType;
-			return this;
-		}
-
-		public Builder presencePenalty(@Nullable Float presencePenalty) {
-			this.presencePenalty = presencePenalty;
-			return this;
-		}
-
-		public Builder frequencyPenalty(@Nullable Float frequencyPenalty) {
-			this.frequencyPenalty = frequencyPenalty;
-			return this;
-		}
-
 		public Builder seed(@Nullable Integer seed) {
 			this.seed = seed;
 			return this;
@@ -339,8 +249,7 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 
 		public GoogleGenAiAudioTranscriptionOptions build() {
 			return new GoogleGenAiAudioTranscriptionOptions(this.model, this.temperature, this.topP, this.topK,
-					this.candidateCount, this.maxOutputTokens, this.stopSequences, this.responseMimeType,
-					this.presencePenalty, this.frequencyPenalty, this.seed);
+					this.maxOutputTokens, this.stopSequences, this.seed);
 		}
 
 	}

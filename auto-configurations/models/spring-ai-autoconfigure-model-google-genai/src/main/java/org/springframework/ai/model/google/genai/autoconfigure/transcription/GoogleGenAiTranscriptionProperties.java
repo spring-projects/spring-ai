@@ -56,11 +56,6 @@ public class GoogleGenAiTranscriptionProperties {
 	private @Nullable Float topK;
 
 	/**
-	 * Number of transcription candidates to generate.
-	 */
-	private @Nullable Integer candidateCount;
-
-	/**
 	 * The maximum number of tokens to generate in the transcription.
 	 */
 	private @Nullable Integer maxOutputTokens;
@@ -69,21 +64,6 @@ public class GoogleGenAiTranscriptionProperties {
 	 * Sequences where the model stops generating the transcription.
 	 */
 	private @Nullable List<String> stopSequences;
-
-	/**
-	 * The MIME type of the transcription response (e.g. {@code text/plain}).
-	 */
-	private @Nullable String responseMimeType;
-
-	/**
-	 * Penalty applied to tokens based on their presence in the generated transcription.
-	 */
-	private @Nullable Float presencePenalty;
-
-	/**
-	 * Penalty applied to tokens based on their frequency in the generated transcription.
-	 */
-	private @Nullable Float frequencyPenalty;
 
 	/**
 	 * Seed used for deterministic sampling.
@@ -122,14 +102,6 @@ public class GoogleGenAiTranscriptionProperties {
 		this.topK = topK;
 	}
 
-	public @Nullable Integer getCandidateCount() {
-		return this.candidateCount;
-	}
-
-	public void setCandidateCount(@Nullable Integer candidateCount) {
-		this.candidateCount = candidateCount;
-	}
-
 	public @Nullable Integer getMaxOutputTokens() {
 		return this.maxOutputTokens;
 	}
@@ -146,30 +118,6 @@ public class GoogleGenAiTranscriptionProperties {
 		this.stopSequences = stopSequences;
 	}
 
-	public @Nullable String getResponseMimeType() {
-		return this.responseMimeType;
-	}
-
-	public void setResponseMimeType(@Nullable String responseMimeType) {
-		this.responseMimeType = responseMimeType;
-	}
-
-	public @Nullable Float getPresencePenalty() {
-		return this.presencePenalty;
-	}
-
-	public void setPresencePenalty(@Nullable Float presencePenalty) {
-		this.presencePenalty = presencePenalty;
-	}
-
-	public @Nullable Float getFrequencyPenalty() {
-		return this.frequencyPenalty;
-	}
-
-	public void setFrequencyPenalty(@Nullable Float frequencyPenalty) {
-		this.frequencyPenalty = frequencyPenalty;
-	}
-
 	public @Nullable Integer getSeed() {
 		return this.seed;
 	}
@@ -184,12 +132,8 @@ public class GoogleGenAiTranscriptionProperties {
 			.temperature(this.temperature)
 			.topP(this.topP)
 			.topK(this.topK)
-			.candidateCount(this.candidateCount)
 			.maxOutputTokens(this.maxOutputTokens)
 			.stopSequences(this.stopSequences)
-			.responseMimeType(this.responseMimeType)
-			.presencePenalty(this.presencePenalty)
-			.frequencyPenalty(this.frequencyPenalty)
 			.seed(this.seed)
 			.build();
 	}

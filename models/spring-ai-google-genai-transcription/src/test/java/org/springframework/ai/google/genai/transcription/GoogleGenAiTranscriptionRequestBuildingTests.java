@@ -162,12 +162,8 @@ class GoogleGenAiTranscriptionRequestBuildingTests {
 		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder()
 			.topP(0.9f)
 			.topK(40f)
-			.candidateCount(1)
 			.maxOutputTokens(2048)
 			.stopSequences(java.util.List.of("\n\n"))
-			.responseMimeType("text/plain")
-			.presencePenalty(0.1f)
-			.frequencyPenalty(0.2f)
 			.seed(42)
 			.build();
 
@@ -179,12 +175,8 @@ class GoogleGenAiTranscriptionRequestBuildingTests {
 		GenerateContentConfig config = configCaptor.getValue();
 		assertThat(config.topP()).contains(0.9f);
 		assertThat(config.topK()).contains(40f);
-		assertThat(config.candidateCount()).contains(1);
 		assertThat(config.maxOutputTokens()).contains(2048);
 		assertThat(config.stopSequences()).contains(java.util.List.of("\n\n"));
-		assertThat(config.responseMimeType()).contains("text/plain");
-		assertThat(config.presencePenalty()).contains(0.1f);
-		assertThat(config.frequencyPenalty()).contains(0.2f);
 		assertThat(config.seed()).contains(42);
 	}
 

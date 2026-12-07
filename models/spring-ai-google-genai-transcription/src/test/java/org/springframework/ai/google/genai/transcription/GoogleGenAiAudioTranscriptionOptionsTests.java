@@ -47,12 +47,8 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 			.temperature(0.1f)
 			.topP(0.9f)
 			.topK(40f)
-			.candidateCount(1)
 			.maxOutputTokens(2048)
 			.stopSequences(List.of("\n\n"))
-			.responseMimeType("text/plain")
-			.presencePenalty(0.1f)
-			.frequencyPenalty(0.2f)
 			.seed(42)
 			.build();
 
@@ -60,12 +56,8 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 		assertThat(options.getTemperature()).isEqualTo(0.1f);
 		assertThat(options.getTopP()).isEqualTo(0.9f);
 		assertThat(options.getTopK()).isEqualTo(40f);
-		assertThat(options.getCandidateCount()).isEqualTo(1);
 		assertThat(options.getMaxOutputTokens()).isEqualTo(2048);
 		assertThat(options.getStopSequences()).containsExactly("\n\n");
-		assertThat(options.getResponseMimeType()).isEqualTo("text/plain");
-		assertThat(options.getPresencePenalty()).isEqualTo(0.1f);
-		assertThat(options.getFrequencyPenalty()).isEqualTo(0.2f);
 		assertThat(options.getSeed()).isEqualTo(42);
 	}
 

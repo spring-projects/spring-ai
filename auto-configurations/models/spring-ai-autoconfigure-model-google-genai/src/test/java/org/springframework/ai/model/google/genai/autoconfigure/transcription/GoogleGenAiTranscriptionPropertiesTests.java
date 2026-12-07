@@ -73,12 +73,8 @@ class GoogleGenAiTranscriptionPropertiesTests {
 			.withPropertyValues("spring.ai.google.genai.transcription.model=gemini-2.5-flash",
 					"spring.ai.google.genai.transcription.temperature=0.3",
 					"spring.ai.google.genai.transcription.top-p=0.9", "spring.ai.google.genai.transcription.top-k=40",
-					"spring.ai.google.genai.transcription.candidate-count=2",
 					"spring.ai.google.genai.transcription.max-output-tokens=1024",
 					"spring.ai.google.genai.transcription.stop-sequences=END,STOP",
-					"spring.ai.google.genai.transcription.response-mime-type=text/plain",
-					"spring.ai.google.genai.transcription.presence-penalty=0.5",
-					"spring.ai.google.genai.transcription.frequency-penalty=0.4",
 					"spring.ai.google.genai.transcription.seed=42")
 			.run(context -> {
 				GoogleGenAiTranscriptionProperties props = context.getBean(GoogleGenAiTranscriptionProperties.class);
@@ -87,12 +83,8 @@ class GoogleGenAiTranscriptionPropertiesTests {
 				assertThat(options.getTemperature()).isEqualTo(0.3f);
 				assertThat(options.getTopP()).isEqualTo(0.9f);
 				assertThat(options.getTopK()).isEqualTo(40.0f);
-				assertThat(options.getCandidateCount()).isEqualTo(2);
 				assertThat(options.getMaxOutputTokens()).isEqualTo(1024);
 				assertThat(options.getStopSequences()).containsExactly("END", "STOP");
-				assertThat(options.getResponseMimeType()).isEqualTo("text/plain");
-				assertThat(options.getPresencePenalty()).isEqualTo(0.5f);
-				assertThat(options.getFrequencyPenalty()).isEqualTo(0.4f);
 				assertThat(options.getSeed()).isEqualTo(42);
 			});
 	}
@@ -106,12 +98,8 @@ class GoogleGenAiTranscriptionPropertiesTests {
 			assertThat(options.getTemperature()).isNull();
 			assertThat(options.getTopP()).isNull();
 			assertThat(options.getTopK()).isNull();
-			assertThat(options.getCandidateCount()).isNull();
 			assertThat(options.getMaxOutputTokens()).isNull();
 			assertThat(options.getStopSequences()).isNull();
-			assertThat(options.getResponseMimeType()).isNull();
-			assertThat(options.getPresencePenalty()).isNull();
-			assertThat(options.getFrequencyPenalty()).isNull();
 			assertThat(options.getSeed()).isNull();
 		});
 	}
@@ -138,24 +126,16 @@ class GoogleGenAiTranscriptionPropertiesTests {
 		props.setTemperature(0.3f);
 		props.setTopP(0.9f);
 		props.setTopK(40f);
-		props.setCandidateCount(2);
 		props.setMaxOutputTokens(1024);
 		props.setStopSequences(List.of("END", "STOP"));
-		props.setResponseMimeType("text/plain");
-		props.setPresencePenalty(0.5f);
-		props.setFrequencyPenalty(0.4f);
 		props.setSeed(42);
 
 		assertThat(props.getModel()).isEqualTo("model");
 		assertThat(props.getTemperature()).isEqualTo(0.3f);
 		assertThat(props.getTopP()).isEqualTo(0.9f);
 		assertThat(props.getTopK()).isEqualTo(40f);
-		assertThat(props.getCandidateCount()).isEqualTo(2);
 		assertThat(props.getMaxOutputTokens()).isEqualTo(1024);
 		assertThat(props.getStopSequences()).containsExactly("END", "STOP");
-		assertThat(props.getResponseMimeType()).isEqualTo("text/plain");
-		assertThat(props.getPresencePenalty()).isEqualTo(0.5f);
-		assertThat(props.getFrequencyPenalty()).isEqualTo(0.4f);
 		assertThat(props.getSeed()).isEqualTo(42);
 	}
 

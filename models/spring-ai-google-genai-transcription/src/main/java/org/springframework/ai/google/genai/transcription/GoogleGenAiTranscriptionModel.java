@@ -192,10 +192,8 @@ public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 	private static @Nullable GenerateContentConfig buildGenerateContentConfig(
 			GoogleGenAiAudioTranscriptionOptions options) {
 		if (Objects.isNull(options.getTemperature()) && Objects.isNull(options.getTopP())
-				&& Objects.isNull(options.getTopK()) && Objects.isNull(options.getCandidateCount())
-				&& Objects.isNull(options.getMaxOutputTokens()) && Objects.isNull(options.getStopSequences())
-				&& Objects.isNull(options.getResponseMimeType()) && Objects.isNull(options.getPresencePenalty())
-				&& Objects.isNull(options.getFrequencyPenalty()) && Objects.isNull(options.getSeed())) {
+				&& Objects.isNull(options.getTopK()) && Objects.isNull(options.getMaxOutputTokens())
+				&& Objects.isNull(options.getStopSequences()) && Objects.isNull(options.getSeed())) {
 			return null;
 		}
 		final GenerateContentConfig.Builder builder = GenerateContentConfig.builder();
@@ -208,23 +206,11 @@ public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 		if (Objects.nonNull(options.getTopK())) {
 			builder.topK(options.getTopK());
 		}
-		if (Objects.nonNull(options.getCandidateCount())) {
-			builder.candidateCount(options.getCandidateCount());
-		}
 		if (Objects.nonNull(options.getMaxOutputTokens())) {
 			builder.maxOutputTokens(options.getMaxOutputTokens());
 		}
 		if (Objects.nonNull(options.getStopSequences())) {
 			builder.stopSequences(options.getStopSequences());
-		}
-		if (Objects.nonNull(options.getResponseMimeType())) {
-			builder.responseMimeType(options.getResponseMimeType());
-		}
-		if (Objects.nonNull(options.getPresencePenalty())) {
-			builder.presencePenalty(options.getPresencePenalty());
-		}
-		if (Objects.nonNull(options.getFrequencyPenalty())) {
-			builder.frequencyPenalty(options.getFrequencyPenalty());
 		}
 		if (Objects.nonNull(options.getSeed())) {
 			builder.seed(options.getSeed());
