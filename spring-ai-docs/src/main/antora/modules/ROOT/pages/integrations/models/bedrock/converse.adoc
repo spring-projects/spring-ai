@@ -113,6 +113,10 @@ The prefix `spring.ai.bedrock.converse.chat` is the property prefix that configu
 | spring.ai.bedrock.converse.chat.cache-options.strategy | The prompt caching strategy, a `BedrockCacheStrategy` value, see <<_cache_strategies>>. | NONE
 | spring.ai.bedrock.converse.chat.cache-options.ttl | The cache time to live: `FIVE_MINUTES` or `ONE_HOUR`. | -
 | spring.ai.bedrock.converse.chat.cache-options.cache-tool-results | Adds a cache point after the last tool result message, with the `CONVERSATION_HISTORY` strategy. | false
+| spring.ai.bedrock.converse.chat.guardrail-id | The ID or the ARN of the guardrail to apply, see <<guardrails>>. | -
+| spring.ai.bedrock.converse.chat.guardrail-version | The version of the guardrail, such as `1` or `DRAFT`. | -
+| spring.ai.bedrock.converse.chat.guardrail-trace | Whether Bedrock returns the trace of the guardrail: `enabled`, `enabled_full` or `disabled`. | disabled
+| spring.ai.bedrock.converse.chat.guardrail-stream-processing-mode | Whether the guardrail checks a streamed response synchronously (`sync`) or asynchronously (`async`). | sync
 |====
 
 == Runtime Options [[chat-options]]
@@ -824,6 +828,38 @@ AWS Bedrock pricing for prompt caching (approximate, varies by model):
 // Total: 2,550 + 1,000 = 3,550 tokens equivalent
 
 // Savings: (10,250 - 3,550) / 10,250 = 65% cost reduction
+----
+
+== Guardrails [[guardrails]]
+
+link:https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails.html[Amazon Bedrock Guardrails] check the input and the output of the model against the policies of a guardrail, such as denied topics, content filters and sensitive information filters.
+To apply a guardrail, set both its ID (or ARN) and its version, with the `spring.ai.bedrock.converse.chat.guardrail-*` properties or with `BedrockChatOptions`:
+
+[source,java]
+----
+var options = BedrockChatOptions.builder()
+        .model("us.anthropic.claude-haiku-4-5-20251001-v1:0")
+        .guardrailId("gr-abc123")
+        .guardrailVersion("1")
+        .guardrailTrace(GuardrailTrace.ENABLED)
+        .build();
+
+ChatResponse response = chatModel.call(new Prompt("Which stocks should I buy?", options));
+----
+
+A guardrail is applied only when both the ID and the version are set, to calls as well as to streamed responses.
+`guardrailStreamProcessingMode` applies only to streamed responses.
+Options passed in a `Prompt` replace the default options of the model, so a guardrail configured with properties is not applied to such a call unless the prompt options also set it.
+
+When the guardrail intervenes, the finish reason of the generation is `guardrail_intervened`, in the `FILTERED` finish reason category, and the text is the blocked message configured in the guardrail.
+`ChatClient.entity(...)` then throws a `ContentFilteredException` instead of failing to convert the blocked message.
+
+When the trace is enabled, the response metadata holds the trace of the guardrail, a `GuardrailTraceAssessment`, under the `bedrock.guardrailTrace` key (`ConverseApiUtils.GUARDRAIL_TRACE_METADATA_KEY`).
+For a streamed response, the trace is in the metadata of the last response.
+
+[source,java]
+----
+GuardrailTraceAssessment trace = response.getMetadata().get(ConverseApiUtils.GUARDRAIL_TRACE_METADATA_KEY);
 ----
 
 == Reasoning
