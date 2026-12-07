@@ -107,6 +107,16 @@ The prefix `spring.ai.google.genai.transcription` is the property prefix that le
 | Property | Description | Default
 
 | spring.ai.google.genai.transcription.model | The Gemini transcription model to use. | gemini-3.5-transcribe
+| spring.ai.google.genai.transcription.temperature | Sampling temperature to use for the transcription request. | -
+| spring.ai.google.genai.transcription.top-p | The maximum cumulative probability of tokens to consider when sampling (nucleus sampling). | -
+| spring.ai.google.genai.transcription.top-k | The maximum number of tokens to consider when sampling (top-k sampling). | -
+| spring.ai.google.genai.transcription.candidate-count | Number of transcription candidates to generate. | -
+| spring.ai.google.genai.transcription.max-output-tokens | The maximum number of tokens to generate in the transcription. | -
+| spring.ai.google.genai.transcription.stop-sequences | Sequences where the model stops generating the transcription. | -
+| spring.ai.google.genai.transcription.response-mime-type | The MIME type of the transcription response (e.g. `text/plain`). | -
+| spring.ai.google.genai.transcription.presence-penalty | Penalty applied to tokens based on their presence in the generated transcription. | -
+| spring.ai.google.genai.transcription.frequency-penalty | Penalty applied to tokens based on their frequency in the generated transcription. | -
+| spring.ai.google.genai.transcription.seed | Seed used for deterministic sampling. | -
 |====
 
 == Model Selection
