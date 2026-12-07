@@ -44,6 +44,12 @@ import org.springframework.web.client.RestClient;
  * for it, so that an invalid request fails before it is sent. The model is always
  * explicit: there is no default model.
  *
+ * <p>
+ * Every request carries the headers that Voyage AI asks wrappers of its API to send:
+ * {@code X-Voyage-Model}, always equal to the model of the request body, and
+ * {@code X-Voyage-Wrapper} ({@code spring-ai/<version>}). The {@code User-Agent} is
+ * {@code spring-ai-voyage-ai}.
+ *
  * @author Zoltan Fodi
  * @since 2.1.1
  * @see <a href="https://docs.voyageai.com/reference/embeddings-api">Voyage AI API
@@ -71,6 +77,26 @@ public class VoyageAiApi {
 	 */
 	public static final int MAX_CHUNK_SIZE = 32_000;
 
+	/**
+	 * The header that tells Voyage AI which model a request is for. It always equals the
+	 * {@code model} of the request body.
+	 */
+	static final String MODEL_HEADER = "X-Voyage-Model";
+
+	/**
+	 * The header that identifies the integration that wraps the Voyage AI API, as
+	 * {@code name/version}.
+	 */
+	static final String WRAPPER_HEADER = "X-Voyage-Wrapper";
+
+	/**
+	 * The {@code User-Agent} of the requests, named like the one of the other Spring AI
+	 * modules.
+	 */
+	static final String USER_AGENT = "spring-ai-voyage-ai";
+
+	private static final String WRAPPER = "spring-ai/" + springAiVersion();
+
 	private final RestClient restClient;
 
 	/**
@@ -85,6 +111,8 @@ public class VoyageAiApi {
 		Consumer<HttpHeaders> defaultHeaders = headers -> {
 			headers.setBearerAuth(apiKey);
 			headers.setContentType(MediaType.APPLICATION_JSON);
+			headers.set(HttpHeaders.USER_AGENT, USER_AGENT);
+			headers.set(WRAPPER_HEADER, WRAPPER);
 		};
 		this.restClient = restClientBuilder.clone()
 			.baseUrl(baseUrl)
@@ -99,7 +127,7 @@ public class VoyageAiApi {
 	 * @return the embeddings
 	 */
 	public EmbeddingResponse embeddings(EmbeddingRequest request) {
-		return post("/v1/embeddings", request, EmbeddingResponse.class);
+		return post("/v1/embeddings", request.model(), request, EmbeddingResponse.class);
 	}
 
 	/**
@@ -109,7 +137,7 @@ public class VoyageAiApi {
 	 * @return the embeddings, grouped by document
 	 */
 	public ContextualizedEmbeddingResponse contextualizedEmbeddings(ContextualizedEmbeddingRequest request) {
-		return post("/v1/contextualizedembeddings", request, ContextualizedEmbeddingResponse.class);
+		return post("/v1/contextualizedembeddings", request.model(), request, ContextualizedEmbeddingResponse.class);
 	}
 
 	/**
@@ -118,7 +146,7 @@ public class VoyageAiApi {
 	 * @return the embeddings
 	 */
 	public EmbeddingResponse multimodalEmbeddings(MultimodalEmbeddingRequest request) {
-		return post("/v1/multimodalembeddings", request, EmbeddingResponse.class);
+		return post("/v1/multimodalembeddings", request.model(), request, EmbeddingResponse.class);
 	}
 
 	/**
@@ -127,15 +155,25 @@ public class VoyageAiApi {
 	 * @return the relevance scores, most relevant first
 	 */
 	public RerankResponse rerank(RerankRequest request) {
-		return post("/v1/rerank", request, RerankResponse.class);
+		return post("/v1/rerank", request.model(), request, RerankResponse.class);
 	}
 
-	private <T> T post(String uri, Object request, Class<T> responseType) {
-		T body = this.restClient.post().uri(uri).body(request).retrieve().body(responseType);
+	private <T> T post(String uri, String model, Object request, Class<T> responseType) {
+		T body = this.restClient.post()
+			.uri(uri)
+			.header(MODEL_HEADER, model)
+			.body(request)
+			.retrieve()
+			.body(responseType);
 		if (body == null) {
 			throw new IllegalStateException("Voyage AI returned an empty response for " + uri);
 		}
 		return body;
+	}
+
+	private static String springAiVersion() {
+		String version = VoyageAiApi.class.getPackage().getImplementationVersion();
+		return (version != null) ? version : "unknown";
 	}
 
 	public static Builder builder() {
