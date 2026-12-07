@@ -31,6 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Answers;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -58,6 +59,11 @@ import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamOutput
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamRequest;
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamResponse;
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamResponseHandler;
+import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamTrace;
+import software.amazon.awssdk.services.bedrockruntime.model.ConverseTrace;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailStreamProcessingMode;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailTrace;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailTraceAssessment;
 import software.amazon.awssdk.services.bedrockruntime.model.Message;
 import software.amazon.awssdk.services.bedrockruntime.model.ReasoningContentBlock;
 import software.amazon.awssdk.services.bedrockruntime.model.ReasoningContentBlockDelta;
@@ -105,6 +111,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -395,6 +402,79 @@ class BedrockProxyChatModelTest {
 		ConverseRequest request = model.createRequest(new Prompt("hello", options));
 
 		assertThat(request.guardrailConfig()).isNull();
+	}
+
+	@Test
+	void guardrailTraceIsSetOnRequest() {
+		BedrockChatOptions options = BedrockChatOptions.builder()
+			.model("test-model")
+			.guardrailId("test-guardrail-123")
+			.guardrailVersion("1")
+			.guardrailTrace(GuardrailTrace.ENABLED)
+			.build();
+
+		ConverseRequest request = newModel().createRequest(new Prompt("hello", options));
+
+		assertThat(request.guardrailConfig().trace()).isEqualTo(GuardrailTrace.ENABLED);
+	}
+
+	@Test
+	void blockedCallKeepsBedrockFinishReasonAndAddsGuardrailTrace() {
+		GuardrailTraceAssessment trace = GuardrailTraceAssessment.builder().modelOutput("blocked").build();
+		ConverseResponse blocked = converseResponse(StopReason.GUARDRAIL_INTERVENED,
+				ContentBlock.fromText("Sorry, I can't help with that."))
+			.toBuilder()
+			.trace(ConverseTrace.builder().guardrail(trace).build())
+			.build();
+		given(this.syncClient.converse(isA(ConverseRequest.class))).willReturn(blocked);
+
+		ChatResponse response = newModel().call(new Prompt("hello", guardrailOptions()));
+
+		assertThat(response.getResult().getMetadata().getFinishReason()).isEqualTo("guardrail_intervened");
+		assertThat(response.getResult().getMetadata().getFinishReasonCategory())
+			.isEqualTo(FinishReasonCategory.FILTERED);
+		assertThat(response.getMetadata().<Object>get("bedrock.guardrailTrace")).isEqualTo(trace);
+	}
+
+	@Test
+	void streamingRequestCarriesGuardrailAndLastResponseCarriesTrace() {
+		GuardrailTraceAssessment trace = GuardrailTraceAssessment.builder().modelOutput("blocked").build();
+		given(this.asyncClient.converseStream(any(ConverseStreamRequest.class),
+				any(ConverseStreamResponseHandler.class)))
+			.willAnswer(invocation -> {
+				ConverseStreamResponseHandler handler = invocation.getArgument(1);
+				handler.onEventStream(SdkPublisher.adapt(Flux.just(
+						ConverseStreamOutput.messageStopBuilder().stopReason(StopReason.GUARDRAIL_INTERVENED).build(),
+						ConverseStreamOutput.metadataBuilder()
+							.usage(TokenUsage.builder().inputTokens(5).outputTokens(0).totalTokens(5).build())
+							.trace(ConverseStreamTrace.builder().guardrail(trace).build())
+							.build())));
+				handler.complete();
+				return CompletableFuture.completedFuture(null);
+			});
+
+		ChatResponse response = newModel().stream(new Prompt("hello", guardrailOptions())).blockLast();
+
+		ArgumentCaptor<ConverseStreamRequest> request = ArgumentCaptor.forClass(ConverseStreamRequest.class);
+		verify(this.asyncClient).converseStream(request.capture(), any(ConverseStreamResponseHandler.class));
+		assertThat(request.getValue().guardrailConfig().guardrailIdentifier()).isEqualTo("test-guardrail-123");
+		assertThat(request.getValue().guardrailConfig().guardrailVersion()).isEqualTo("1");
+		assertThat(request.getValue().guardrailConfig().trace()).isEqualTo(GuardrailTrace.ENABLED);
+		assertThat(request.getValue().guardrailConfig().streamProcessingMode())
+			.isEqualTo(GuardrailStreamProcessingMode.ASYNC);
+		assertThat(response.getResult().getMetadata().getFinishReasonCategory())
+			.isEqualTo(FinishReasonCategory.FILTERED);
+		assertThat(response.getMetadata().<Object>get(ConverseApiUtils.GUARDRAIL_TRACE_METADATA_KEY)).isEqualTo(trace);
+	}
+
+	private static BedrockChatOptions guardrailOptions() {
+		return BedrockChatOptions.builder()
+			.model("test-model")
+			.guardrailId("test-guardrail-123")
+			.guardrailVersion("1")
+			.guardrailTrace(GuardrailTrace.ENABLED)
+			.guardrailStreamProcessingMode(GuardrailStreamProcessingMode.ASYNC)
+			.build();
 	}
 
 	// -------------------------------------------------------------------------

@@ -480,6 +480,7 @@ public class BedrockProxyChatModel implements ChatModel {
 			converseRequestBuilder.guardrailConfig(GuardrailConfiguration.builder()
 				.guardrailIdentifier(bedrockOptions.getGuardrailId())
 				.guardrailVersion(bedrockOptions.getGuardrailVersion())
+				.trace(bedrockOptions.getGuardrailTrace())
 				.build());
 		}
 
@@ -897,6 +898,9 @@ public class BedrockProxyChatModel implements ChatModel {
 		if (response.usage().cacheWriteInputTokens() != null) {
 			additionalMetadata.put("cacheWriteInputTokens", response.usage().cacheWriteInputTokens());
 		}
+		if (response.trace() != null && response.trace().guardrail() != null) {
+			additionalMetadata.put(ConverseApiUtils.GUARDRAIL_TRACE_METADATA_KEY, response.trace().guardrail());
+		}
 		if (!additionalMetadata.isEmpty()) {
 			metadataBuilder.metadata(additionalMetadata);
 		}
@@ -952,10 +956,15 @@ public class BedrockProxyChatModel implements ChatModel {
 				.requestMetadata(converseRequest.requestMetadata())
 				.outputConfig(converseRequest.outputConfig());
 
-			if (converseRequest.guardrailConfig() != null) {
+			GuardrailConfiguration guardrailConfig = converseRequest.guardrailConfig();
+			if (guardrailConfig != null) {
+				BedrockChatOptions bedrockOptions = (BedrockChatOptions) prompt.getOptions();
 				converseStreamRequestBuilder.guardrailConfig(GuardrailStreamConfiguration.builder()
-					.guardrailIdentifier(converseRequest.guardrailConfig().guardrailIdentifier())
-					.guardrailVersion(converseRequest.guardrailConfig().guardrailVersion())
+					.guardrailIdentifier(guardrailConfig.guardrailIdentifier())
+					.guardrailVersion(guardrailConfig.guardrailVersion())
+					.trace(guardrailConfig.trace())
+					.streamProcessingMode(
+							(bedrockOptions != null) ? bedrockOptions.getGuardrailStreamProcessingMode() : null)
 					.build());
 			}
 

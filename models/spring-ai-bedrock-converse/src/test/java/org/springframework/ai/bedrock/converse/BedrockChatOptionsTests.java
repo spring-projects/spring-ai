@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailStreamProcessingMode;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailTrace;
 
 import org.springframework.ai.bedrock.converse.BedrockChatOptions.Builder;
 import org.springframework.ai.model.tool.StructuredOutputChatOptions;
@@ -192,6 +194,28 @@ class BedrockChatOptionsTests extends AbstractChatOptionsTests<BedrockChatOption
 		assertThat(mutated.getGuardrailId()).isEqualTo("test-guardrail-123");
 		assertThat(mutated.getGuardrailVersion()).isEqualTo("Version 1");
 		assertThat(mutated.getModel()).isEqualTo("new-model");
+	}
+
+	@Test
+	void combineWithOverridesGuardrailFields() {
+		BedrockChatOptions base = BedrockChatOptions.builder()
+			.guardrailId("base-guardrail")
+			.guardrailVersion("1")
+			.guardrailTrace(GuardrailTrace.DISABLED)
+			.build();
+		BedrockChatOptions override = BedrockChatOptions.builder()
+			.guardrailId("override-guardrail")
+			.guardrailTrace(GuardrailTrace.ENABLED_FULL)
+			.guardrailStreamProcessingMode(GuardrailStreamProcessingMode.ASYNC)
+			.build();
+
+		BedrockChatOptions merged = base.mutate().combineWith(override.mutate()).build();
+
+		assertThat(merged.getGuardrailId()).isEqualTo("override-guardrail");
+		assertThat(merged.getGuardrailVersion()).isEqualTo("1");
+		assertThat(merged.getGuardrailTrace()).isEqualTo(GuardrailTrace.ENABLED_FULL);
+		assertThat(merged.getGuardrailStreamProcessingMode()).isEqualTo(GuardrailStreamProcessingMode.ASYNC);
+		assertThat(merged.mutate().build()).isEqualTo(merged);
 	}
 
 }
