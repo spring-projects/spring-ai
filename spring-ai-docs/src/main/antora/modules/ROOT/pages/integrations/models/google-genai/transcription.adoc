@@ -107,18 +107,11 @@ The prefix `spring.ai.google.genai.transcription` is the property prefix that le
 | Property | Description | Default
 
 | spring.ai.google.genai.transcription.model | The Gemini transcription model to use. | gemini-3.5-transcribe
-| spring.ai.google.genai.transcription.language | BCP-47 language code of the audio (e.g. `en-US`), mapped to a single language hint. | -
-| spring.ai.google.genai.transcription.language-codes | BCP-47 language codes providing hints about the languages present in the audio. Takes precedence over `language`. If omitted, the model auto-detects the language. | -
-| spring.ai.google.genai.transcription.custom-vocabulary | Custom vocabulary phrases biasing recognition towards these terms. | -
-| spring.ai.google.genai.transcription.diarization | Whether to enable speaker diarization. | -
-| spring.ai.google.genai.transcription.word-timestamp | Whether to generate word-level timestamps. | -
-| spring.ai.google.genai.transcription.mode | Transcription mode: `VERBATIM` (default) or `SMART` (disfluency removal and automatic formatting; incompatible with diarization and word timestamps). | -
 |====
 
 == Model Selection
 
 `gemini-3.5-transcribe` (the default) transcribes audio files through a standard `generateContent` request.
-Transcription behavior is configured natively through the audio transcription configuration options (`language-codes`, `custom-vocabulary`, `diarization`, `word-timestamp`, `mode`) rather than natural-language instructions.
 
 == Runtime Options
 
@@ -131,9 +124,7 @@ For example:
 ----
 GoogleGenAiAudioTranscriptionOptions transcriptionOptions = GoogleGenAiAudioTranscriptionOptions.builder()
     .model("gemini-3.5-transcribe")
-    .language("en-US")
-    .diarization(true)
-    .mode("VERBATIM")
+    .temperature(0.0f)
     .build();
 
 AudioTranscriptionPrompt transcriptionRequest = new AudioTranscriptionPrompt(audioFile, transcriptionOptions);
@@ -152,7 +143,6 @@ Add an `application.properties` file under `src/main/resources` to enable and co
 ----
 spring.ai.google.genai.transcription.api-key=YOUR_API_KEY
 spring.ai.google.genai.transcription.model=gemini-3.5-transcribe
-spring.ai.google.genai.transcription.language=en-US
 ----
 
 === Using Vertex AI
@@ -222,7 +212,6 @@ var connectionDetails = GoogleGenAiTranscriptionConnectionDetails.builder()
 
 var options = GoogleGenAiAudioTranscriptionOptions.builder()
     .model("gemini-3.5-transcribe")
-    .language("en-US")
     .build();
 
 var transcriptionModel = new GoogleGenAiTranscriptionModel(connectionDetails, options);
@@ -244,7 +233,6 @@ var connectionDetails = GoogleGenAiTranscriptionConnectionDetails.builder()
 
 var options = GoogleGenAiAudioTranscriptionOptions.builder()
     .model("gemini-3.5-transcribe")
-    .language("en-US")
     .build();
 
 var transcriptionModel = new GoogleGenAiTranscriptionModel(connectionDetails, options);

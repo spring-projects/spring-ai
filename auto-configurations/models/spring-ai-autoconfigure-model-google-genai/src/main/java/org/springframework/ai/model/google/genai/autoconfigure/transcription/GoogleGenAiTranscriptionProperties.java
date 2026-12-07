@@ -40,37 +40,6 @@ public class GoogleGenAiTranscriptionProperties {
 	private @Nullable String model = GoogleGenAiAudioTranscriptionOptions.DEFAULT_MODEL_NAME;
 
 	/**
-	 * BCP-47 language code of the audio (e.g. {@code en-US}).
-	 */
-	private @Nullable String language;
-
-	/**
-	 * BCP-47 language codes providing hints about the languages present in the audio.
-	 * Takes precedence over {@code language}.
-	 */
-	private @Nullable List<String> languageCodes;
-
-	/**
-	 * Custom vocabulary phrases biasing recognition towards these terms.
-	 */
-	private @Nullable List<String> customVocabulary;
-
-	/**
-	 * Whether to enable speaker diarization.
-	 */
-	private @Nullable Boolean diarization;
-
-	/**
-	 * Whether to generate word-level timestamps.
-	 */
-	private @Nullable Boolean wordTimestamp;
-
-	/**
-	 * Transcription mode: VERBATIM (default) or SMART.
-	 */
-	private @Nullable String mode;
-
-	/**
 	 * Sampling temperature to use for the transcription request.
 	 */
 	private @Nullable Float temperature;
@@ -127,54 +96,6 @@ public class GoogleGenAiTranscriptionProperties {
 
 	public void setModel(@Nullable String model) {
 		this.model = model;
-	}
-
-	public @Nullable String getLanguage() {
-		return this.language;
-	}
-
-	public void setLanguage(@Nullable String language) {
-		this.language = language;
-	}
-
-	public @Nullable List<String> getLanguageCodes() {
-		return this.languageCodes;
-	}
-
-	public void setLanguageCodes(@Nullable List<String> languageCodes) {
-		this.languageCodes = languageCodes;
-	}
-
-	public @Nullable List<String> getCustomVocabulary() {
-		return this.customVocabulary;
-	}
-
-	public void setCustomVocabulary(@Nullable List<String> customVocabulary) {
-		this.customVocabulary = customVocabulary;
-	}
-
-	public @Nullable Boolean getDiarization() {
-		return this.diarization;
-	}
-
-	public void setDiarization(@Nullable Boolean diarization) {
-		this.diarization = diarization;
-	}
-
-	public @Nullable Boolean getWordTimestamp() {
-		return this.wordTimestamp;
-	}
-
-	public void setWordTimestamp(@Nullable Boolean wordTimestamp) {
-		this.wordTimestamp = wordTimestamp;
-	}
-
-	public @Nullable String getMode() {
-		return this.mode;
-	}
-
-	public void setMode(@Nullable String mode) {
-		this.mode = mode;
 	}
 
 	public @Nullable Float getTemperature() {
@@ -260,12 +181,6 @@ public class GoogleGenAiTranscriptionProperties {
 	public GoogleGenAiAudioTranscriptionOptions toOptions() {
 		return GoogleGenAiAudioTranscriptionOptions.builder()
 			.model(this.model)
-			.language(this.language)
-			.languageCodes(this.languageCodes)
-			.customVocabulary(this.customVocabulary)
-			.diarization(this.diarization)
-			.wordTimestamp(this.wordTimestamp)
-			.mode(this.mode)
 			.temperature(this.temperature)
 			.topP(this.topP)
 			.topK(this.topK)

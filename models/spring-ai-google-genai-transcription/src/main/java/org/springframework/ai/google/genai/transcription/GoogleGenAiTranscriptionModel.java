@@ -18,14 +18,11 @@ package org.springframework.ai.google.genai.transcription;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
 import com.google.genai.Client;
-import com.google.genai.types.AudioTranscriptionConfig;
-import com.google.genai.types.AudioTranscriptionConfigMode;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
@@ -192,58 +189,16 @@ public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 		return new AudioTranscriptionPrompt(prompt.getInstructions(), mergedOptions);
 	}
 
-	private static @Nullable AudioTranscriptionConfig buildAudioTranscriptionConfig(
-			GoogleGenAiAudioTranscriptionOptions options) {
-		final List<String> languageCodes = resolveLanguageCodes(options);
-		if (languageCodes == null && Objects.isNull(options.getCustomVocabulary())
-				&& Objects.isNull(options.getDiarization()) && Objects.isNull(options.getWordTimestamp())
-				&& Objects.isNull(options.getMode())) {
-			return null;
-		}
-		final AudioTranscriptionConfig.Builder builder = AudioTranscriptionConfig.builder();
-		if (languageCodes != null) {
-			builder.languageCodes(languageCodes);
-		}
-		if (Objects.nonNull(options.getCustomVocabulary())) {
-			builder.customVocabulary(options.getCustomVocabulary());
-		}
-		if (Objects.nonNull(options.getDiarization())) {
-			builder.diarization(options.getDiarization());
-		}
-		if (Objects.nonNull(options.getWordTimestamp())) {
-			builder.wordTimestamp(options.getWordTimestamp());
-		}
-		if (StringUtils.hasText(options.getMode())) {
-			builder.mode(new AudioTranscriptionConfigMode(options.getMode()));
-		}
-		return builder.build();
-	}
-
-	private static @Nullable List<String> resolveLanguageCodes(GoogleGenAiAudioTranscriptionOptions options) {
-		if (options.getLanguageCodes() != null && !options.getLanguageCodes().isEmpty()) {
-			return options.getLanguageCodes();
-		}
-		if (StringUtils.hasText(options.getLanguage())) {
-			return List.of(options.getLanguage());
-		}
-		return null;
-	}
-
 	private static @Nullable GenerateContentConfig buildGenerateContentConfig(
 			GoogleGenAiAudioTranscriptionOptions options) {
-		final AudioTranscriptionConfig transcriptionConfig = buildAudioTranscriptionConfig(options);
-		if (Objects.isNull(transcriptionConfig) && Objects.isNull(options.getTemperature())
-				&& Objects.isNull(options.getTopP()) && Objects.isNull(options.getTopK())
-				&& Objects.isNull(options.getCandidateCount()) && Objects.isNull(options.getMaxOutputTokens())
-				&& Objects.isNull(options.getStopSequences()) && Objects.isNull(options.getResponseMimeType())
-				&& Objects.isNull(options.getPresencePenalty()) && Objects.isNull(options.getFrequencyPenalty())
-				&& Objects.isNull(options.getSeed())) {
+		if (Objects.isNull(options.getTemperature()) && Objects.isNull(options.getTopP())
+				&& Objects.isNull(options.getTopK()) && Objects.isNull(options.getCandidateCount())
+				&& Objects.isNull(options.getMaxOutputTokens()) && Objects.isNull(options.getStopSequences())
+				&& Objects.isNull(options.getResponseMimeType()) && Objects.isNull(options.getPresencePenalty())
+				&& Objects.isNull(options.getFrequencyPenalty()) && Objects.isNull(options.getSeed())) {
 			return null;
 		}
 		final GenerateContentConfig.Builder builder = GenerateContentConfig.builder();
-		if (Objects.nonNull(transcriptionConfig)) {
-			builder.audioTranscriptionConfig(transcriptionConfig);
-		}
 		if (Objects.nonNull(options.getTemperature())) {
 			builder.temperature(options.getTemperature());
 		}

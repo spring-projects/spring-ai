@@ -37,8 +37,6 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 	void defaultModelIsAppliedWhenNotSet() {
 		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder().build();
 		assertThat(options.getModel()).isEqualTo(GoogleGenAiAudioTranscriptionOptions.DEFAULT_MODEL_NAME);
-		assertThat(options.getLanguage()).isNull();
-		assertThat(options.getLanguageCodes()).isNull();
 		assertThat(options.getTemperature()).isNull();
 	}
 
@@ -46,12 +44,6 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 	void builderSetsEveryProperty() {
 		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("gemini-3.5-transcribe")
-			.language("en-US")
-			.languageCodes(List.of("en-US", "fr-FR"))
-			.customVocabulary(List.of("Spring AI"))
-			.diarization(true)
-			.wordTimestamp(true)
-			.mode("SMART")
 			.temperature(0.1f)
 			.topP(0.9f)
 			.topK(40f)
@@ -65,12 +57,6 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 			.build();
 
 		assertThat(options.getModel()).isEqualTo("gemini-3.5-transcribe");
-		assertThat(options.getLanguage()).isEqualTo("en-US");
-		assertThat(options.getLanguageCodes()).containsExactly("en-US", "fr-FR");
-		assertThat(options.getCustomVocabulary()).containsExactly("Spring AI");
-		assertThat(options.getDiarization()).isTrue();
-		assertThat(options.getWordTimestamp()).isTrue();
-		assertThat(options.getMode()).isEqualTo("SMART");
 		assertThat(options.getTemperature()).isEqualTo(0.1f);
 		assertThat(options.getTopP()).isEqualTo(0.9f);
 		assertThat(options.getTopK()).isEqualTo(40f);
@@ -87,8 +73,6 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 	void fromCopiesAllFields() {
 		GoogleGenAiAudioTranscriptionOptions source = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("gemini-3.5-transcribe")
-			.language("fr-FR")
-			.customVocabulary(List.of("Gemini"))
 			.temperature(0.5f)
 			.build();
 
@@ -102,15 +86,15 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 	void equalsAndHashCode() {
 		GoogleGenAiAudioTranscriptionOptions first = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("model-a")
-			.language("en-US")
+			.temperature(0.1f)
 			.build();
 		GoogleGenAiAudioTranscriptionOptions second = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("model-a")
-			.language("en-US")
+			.temperature(0.1f)
 			.build();
 		GoogleGenAiAudioTranscriptionOptions different = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("model-b")
-			.language("en-US")
+			.temperature(0.1f)
 			.build();
 
 		assertThat(first).isEqualTo(second);
@@ -124,7 +108,7 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 	void mergeWithNullRuntimeOptionsKeepsDefaults() {
 		GoogleGenAiAudioTranscriptionOptions defaults = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("model-a")
-			.language("en-US")
+			.temperature(0.1f)
 			.build();
 
 		GoogleGenAiAudioTranscriptionOptions merged = GoogleGenAiAudioTranscriptionOptions.builder()
@@ -139,8 +123,6 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 	void mergeWithGoogleOptionsOverridesOnlyNonNullFields() {
 		GoogleGenAiAudioTranscriptionOptions defaults = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("model-a")
-			.language("en-US")
-			.diarization(true)
 			.temperature(0.2f)
 			.topP(0.9f)
 			.seed(42)
@@ -158,8 +140,6 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 			.build();
 
 		assertThat(merged.getModel()).isEqualTo("model-b");
-		assertThat(merged.getLanguage()).isEqualTo("en-US");
-		assertThat(merged.getDiarization()).isTrue();
 		assertThat(merged.getTemperature()).isEqualTo(0.8f);
 		assertThat(merged.getTopP()).isEqualTo(0.9f);
 		assertThat(merged.getSeed()).isEqualTo(42);
@@ -172,14 +152,12 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 		when(foreign.getModel()).thenReturn("foreign-model");
 
 		GoogleGenAiAudioTranscriptionOptions merged = GoogleGenAiAudioTranscriptionOptions.builder()
-			.mode("SMART")
-			.language("de-DE")
+			.temperature(0.5f)
 			.merge(foreign)
 			.build();
 
 		assertThat(merged.getModel()).isEqualTo("foreign-model");
-		assertThat(merged.getMode()).isEqualTo("SMART");
-		assertThat(merged.getLanguage()).isEqualTo("de-DE");
+		assertThat(merged.getTemperature()).isEqualTo(0.5f);
 	}
 
 	@Test

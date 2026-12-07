@@ -21,7 +21,6 @@ import java.nio.charset.StandardCharsets;
 
 import com.google.genai.Client;
 import com.google.genai.Models;
-import com.google.genai.types.AudioTranscriptionConfig;
 import com.google.genai.types.Candidate;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
@@ -136,53 +135,6 @@ class GoogleGenAiTranscriptionRequestBuildingTests {
 				nullable(GenerateContentConfig.class));
 
 		assertThat(contentCaptor.getValue().parts().get().get(0).inlineData().get().mimeType()).contains("audio/wav");
-	}
-
-	@Test
-	void languageIsMappedToAudioTranscriptionConfigLanguageCodes() {
-		given(this.mockModels.generateContent(anyString(), any(Content.class), any(GenerateContentConfig.class)))
-			.willReturn(buildResponse("text", "model", 1, 1, 2));
-
-		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder()
-			.language("fr-FR")
-			.build();
-
-		this.transcriptionModel.call(new AudioTranscriptionPrompt(audioResource("sample.wav"), options));
-
-		ArgumentCaptor<Content> contentCaptor = ArgumentCaptor.forClass(Content.class);
-		ArgumentCaptor<GenerateContentConfig> configCaptor = ArgumentCaptor.forClass(GenerateContentConfig.class);
-		verify(this.mockModels).generateContent(anyString(), contentCaptor.capture(), configCaptor.capture());
-
-		assertThat(contentCaptor.getValue().parts().get()).hasSize(1);
-		assertThat(configCaptor.getValue().audioTranscriptionConfig()).isPresent();
-		assertThat(configCaptor.getValue().audioTranscriptionConfig().get().languageCodes())
-			.contains(java.util.List.of("fr-FR"));
-	}
-
-	@Test
-	void transcriptionFeaturesArePassedInAudioTranscriptionConfig() {
-		given(this.mockModels.generateContent(anyString(), any(Content.class), any(GenerateContentConfig.class)))
-			.willReturn(buildResponse("text", "model", 1, 1, 2));
-
-		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder()
-			.languageCodes(java.util.List.of("en-US", "fr-FR"))
-			.customVocabulary(java.util.List.of("Spring AI", "Gemini"))
-			.diarization(true)
-			.wordTimestamp(true)
-			.mode("VERBATIM")
-			.build();
-
-		this.transcriptionModel.call(new AudioTranscriptionPrompt(audioResource("sample.wav"), options));
-
-		ArgumentCaptor<GenerateContentConfig> configCaptor = ArgumentCaptor.forClass(GenerateContentConfig.class);
-		verify(this.mockModels).generateContent(anyString(), any(Content.class), configCaptor.capture());
-
-		AudioTranscriptionConfig transcriptionConfig = configCaptor.getValue().audioTranscriptionConfig().orElseThrow();
-		assertThat(transcriptionConfig.languageCodes()).contains(java.util.List.of("en-US", "fr-FR"));
-		assertThat(transcriptionConfig.customVocabulary()).contains(java.util.List.of("Spring AI", "Gemini"));
-		assertThat(transcriptionConfig.diarization()).contains(true);
-		assertThat(transcriptionConfig.wordTimestamp()).contains(true);
-		assertThat(transcriptionConfig.mode().map(Object::toString)).contains("VERBATIM");
 	}
 
 	@Test
