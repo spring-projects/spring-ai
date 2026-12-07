@@ -22,6 +22,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
+import io.micrometer.context.ContextAccessor;
+import io.micrometer.context.ContextRegistry;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.modern.McpSchema.ElicitFormRequest;
 import io.modelcontextprotocol.modern.McpSchema.ElicitResult;
@@ -87,6 +89,21 @@ class McpClientModernAsyncAutoConfigurationTests {
 		.withPropertyValues("spring.ai.mcp.client.type=ASYNC");
 
 	@Test
+	void contextRegistryReadsTheReactorContextOnceTheConnectionsAreConfigured() {
+		ContextRegistry registry = ContextRegistry.getInstance();
+		List<ContextAccessor<?, ?>> removed = ModernMcpContextRegistryTests.removeReactorContextAccessors(registry);
+		try {
+			this.contextRunner.withPropertyValues(MODERN_TICKETS_URL, MODERN_TICKETS_PROTOCOL).run(context -> {
+				assertThat(context).hasBean("modernMcpAsyncConnections");
+				assertThat(ModernMcpContextRegistry.readsReactorContext(registry)).isTrue();
+			});
+		}
+		finally {
+			ModernMcpContextRegistryTests.restoreReactorContextAccessors(registry, removed);
+		}
+	}
+
+	@Test
 	void asyncClientTypeServesModernConnectionsThroughTheAsyncProviderBean() {
 		this.contextRunner.withPropertyValues(MODERN_TICKETS_URL, MODERN_TICKETS_PROTOCOL).run(context -> {
 			assertThat(context).hasNotFailed();
@@ -126,6 +143,17 @@ class McpClientModernAsyncAutoConfigurationTests {
 				assertThat(connection.clientPerRequest()).isTrue();
 				assertThat(customizer.customized).containsExactly("tickets", "tickets");
 			});
+	}
+
+	@Test
+	void clientsAreBuiltWithTheJsonMapperOfTheApplication() {
+		this.contextRunner.withPropertyValues(MODERN_TICKETS_URL, MODERN_TICKETS_PROTOCOL).run(context -> {
+			AsyncModernMcpConnection connection = connections(context.getBean("modernMcpAsyncConnections")).get(0);
+
+			// With a client for each request, every thread that resolves the tools builds
+			// a client, whatever its context class loader.
+			assertThat(ServiceLoaderBlindThread.call(connection::client)).isNotNull();
+		});
 	}
 
 	@Test

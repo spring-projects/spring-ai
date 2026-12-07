@@ -126,6 +126,7 @@
 		<module>models/spring-ai-google-genai-image</module>
 		<module>models/spring-ai-google-genai-tts</module>
 		<module>models/spring-ai-google-genai-transcription</module>
+		<module>models/spring-ai-google-genai-decision</module>
 		<module>models/spring-ai-mistral-ai</module>
 		<module>models/spring-ai-ollama</module>
 		<module>models/spring-ai-openai</module>
@@ -157,6 +158,7 @@
 		<module>starters/spring-ai-starter-model-google-genai-image</module>
 		<module>starters/spring-ai-starter-model-google-genai-tts</module>
 		<module>starters/spring-ai-starter-model-google-genai-transcription</module>
+		<module>starters/spring-ai-starter-model-google-genai-decision</module>
 		<module>starters/spring-ai-starter-model-mistral-ai</module>
 		<module>starters/spring-ai-starter-model-ollama</module>
 		<module>starters/spring-ai-starter-model-openai</module>
@@ -281,7 +283,7 @@
 		<azure-json.version>1.5.1</azure-json.version>
 		<azure-search.version>11.7.6</azure-search.version>
 		<com.google.cloud.version>26.83.0</com.google.cloud.version>
-		<com.google.genai.version>1.73.0</com.google.genai.version>
+		<com.google.genai.version>2.7.0</com.google.genai.version>
 		<djl.version>0.36.0</djl.version>
 
 		<!-- Vector store clients -->

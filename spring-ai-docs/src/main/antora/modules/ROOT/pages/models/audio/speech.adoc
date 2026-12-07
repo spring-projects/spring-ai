@@ -10,7 +10,7 @@ This allows you to write portable code that works across different TTS providers
 - xref:integrations/models/openai/speech.adoc[OpenAI's Speech API]
 - xref:integrations/models/elevenlabs.adoc[Eleven Labs Text-To-Speech API]
 - xref:integrations/models/google-genai/speech.adoc[Google GenAI Text-To-Speech API]
-- xref:integrations/models/jinfer/speech.adoc[Qxotic jinfer Text-To-Speech (local, in-JVM)]
+- xref:integrations/models/jinfer/speech.adoc[Quixotic AI Text-To-Speech (local, in-JVM)]
 
 == Common Interface
 

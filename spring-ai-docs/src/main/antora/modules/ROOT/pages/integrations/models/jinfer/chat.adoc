@@ -1,15 +1,15 @@
-= Qxotic jinfer Chat
+= Quixotic AI Chat
 :page-aliases: api/chat/jinfer-chat.adoc
 
-https://github.com/qxoticai/qxotic/tree/main/jinfer[jinfer] ("JVM inference") is a pure-JVM inference engine from the https://qxotic.ai[Qxotic AI] project.
+https://github.com/qxoticai/qxotic/tree/main/jinfer[jinfer] ("JVM inference") is a pure-JVM inference engine from the https://qxotic.ai[Quixotic AI] project.
 It runs GGUF models inside your application's JVM.
 It does not use a separate inference server, Docker container, Python runtime, ONNX runtime, or HTTP calls.
-Models are downloaded from Hugging Face the first time they are used and cached locally.
+Models are downloaded once, from Hugging Face or another host, and cached locally.
 After that, inference runs entirely on your machine.
 
 Spring AI applications use jinfer through the `JinferChatModel`, which implements Spring AI's `ChatModel` and `StreamingChatModel` interfaces.
 
-NOTE: The jinfer Spring AI integration is an external module maintained by the Qxotic AI project, not part of the Spring AI repository.
+NOTE: The jinfer Spring AI integration is an external module maintained by the Quixotic AI project, not part of the Spring AI repository.
 Its artifacts are published to Maven Central under the `com.qxotic` group.
 See the https://github.com/qxoticai/qxotic/tree/main/jinfer/jinfer-spring-ai[jinfer Spring AI README] for the latest details.
 
@@ -22,7 +22,7 @@ See the https://github.com/qxoticai/qxotic/tree/main/jinfer/jinfer-spring-ai[jin
 ----
 --add-modules jdk.incubator.vector --enable-native-access=ALL-UNNAMED
 ----
-* *Spring Boot 4.1 and Spring AI 2.0.* jinfer `0.3.1` is built and tested against Spring Boot `4.1.1` and Spring AI `2.0.1`.
+* *Spring Boot 4.2 and Spring AI 2.1.* jinfer `0.4.0` is built and tested against Spring Boot `4.2.0` and Spring AI `2.1.0`.
 
 No API key or external service is required.
 
@@ -37,8 +37,12 @@ These artifacts contain the architecture code only, not model weights.
 | Family | Capabilities | Artifact
 | Google Gemma 4 | chat, vision (images and video), audio, speculative decoding (MTP) | `jinfer-gemma4`
 | Liquid AI LFM 2.5 | chat, vision, embeddings, reranking | `jinfer-lfm2`
+| Liquid AI LFM3 | chat (LFM3); vision (LFM3-VL); vision, audio input and spoken replies (LFM3-Omni) | `jinfer-lfm3`
 | Alibaba Qwen 3.5+ | chat, vision, speculative decoding (MTP) | `jinfer-qwen35`
+| PrismML Ternary Bonsai 2 | chat, vision, with 2-bit and ternary weights (`Q2_0`, `PQ2_0`, `PTQ1_0`) | `jinfer-qwen35`
 | Alibaba Qwen 3 | embeddings, reranking | `jinfer-qwen3`
+| Google EmbeddingGemma 2 | embeddings of text, images, audio and video | `jinfer-gemma-embedding2`
+| Liquid AI d1, vLLM Semantic Router d3 | decisions | `jinfer-lfm3` (d1), `jinfer-qwen35` (d3)
 | OpenAI gpt-oss | chat | `jinfer-gptoss`
 | Meta Llama 3+, IBM Granite 4.1+, Mistral Ministral 3, Hugging Face SmolLM3, OpenBMB MiniCPM5 | chat | `jinfer-llama`
 | NVIDIA Nemotron-H | chat | `jinfer-nemotronh`
@@ -47,7 +51,7 @@ These artifacts contain the architecture code only, not model weights.
 | inclusionAI Ling 3 | chat | `jinfer-bailingmoe3`
 |====
 
-The supported quantizations are `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_0`, `MXFP4`, `NVFP4`, `Q1_0`, `TQ1_0` and `TQ2_0`, plus the dense `F32`, `F16` and `BF16` formats.
+The supported quantizations are `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_0`, `MXFP4`, `NVFP4`, `Q1_0`, `Q2_0`, `PQ2_0`, `PTQ1_0`, `TQ1_0` and `TQ2_0`, plus the dense `F32`, `F16` and `BF16` formats.
 jinfer recommends `Q8_0` as a balance between quality and speed.
 
 === Model References
@@ -56,29 +60,31 @@ A model is configured either as a local `.gguf` path or as a model reference:
 
 [source,text]
 ----
-[provider.com/]owner/repository[@revision][/path][:quant]
+[host/]owner/repository[@revision][/path][:quant]
 ----
 
 For example:
 
 * `LiquidAI/LFM2.5-1.2B-Instruct-GGUF:Q8_0` selects the `Q8_0` file from a Hugging Face repository.
 * `unsloth/gemma-4-E2B-it-GGUF/mmproj-F32.gguf` selects one specific file in a repository.
-* `modelscope.cn/Qwen/Qwen3-0.6B-GGUF:Q8_0` selects a file from another provider.
+* `modelscope.cn/Qwen/Qwen3-0.6B-GGUF:Q8_0` selects a file from another host.
 
 A remote reference is resolved, and downloaded if it is not cached yet, when the application context starts.
-A typo in a model name therefore fails at startup, not on the first request.
-Downloaded models are cached in `~/Library/Caches/jinfer` (macOS), `~/.cache/jinfer` (Linux) or `%LOCALAPPDATA%\jinfer` (Windows).
+A typo in a model name therefore fails at startup with a `ModelNotFoundException` (an `IllegalArgumentException`), not on the first request.
+Models from Hugging Face are stored in the shared Hugging Face cache (`$HF_HUB_CACHE`, `$HF_HOME/hub`, `$XDG_CACHE_HOME/huggingface/hub` or `~/.cache/huggingface/hub`), so llama.cpp and the `hf` CLI see the same files.
+Other models are cached in `~/Library/Caches/jinfer` (macOS), `$XDG_CACHE_HOME/jinfer` or `~/.cache/jinfer` (Linux), or `%LOCALAPPDATA%\jinfer` (Windows).
 
 [cols="2,5", stripes=even]
 |====
 | Environment variable | Description
-| `JINFER_MODELS` | Overrides the model cache directory.
+| `JINFER_MODELS` | Overrides the model cache directory. All downloads, including those from Hugging Face, then go there.
 | `JINFER_OFFLINE=1` | Only uses models that are already cached and never downloads.
+| `HF_TOKEN` | The token for gated or private Hugging Face repositories.
 |====
 
 == Auto-configuration
 
-The jinfer Spring Boot starter provides auto-configuration for the chat, embedding, reranking, text-to-speech and transcription models.
+The jinfer Spring Boot starter provides auto-configuration for the chat, embedding, reranking, decision, text-to-speech and transcription models.
 Import the Spring AI and jinfer BOMs, then add the starter and at least one model family:
 
 [tabs]
@@ -92,14 +98,14 @@ Maven::
         <dependency>
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-bom</artifactId>
-            <version>2.0.1</version>
+            <version>2.1.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
         <dependency>
             <groupId>com.qxotic</groupId>
             <artifactId>jinfer-bom</artifactId>
-            <version>0.3.1</version>
+            <version>0.4.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -124,17 +130,19 @@ Gradle::
 [source,groovy]
 ----
 dependencies {
-    implementation platform('org.springframework.ai:spring-ai-bom:2.0.1')
-    implementation platform('com.qxotic:jinfer-bom:0.3.1')
+    implementation platform('org.springframework.ai:spring-ai-bom:2.1.0')
+    implementation platform('com.qxotic:jinfer-bom:0.4.0')
     implementation 'com.qxotic:jinfer-spring-ai-spring-boot-starter'
     implementation 'com.qxotic:jinfer-models-all'
 }
 ----
 ======
 
-The starter also brings in `spring-ai-client-chat`, `spring-ai-rag`, and the auto-configuration for `ChatClient.Builder`, tool calling and `ChatMemory`.
+The starter also brings in `spring-ai-client-chat`, `spring-ai-rag`, and the auto-configuration for `ChatClient.Builder`, tool calling and xref:memory/session/index.adoc[session memory].
+The `SessionService` uses an in-memory `SessionRepository`, unless the application defines another one, such as the JDBC repository.
 
-TIP: For a Spring Boot project generated from https://start.spring.io[start.spring.io], select Java 25 and do not add a Spring AI model starter. jinfer is not listed there, so you add the dependencies above by hand.
+TIP: For a Spring Boot project generated from https://start.spring.io[start.spring.io], select Java 25 and Spring Boot 4.2, and do not add a Spring AI model starter.
+jinfer is not listed there, so you add the dependencies above by hand.
 
 === Optional Matrix-Multiplication Backends
 
@@ -200,12 +208,12 @@ The prefix `spring.ai.jinfer.chat` is the property prefix for the jinfer chat mo
 | spring.ai.model.chat | Selects the chat provider. Set it to `jinfer`. | -
 | spring.ai.jinfer.chat.model | *Required.* A local GGUF path or a model reference, for example `LiquidAI/LFM2.5-1.2B-Instruct-GGUF:Q8_0`. URLs are rejected: download the file first and configure its local path. | -
 | spring.ai.jinfer.chat.companions.<capability> | An auxiliary file for a capability, given as a path or a model reference. Use `media` for a multimodal projector (`mmproj`) and `speculation` for a draft head. | -
-| spring.ai.jinfer.chat.context-capacity | The upper bound of the conversation context, in tokens. `0` uses the model's maximum context length. A value above the model's maximum fails at startup. | `4096` (or the model maximum, when smaller)
+| spring.ai.jinfer.chat.context-capacity | The upper bound of the conversation context, in tokens. `0` selects the default, and `-1` selects the model's maximum context length. A value above the model's maximum fails at startup. | `0` (4096, or the model maximum when smaller)
 | spring.ai.jinfer.chat.retained-sessions | The number of finished conversation states kept in memory. A follow-up request that extends one of them reuses its state instead of processing the whole history again. `0` keeps none. | `1`
 | spring.ai.jinfer.chat.prompt-cache | The path of a cached-prompt file (`.jkv`) to load read-only at startup. See <<prompt-caching>>. | -
-| spring.ai.jinfer.chat.temperature | The sampling temperature. `0` gives greedy decoding. | The model's recommendation
-| spring.ai.jinfer.chat.top-p | The nucleus sampling probability mass, in `(0, 1]`. | The model's recommendation
-| spring.ai.jinfer.chat.top-k | The top-k cutoff. `0` disables it. | The model's recommendation
+| spring.ai.jinfer.chat.temperature | The sampling temperature. `0` gives greedy decoding. | The model's recommendation, otherwise `0.8`
+| spring.ai.jinfer.chat.top-p | The nucleus sampling probability mass, in `(0, 1]`. | The model's recommendation, otherwise `0.95`
+| spring.ai.jinfer.chat.top-k | The top-k cutoff. `0` disables it. | The model's recommendation, otherwise `40`
 | spring.ai.jinfer.chat.min-p | The minimum token probability, relative to the most likely token, in `[0, 1]`. | The model's recommendation, otherwise `0.05`
 | spring.ai.jinfer.chat.max-tokens | The maximum number of completion tokens. When unset, only the context limits the reply. | -
 | spring.ai.jinfer.chat.seed | The sampling seed. Set it to make sampling reproducible. | A new random seed per request
@@ -213,10 +221,11 @@ The prefix `spring.ai.jinfer.chat` is the property prefix for the jinfer chat mo
 | spring.ai.jinfer.chat.max-reasoning-tokens | The maximum number of tokens spent on reasoning. `-1` removes the limit. | The model family's policy
 | spring.ai.jinfer.chat.reasoning-cutoff-message | The text inserted when the reasoning limit is reached, phrased as the model's own words. | A paragraph break
 | spring.ai.jinfer.chat.timeout | The wall-clock time limit for one generation, for example `30s`. | -
-| spring.ai.jinfer.chat.speculation-depth | The number of draft tokens per verification step for speculative decoding. `0` disables it. It has an effect only when a `speculation` companion is configured. | The engine default
+| spring.ai.jinfer.chat.output-modalities | What a reply is made of. `text,audio` makes a model with a voice answer in speech with its transcript, and `audio` makes it speak without one. Allowing `audio` turns reasoning off. See <<spoken-replies>>. | Text only
+| spring.ai.jinfer.chat.speculation-depth | The number of draft tokens per verification step for speculative decoding, from `0` to `8`. `0` disables it. It has an effect only on a model with a draft head: Gemma 4 with a `speculation` companion, or a Qwen 3.5 GGUF that embeds an MTP head. | `0`
 |====
 
-TIP: All sampling properties prefixed with `spring.ai.jinfer.chat` can be overridden at runtime by adding request-specific <<chat-options>> to the `Prompt` call.
+TIP: All generation properties prefixed with `spring.ai.jinfer.chat`, such as the sampling properties, `max-tokens`, `thinking`, `timeout` and `output-modalities`, can be overridden at runtime by adding request-specific <<chat-options>> to the `Prompt` call.
 
 A minimal configuration looks like this:
 
@@ -254,6 +263,7 @@ Options passed with a request override them.
 | `timeout` | The generation time limit.
 | `outputSchema` | A JSON schema the reply must conform to. jinfer enforces it while sampling tokens. See <<structured-output>>.
 | `grammar` | A raw https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md[GBNF grammar] the reply must conform to. It cannot be combined with `outputSchema`.
+| `outputModalities` | What the reply may be made of, as `Modality.TEXT` and `Modality.AUDIO`. See <<spoken-replies>>.
 |====
 
 [source,java]
@@ -297,8 +307,8 @@ String answer = ChatClient.create(chatModel)
     .content();
 ----
 
-jinfer also works with the xref:tools/tool-search.adoc[Tool Search Tool] advisor.
-For that, configure the jinfer embedding model behind a `VectorStore`-based tool index.
+Each tool in a request must have a unique name, and each tool result must answer exactly one earlier tool call in the conversation.
+When you trim the history of a conversation, keep the tool calls and their results together.
 
 TIP: Small models vary a lot in how reliably they call tools.
 In multi-step tool loops, `LiquidAI/LFM2.5-8B-A1B-GGUF:Q8_0` (a mixture-of-experts model with about 1B active parameters) performs well.
@@ -311,7 +321,8 @@ To drive the loop yourself, see xref:tools/chatmodel.adoc[ChatModel Tool Calling
 
 `JinferChatOptions` implements `StructuredOutputChatOptions`, so jinfer supports xref:structured-output/native.adoc[native structured output].
 jinfer compiles the JSON schema into a grammar and masks every token that would break it during sampling.
-As a result, the output always parses and always matches the schema, unless the token limit or a cancellation cuts the reply short.
+As a result, the output always parses and always matches the schema, unless the token limit, the timeout or a cancellation cuts the reply short.
+A schema that uses a constraint the grammar cannot enforce, such as bounds on a `number` (bounds on an `integer` are supported), `pattern`, `allOf`, `uniqueItems`, or `additionalProperties` other than `false`, is rejected with a message that names the keyword.
 
 [source,java]
 ----
@@ -350,9 +361,10 @@ String answer = ChatClient.create(chatModel)
 
 For models that reason before answering, such as Qwen 3.5, gpt-oss and Nemotron-H, jinfer keeps the reasoning separate from the answer:
 
-* In a blocking call, the reasoning text is stored in the `AssistantMessage` metadata under the `thinking` key.
+* The reasoning is a `ReasoningPart` of the `AssistantMessage`, placed before the text and the tool calls, and returned by `getReasoning()`.
+`getText()` returns only the answer.
 When the message is sent back as conversation history, the reasoning is included again.
-* In a stream, reasoning chunks are marked with the `isThought` metadata flag, so you can display them separately or drop them.
+* In a stream, the reasoning arrives as `ReasoningPart` chunks, separate from the text chunks, so `ChatClient` and `MessageAggregator` keep it out of the content.
 * The native usage reports how many completion tokens were spent on reasoning.
 See <<usage-metadata>>.
 
@@ -362,25 +374,52 @@ ChatResponse response = chatModel.call(new Prompt("How many r's are in strawberr
     JinferChatOptions.builder().maxReasoningTokens(512).build()));
 
 AssistantMessage message = response.getResult().getOutput();
-String reasoning = (String) message.getMetadata().get("thinking");
+String reasoning = message.getReasoning().stream()
+    .map(ReasoningPart::text)
+    .collect(Collectors.joining());
 String answer = message.getText();
 ----
 
 Use `thinking(false)` to turn reasoning off for templates that support it, and `maxReasoningTokens` to limit it for models that always reason.
 
-IMPORTANT: `ChatClient.stream().content()` returns the text of every chunk, including reasoning chunks.
-With a reasoning model, stream `chatResponse()` instead and skip the chunks marked `isThought`, or turn reasoning off.
+`ChatClient.stream().content()` returns only the answer text.
+To show the reasoning as it streams, read `getReasoning()` from each chunk:
 
 [source,java]
 ----
-Flux<String> answerOnly = chatClient.prompt("How many r's are in strawberry?")
+Flux<String> reasoning = chatClient.prompt("How many r's are in strawberry?")
     .stream()
     .chatResponse()
-    .filter(r -> r.getResult() != null
-            && !Boolean.TRUE.equals(r.getResult().getOutput().getMetadata().get("isThought")))
-    .map(r -> r.getResult().getOutput().getText())
-    .filter(StringUtils::hasLength);
+    .filter(r -> r.getResult() != null)
+    .flatMapIterable(r -> r.getResult().getOutput().getReasoning())
+    .map(ReasoningPart::text);
 ----
+
+== Conversation Memory
+
+The starter configures Spring AI's xref:memory/session/index.adoc[session memory].
+Register the session advisors once with the auto-configured `SessionService` bean, and name the session on every call:
+
+[source,java]
+----
+ChatClient chatClient = ChatClient.builder(chatModel)
+    .defaultAdvisors(SessionAdvisors.builder(sessionService).build())
+    .build();
+
+chatClient.prompt("My name is Ada.")
+    .advisors(SessionAdvisors.session("s1"))
+    .call()
+    .content();
+
+String name = chatClient.prompt("What is my name?")
+    .advisors(SessionAdvisors.session("s1"))
+    .call()
+    .content();
+----
+
+Replies are stored in the session as they came, reasoning and tool calls included.
+A follow-up turn therefore extends a retained conversation state and processes only the new messages, as long as that state is still among the `spring.ai.jinfer.chat.retained-sessions` states kept in memory.
+xref:memory/session/compaction.adoc[Compaction] rewrites the start of the conversation, so the turn after it does not reuse the retained state.
 
 == Multimodal
 
@@ -431,13 +470,60 @@ String description = ChatClient.create(chatModel)
 
 Media is decoded locally and turned into model embeddings.
 jinfer never fetches media from the network during inference.
-Images are decoded with the platform image APIs.
-Audio is decoded to 16 kHz mono PCM with `javax.sound`, which falls back to `ffmpeg` (on the `PATH`) for formats it cannot read, such as MP3.
+Images and audio are decoded with `ffmpeg` when it is on the `PATH`, and otherwise with the JDK's ImageIO and `javax.sound`, which read fewer formats: MP3, for example, needs `ffmpeg`.
+Audio is always decoded to 16 kHz mono PCM.
+Video must be passed as `new Media(mimeType, uri)` with a `file:` URI: inline video bytes and remote URLs are rejected.
 Video frames are sampled through `ffmpeg`.
-To change how frames are selected, declare a `VideoSampler` bean; the default samples frames uniformly.
+The default samples 32 frames uniformly across the video.
+To change how frames are selected, declare a `VideoSampler` bean.
 
 Gemma 4 supports image, audio and video input.
-LFM 2.5-VL and Qwen 3.5 support image input.
+LFM3-Omni supports image and audio input.
+LFM2.5-VL, LFM3-VL, Qwen 3.5 and Ternary Bonsai 2 support image input.
+
+== Spoken Replies [[spoken-replies]]
+
+LFM3-Omni, with its projector configured as the `media` companion, can answer in speech.
+The `outputModalities` option controls it: unset gives text only, `TEXT` and `AUDIO` give a spoken reply with its transcript, and `AUDIO` alone gives speech without one.
+The option decides, never the prompt.
+The speech is a `MediaPart` of type `audio/wav` next to the transcript, returned whole by `call` and as one part per stretch of speech by `stream`.
+
+[source,yaml]
+----
+spring:
+  ai:
+    jinfer:
+      chat:
+        model: LiquidAI/LFM3-Omni-2B-GGUF:Q8_0
+        companions:
+          media: LiquidAI/LFM3-Omni-2B-GGUF/mmproj-LFM3-Omni-2B-F16.gguf
+        output-modalities: text,audio
+----
+
+[source,java]
+----
+ChatResponse response = chatModel.call(new Prompt(List.of(
+    new SystemMessage("Respond with interleaved text and audio."),
+    new UserMessage("What is the capital of France?"))));
+
+AssistantMessage reply = response.getResult().getOutput();
+String transcript = reply.getText();
+for (MessagePart part : reply.getParts()) {
+    if (part instanceof MediaPart speech) {
+        Files.write(Path.of("reply.wav"), speech.media().getDataAsByteArray());
+    }
+}
+----
+
+The system message is LiquidAI's voice-chat prompt, which shapes short spoken answers.
+It does not switch speech on, and a text-only reply under it can stop mid-sentence, so send it only with requests that speak.
+
+`Modality` is `com.qxotic.jinfer.chat.Modality`.
+The same option on a request's `JinferChatOptions` opens or closes the voice for that request alone.
+A spoken reply does not reason, so allowing audio turns `thinking` off.
+A spoken reply cannot use tools or a grammar, and such a request fails with an `IllegalArgumentException`.
+A model without a voice answers `TEXT` and `AUDIO` in text, and rejects `AUDIO` alone.
+In a stream, the audio chunks are not aggregated: `ChatClient.stream().content()` returns the transcript, and a subscriber to `ChatModel.stream` collects the audio parts, each a WAV clip of its own.
 
 == Prompt Caching [[prompt-caching]]
 
@@ -467,7 +553,8 @@ When the cache is used, the number of reused tokens is reported in `Usage.getCac
 == Speculative Decoding
 
 Models that come with a draft head, such as Gemma 4 and Qwen 3.5, can use it for speculative decoding.
-Configure the draft head as the `speculation` companion:
+Speculation is off by default: set `spring.ai.jinfer.chat.speculation-depth` to turn it on.
+For Gemma 4, also configure the draft head as the `speculation` companion:
 
 [source,yaml]
 ----
@@ -478,10 +565,11 @@ spring:
         model: unsloth/gemma-4-E2B-it-GGUF:Q8_0
         companions:
           speculation: unsloth/gemma-4-E2B-it-GGUF/MTP/mtp-gemma-4-E2B-it-Q8_0.gguf
+        speculation-depth: 4
 ----
 
-The speed-up depends on how well the draft head predicts the text, not on the model.
-jinfer measured Gemma 4 E2B on a 16-core CPU at about 2.0x for lists, 1.7x for code, and 0.9x for prose.
+The speed-up depends on how well the draft head predicts the text.
+jinfer measured Gemma 4 E2B on a 16-core CPU at about 2.0x for lists, 1.7x for code, and 0.9x, a slowdown, for prose.
 Check the gain on your own workload.
 The native usage reports the drafted and accepted token counts.
 
@@ -492,7 +580,7 @@ The `ChatResponse` metadata contains:
 * `Usage.getPromptTokens()` and `getCompletionTokens()`, counted by the model's real tokenizer, not estimated.
 * `Usage.getCacheReadInputTokens()`, the number of prompt tokens restored from the cache.
 It is `null` for requests that did not use the cache.
-* `Usage.getNativeUsage()`, a `JinferChatModel.JinferUsage` record with the prompt and decode timings, the reasoning token count, the cache tier that served the prompt, and the speculative decoding counters.
+* `Usage.getNativeUsage()`, a `JinferChatModel.JinferUsage` record with the prompt and decode timings (`promptNanos`, `predictedNanos`), the reasoning token count (`reasoningTokens`), the cache tier that served the prompt (`servedFrom`), and the speculative decoding counters (`speculatedDrafted`, `speculatedAccepted`, `speculatedForwards`).
 * The `prompt-eval-duration` and `eval-duration` metadata entries.
 * A finish reason of `stop`, `length`, `tool_calls` or `other`.
 
@@ -500,15 +588,14 @@ It is `null` for requests that did not use the cache.
 
 `JinferChatModel` records Spring AI's standard chat model observations, using the `jinfer` provider name.
 The auto-configuration uses the application's `ObservationRegistry` and an optional `ChatModelObservationConvention` bean.
-See xref:observability/index.adoc[Observability].
+See xref:observability/index.adoc#_chat_model[Chat Model observability].
 
 == Concurrency and Resources
 
 A `JinferChatModel` instance processes requests one at a time: concurrent requests wait in a fair queue.
-For parallel processing, load the weights yourself into an arena that your code manages (`Models.load(path, arena)`), and build the model with `model(loaded)`.
-Then create additional pipelines with `fork()`.
-Each fork costs only one extra context, not another copy of the weights.
-A model that loaded its own weights, which includes the auto-configured bean, cannot be forked.
+For parallel processing, load the weights once into an arena that your code manages with `com.qxotic.jinfer.chat.Models.load(path, arena)`, and build one `JinferChatModel` per pipeline with `model(loaded)`.
+The models share the weights and nothing else, and each one costs one extra context.
+Close the models before you close the arena.
 
 The model holds its weights in memory, up to `retained-sessions` conversation states, and a KV block cache of up to 2 GiB.
 Size the JVM host accordingly.
@@ -516,7 +603,7 @@ Size the JVM host accordingly.
 
 == Sample Controller
 
-https://start.spring.io/[Create] a new Spring Boot project with Java 25, add the dependencies described in <<Auto-configuration>>, and configure the model in `application.yaml` as shown in <<Chat Properties>>.
+https://start.spring.io/[Create] a new Spring Boot project with Java 25 and Spring Boot 4.2, add the dependencies described in <<Auto-configuration>>, pass the flags described in <<JVM Options>>, and configure the model in `application.yaml` as shown in <<Chat Properties>>.
 
 [source,java]
 ----
@@ -585,7 +672,9 @@ try (var chatModel = JinferChatModel.builder()
     ChatResponse response = chatModel.call(new Prompt("What is the capital of France?"));
 
     // Or with streaming responses
-    Flux<ChatResponse> stream = chatModel.stream(new Prompt("Write a haiku about rivers."));
+    chatModel.stream(new Prompt("Write a haiku about rivers."))
+        .doOnNext(r -> System.out.print(r.getResult().getOutput().getText()))
+        .blockLast();
 }
 ----
 
@@ -594,8 +683,10 @@ Configure companions with `companion(capability, ref)` or `companionPath(capabil
 
 == Related Pages
 
-* xref:integrations/models/jinfer/embeddings.adoc[Qxotic jinfer Embeddings and Reranking]
-* xref:integrations/models/jinfer/speech.adoc[Qxotic jinfer Text-to-Speech]
-* xref:integrations/models/jinfer/transcription.adoc[Qxotic jinfer Transcription]
+* xref:integrations/models/jinfer/embeddings.adoc[Quixotic AI Embeddings and Reranking]
+* xref:integrations/models/jinfer/decision.adoc[Quixotic AI Decision Models]
+* xref:integrations/models/jinfer/speech.adoc[Quixotic AI Text-to-Speech]
+* xref:integrations/models/jinfer/transcription.adoc[Quixotic AI Transcriptions]
+* xref:models/chat.adoc[Chat Model API]
 * https://github.com/qxoticai/qxotic/tree/main/jinfer/jinfer-example-local-rag[Example: local RAG in a single JVM]
 * https://github.com/qxoticai/qxotic/tree/main/jinfer/jinfer-example-judge-advisor[Example: a local grammar-constrained judge in a self-refine advisor]
