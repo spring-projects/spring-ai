@@ -151,9 +151,21 @@ public class GoogleGenAiTextEmbeddingModel extends AbstractEmbeddingModel {
 					configBuilder.outputDimensionality(options.getDimensions());
 				}
 
-				// Set task type if specified - this might need to be handled differently
-				// as the new SDK might not have a direct taskType field
-				// We'll need to check the SDK documentation for this
+				// Without a task type the API applies its own default.
+				if (takesTaskType(model)) {
+					if (options.getTaskType() != null) {
+						configBuilder.taskType(options.getTaskType().name());
+					}
+					if (StringUtils.hasText(options.getTitle())) {
+						configBuilder.title(options.getTitle());
+					}
+				}
+
+				// The SDK rejects this option for the Gemini Developer API, which has
+				// none.
+				if (options.getAutoTruncate() != null && this.genAiClient.vertexAI()) {
+					configBuilder.autoTruncate(options.getAutoTruncate());
+				}
 
 				EmbedContentConfig config = configBuilder.build();
 
@@ -239,6 +251,16 @@ public class GoogleGenAiTextEmbeddingModel extends AbstractEmbeddingModel {
 			});
 	}
 
+	/**
+	 * Whether the model takes a task type, and the title that goes with it. The
+	 * {@code gemini-embedding-2} models take none: the task is stated in the text.
+	 */
+	private static boolean takesTaskType(String model) {
+		String modelId = model.substring(model.lastIndexOf('/') + 1);
+		String geminiEmbedding2 = GoogleGenAiTextEmbeddingModelName.GEMINI_EMBEDDING_2.getName();
+		return !(modelId.equals(geminiEmbedding2) || modelId.startsWith(geminiEmbedding2 + "-"));
+	}
+
 	EmbeddingRequest buildEmbeddingRequest(EmbeddingRequest embeddingRequest) {
 		@Nullable EmbeddingOptions requestOptions = embeddingRequest.getOptions();
 		GoogleGenAiTextEmbeddingOptions mergedOptions = this.options;
@@ -250,8 +272,14 @@ public class GoogleGenAiTextEmbeddingModel extends AbstractEmbeddingModel {
 						ModelOptionsUtils.mergeOption(requestOptions.getDimensions(), this.options.getDimensions()));
 
 			if (requestOptions instanceof GoogleGenAiTextEmbeddingOptions googleOptions) {
-				builder.taskType(ModelOptionsUtils.mergeOption(googleOptions.getTaskType(), this.options.getTaskType()))
-					.title(ModelOptionsUtils.mergeOption(googleOptions.getTitle(), this.options.getTitle()))
+				GoogleGenAiTextEmbeddingOptions.TaskType taskType = ModelOptionsUtils
+					.mergeOption(googleOptions.getTaskType(), this.options.getTaskType());
+				// A title goes with a document only, so the one of the model isn't kept
+				// for a request with another task type.
+				String modelTitle = (taskType == GoogleGenAiTextEmbeddingOptions.TaskType.RETRIEVAL_DOCUMENT)
+						? this.options.getTitle() : null;
+				builder.taskType(taskType)
+					.title(ModelOptionsUtils.mergeOption(googleOptions.getTitle(), modelTitle))
 					.autoTruncate(ModelOptionsUtils.mergeOption(googleOptions.getAutoTruncate(),
 							this.options.getAutoTruncate()));
 			}
@@ -286,7 +314,13 @@ public class GoogleGenAiTextEmbeddingModel extends AbstractEmbeddingModel {
 
 	@Override
 	public int dimensions() {
-		return KNOWN_EMBEDDING_DIMENSIONS.computeIfAbsent(this.options.getModel(), model -> super.dimensions());
+		Integer knownDimensions = KNOWN_EMBEDDING_DIMENSIONS.get(this.options.getModel());
+		if (knownDimensions == null) {
+			// Measured with the options of the model, so with the size they ask for.
+			return super.dimensions();
+		}
+		Integer dimensions = this.options.getDimensions();
+		return (dimensions != null) ? dimensions : knownDimensions;
 	}
 
 	/**
