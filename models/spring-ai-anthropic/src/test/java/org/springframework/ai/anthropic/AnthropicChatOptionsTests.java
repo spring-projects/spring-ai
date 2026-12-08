@@ -99,9 +99,9 @@ class AnthropicChatOptionsTests extends AbstractChatOptionsTests<AnthropicChatOp
 
 	@Test
 	void testBuilderWithModelEnum() {
-		AnthropicChatOptions options = AnthropicChatOptions.builder().model(Model.CLAUDE_SONNET_4_5).build();
+		AnthropicChatOptions options = AnthropicChatOptions.builder().model(Model.CLAUDE_SONNET_4_6).build();
 
-		assertThat(options.getModel()).isEqualTo("claude-sonnet-4-5");
+		assertThat(options.getModel()).isEqualTo("claude-sonnet-4-6");
 	}
 
 	@Test

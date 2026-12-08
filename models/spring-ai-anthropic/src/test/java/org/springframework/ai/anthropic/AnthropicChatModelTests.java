@@ -154,7 +154,7 @@ class AnthropicChatModelTests {
 		this.chatModel = AnthropicChatModel.builder()
 			.anthropicClient(this.anthropicClient)
 			.options(AnthropicChatOptions.builder()
-				.model(Model.CLAUDE_SONNET_4_5)
+				.model(Model.CLAUDE_SONNET_4_6)
 				.maxTokens(1024)
 				.temperature(0.7)
 				.build())
@@ -176,7 +176,7 @@ class AnthropicChatModelTests {
 		verify(this.messageService).create(captor.capture());
 
 		MessageCreateParams request = captor.getValue();
-		assertThat(request.model().asString()).isEqualTo("claude-sonnet-4-5");
+		assertThat(request.model().asString()).isEqualTo("claude-sonnet-4-6");
 		assertThat(request.maxTokens()).isEqualTo(1024);
 	}
 
@@ -935,7 +935,7 @@ class AnthropicChatModelTests {
 
 		Message message = mock(Message.class);
 		given(message.id()).willReturn("msg_123");
-		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_5);
+		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_6);
 		given(message.content()).willReturn(contentBlocks);
 		given(message.stopReason()).willReturn(Optional.of(stopReason));
 		given(message.usage()).willReturn(usage);
@@ -958,7 +958,7 @@ class AnthropicChatModelTests {
 
 		Message message = mock(Message.class);
 		given(message.id()).willReturn("msg_123");
-		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_5);
+		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_6);
 		given(message.content()).willReturn(List.of(contentBlock));
 		given(message.stopReason()).willReturn(Optional.of(stopReason));
 		given(message.usage()).willReturn(usage);
@@ -984,7 +984,7 @@ class AnthropicChatModelTests {
 
 		Message message = mock(Message.class);
 		given(message.id()).willReturn("msg_456");
-		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_5);
+		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_6);
 		given(message.content()).willReturn(List.of(contentBlock));
 		given(message.stopReason()).willReturn(Optional.of(stopReason));
 		given(message.usage()).willReturn(usage);
@@ -1030,7 +1030,7 @@ class AnthropicChatModelTests {
 
 		Message message = mock(Message.class);
 		given(message.id()).willReturn("msg_stream");
-		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_5);
+		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_6);
 		given(message.usage()).willReturn(usage);
 
 		return RawMessageStreamEvent.ofMessageStart(RawMessageStartEvent.builder().message(message).build());
@@ -1256,7 +1256,7 @@ class AnthropicChatModelTests {
 		AnthropicChatModel model = AnthropicChatModel.builder()
 			.anthropicClient(this.anthropicClient)
 			.anthropicClientAsync(anthropicClientAsync)
-			.options(AnthropicChatOptions.builder().model(Model.CLAUDE_SONNET_4_5).maxTokens(1024).build())
+			.options(AnthropicChatOptions.builder().model(Model.CLAUDE_SONNET_4_6).maxTokens(1024).build())
 			.build();
 
 		model.stream(new Prompt("test")).collectList().block();
