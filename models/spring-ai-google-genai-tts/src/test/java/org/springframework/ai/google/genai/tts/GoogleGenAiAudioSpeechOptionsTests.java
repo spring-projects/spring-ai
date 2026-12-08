@@ -46,7 +46,6 @@ class GoogleGenAiAudioSpeechOptionsTests {
 			.replicatedVoice(replicatedVoice)
 			.languageCode("en")
 			.speakerVoiceConfigs(speakers)
-			.textNormalization(GoogleGenAiAudioSpeechOptions.TextNormalizationMode.ENABLED)
 			.build();
 
 		assertThat(options.getModel()).isEqualTo("gemini-2.5-pro-tts");
@@ -56,8 +55,6 @@ class GoogleGenAiAudioSpeechOptionsTests {
 		assertThat(options.getLanguageCode()).isEqualTo("en");
 		assertThat(options.getSpeakerVoiceConfigs()).isEqualTo(speakers);
 		assertThat(options.getFormat()).isEqualTo("wav");
-		assertThat(options.getTextNormalization())
-			.isEqualTo(GoogleGenAiAudioSpeechOptions.TextNormalizationMode.ENABLED);
 	}
 
 	@Test

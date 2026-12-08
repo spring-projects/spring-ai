@@ -28,7 +28,6 @@ import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.GenerateContentResponseUsageMetadata;
 import com.google.genai.types.Part;
 import com.google.genai.types.SpeechConfig;
-import com.google.genai.types.TextNormalization;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -112,25 +111,6 @@ class GoogleGenAiTextToSpeechModelTests {
 		assertThat(speechConfig.voiceConfig().orElseThrow().prebuiltVoiceConfig().orElseThrow().voiceName())
 			.hasValue("Kore");
 		assertThat(speechConfig.multiSpeakerVoiceConfig()).isEmpty();
-	}
-
-	@Test
-	void textNormalizationIsMappedToSpeechConfig() {
-		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder()
-			.voiceName("Kore")
-			.textNormalization(GoogleGenAiAudioSpeechOptions.TextNormalizationMode.ENABLED)
-			.build();
-		GoogleGenAiTextToSpeechModel model = new GoogleGenAiTextToSpeechModel(this.connectionDetails, options);
-
-		model.call(new TextToSpeechPrompt("Hello world", options));
-
-		ArgumentCaptor<Content> contentCaptor = ArgumentCaptor.forClass(Content.class);
-		ArgumentCaptor<GenerateContentConfig> configCaptor = ArgumentCaptor.forClass(GenerateContentConfig.class);
-		verify(this.models).generateContent(anyString(), contentCaptor.capture(), configCaptor.capture());
-
-		SpeechConfig speechConfig = configCaptor.getValue().speechConfig().orElseThrow();
-		assertThat(speechConfig.textNormalization().orElseThrow().knownEnum())
-			.isEqualTo(TextNormalization.Known.ENABLED);
 	}
 
 	@Test

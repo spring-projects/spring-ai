@@ -98,7 +98,6 @@ These properties map to the `speechConfig` field of a `GenerateContentConfig` re
 | spring.ai.google.genai.tts.voice-name | The name of the prebuilt voice to use for single-speaker synthesis (maps to `speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName`), for example `Kore`, `Leda`, `Callirrhoe`. Mutually exclusive with `speaker-voice-configs`. | Kore
 | spring.ai.google.genai.tts.language-code | The language code (ISO 639-1) for the speech synthesis (maps to `speechConfig.languageCode`), for example `en`. | -
 | spring.ai.google.genai.tts.speaker-voice-configs | List of speaker-to-voice mappings for multi-speaker synthesis (maps to `speechConfig.multiSpeakerVoiceConfig.speakerVoiceConfigs`). Exactly two entries must be provided, each pairing a `speaker` (matching the speaker label used in the text) with a `voice-name` (a prebuilt voice). Mutually exclusive with `voice-name`. | -
-| spring.ai.google.genai.tts.text-normalization | The text normalization mode applied before synthesis (maps to `speechConfig.textNormalization`). `AUTO` leaves the decision to the model, `ENABLED` normalizes numbers, currencies, dates, and units, and `DISABLED` synthesizes the text exactly as provided. One of `AUTO`, `ENABLED`, `DISABLED`. | -
 |====
 
 NOTE: The Google GenAI SDK also supports voice cloning through `speechConfig.voiceConfig.replicatedVoiceConfig` (a voice sample plus a recorded consent).

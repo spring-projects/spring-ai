@@ -65,16 +65,13 @@ class GoogleGenAiTextToSpeechPropertiesTests {
 	void speechPropertiesBinding() {
 		this.contextRunner
 			.withPropertyValues("spring.ai.google.genai.tts.model=gemini-2.5-pro-tts",
-					"spring.ai.google.genai.tts.voice-name=Kore", "spring.ai.google.genai.tts.language-code=en",
-					"spring.ai.google.genai.tts.text-normalization=ENABLED")
+					"spring.ai.google.genai.tts.voice-name=Kore", "spring.ai.google.genai.tts.language-code=en")
 			.run(context -> {
 				GoogleGenAiTextToSpeechProperties props = context.getBean(GoogleGenAiTextToSpeechProperties.class);
 				GoogleGenAiAudioSpeechOptions options = props.toOptions();
 				assertThat(options.getModel()).isEqualTo("gemini-2.5-pro-tts");
 				assertThat(options.getVoiceName()).isEqualTo("Kore");
 				assertThat(options.getLanguageCode()).isEqualTo("en");
-				assertThat(options.getTextNormalization())
-					.isEqualTo(GoogleGenAiAudioSpeechOptions.TextNormalizationMode.ENABLED);
 			});
 	}
 
