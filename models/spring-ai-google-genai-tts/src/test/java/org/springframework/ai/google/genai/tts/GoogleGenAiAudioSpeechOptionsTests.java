@@ -37,8 +37,6 @@ class GoogleGenAiAudioSpeechOptionsTests {
 	void builderSetsAllProperties() {
 		List<SpeakerVoiceConfig> speakers = List.of(new SpeakerVoiceConfig("Sam", "Kore"),
 				new SpeakerVoiceConfig("Bob", "Charon"));
-		List<GoogleGenAiAudioSpeechOptions.MultiSpeakerTurn> turns = List
-			.of(new GoogleGenAiAudioSpeechOptions.MultiSpeakerTurn("Sam", "Hi"));
 		ReplicatedVoice replicatedVoice = new ReplicatedVoice(new byte[] { 1, 2 }, new byte[] { 3, 4 }, "audio/wav",
 				"consent-signature");
 
@@ -47,10 +45,7 @@ class GoogleGenAiAudioSpeechOptionsTests {
 			.voiceName("Kore")
 			.replicatedVoice(replicatedVoice)
 			.languageCode("en")
-			.stylePrompt("Say the following in a curious way")
 			.speakerVoiceConfigs(speakers)
-			.multiSpeakerTurns(turns)
-			.audioEncoding(GoogleGenAiAudioSpeechOptions.AudioEncoding.PCM)
 			.textNormalization(GoogleGenAiAudioSpeechOptions.TextNormalizationMode.ENABLED)
 			.build();
 
@@ -59,11 +54,8 @@ class GoogleGenAiAudioSpeechOptionsTests {
 		assertThat(options.getVoice()).isEqualTo("Kore");
 		assertThat(options.getReplicatedVoice()).isEqualTo(replicatedVoice);
 		assertThat(options.getLanguageCode()).isEqualTo("en");
-		assertThat(options.getStylePrompt()).isEqualTo("Say the following in a curious way");
 		assertThat(options.getSpeakerVoiceConfigs()).isEqualTo(speakers);
-		assertThat(options.getMultiSpeakerTurns()).isEqualTo(turns);
-		assertThat(options.getAudioEncoding()).isEqualTo(GoogleGenAiAudioSpeechOptions.AudioEncoding.PCM);
-		assertThat(options.getFormat()).isEqualTo("PCM");
+		assertThat(options.getFormat()).isEqualTo("wav");
 		assertThat(options.getTextNormalization())
 			.isEqualTo(GoogleGenAiAudioSpeechOptions.TextNormalizationMode.ENABLED);
 	}
@@ -78,7 +70,6 @@ class GoogleGenAiAudioSpeechOptionsTests {
 	void unsupportedPortableOptionsReturnNull() {
 		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder().voiceName("Kore").build();
 
-		assertThat(options.getFormat()).isNull();
 		assertThat(options.getSpeed()).isNull();
 	}
 
@@ -86,8 +77,6 @@ class GoogleGenAiAudioSpeechOptionsTests {
 	void defaultConstants() {
 		assertThat(GoogleGenAiAudioSpeechOptions.DEFAULT_MODEL).isEqualTo("gemini-3.8-flash-tts");
 		assertThat(GoogleGenAiAudioSpeechOptions.DEFAULT_VOICE).isEqualTo("Kore");
-		assertThat(GoogleGenAiAudioSpeechOptions.DEFAULT_AUDIO_ENCODING)
-			.isEqualTo(GoogleGenAiAudioSpeechOptions.AudioEncoding.LINEAR16);
 		assertThat(GoogleGenAiAudioSpeechOptions.OUTPUT_SAMPLE_RATE_HERTZ).isEqualTo(24000);
 	}
 

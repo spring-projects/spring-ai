@@ -97,10 +97,7 @@ These properties map to the `speechConfig` field of a `GenerateContentConfig` re
 | spring.ai.google.genai.tts.model | The Gemini-TTS model to use. One of `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`. | gemini-3.8-flash-tts
 | spring.ai.google.genai.tts.voice-name | The name of the prebuilt voice to use for single-speaker synthesis (maps to `speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName`), for example `Kore`, `Leda`, `Callirrhoe`. Mutually exclusive with `speaker-voice-configs`. | Kore
 | spring.ai.google.genai.tts.language-code | The language code (ISO 639-1) for the speech synthesis (maps to `speechConfig.languageCode`), for example `en`. | -
-| spring.ai.google.genai.tts.style-prompt | Optional natural-language styling instructions describing how the text should be spoken, for example "Say the following in a curious way". It is prepended to the text carried by the `TextToSpeechPrompt`. | -
 | spring.ai.google.genai.tts.speaker-voice-configs | List of speaker-to-voice mappings for multi-speaker synthesis (maps to `speechConfig.multiSpeakerVoiceConfig.speakerVoiceConfigs`). Exactly two entries must be provided, each pairing a `speaker` (matching the speaker label used in the text) with a `voice-name` (a prebuilt voice). Mutually exclusive with `voice-name`. | -
-| spring.ai.google.genai.tts.multi-speaker-turns | List of multi-speaker turns to synthesize, rendered as `Speaker: text` lines and used instead of the plain text passed in the `TextToSpeechPrompt`. Each entry pairs a `speaker` (matching a speaker from `speaker-voice-configs`) with the `text` to speak for that turn. | -
-| spring.ai.google.genai.tts.audio-encoding | The format of the audio byte stream. The Gemini-TTS models always produce 24 kHz, 16-bit, mono PCM audio; `PCM` returns the raw bytes and `LINEAR16` wraps them in a WAV header. One of `LINEAR16`, `PCM`. | LINEAR16
 | spring.ai.google.genai.tts.text-normalization | The text normalization mode applied before synthesis (maps to `speechConfig.textNormalization`). `AUTO` leaves the decision to the model, `ENABLED` normalizes numbers, currencies, dates, and units, and `DISABLED` synthesizes the text exactly as provided. One of `AUTO`, `ENABLED`, `DISABLED`. | -
 |====
 
@@ -108,7 +105,7 @@ NOTE: The Google GenAI SDK also supports voice cloning through `speechConfig.voi
 This is exposed programmatically via `GoogleGenAiAudioSpeechOptions.ReplicatedVoice` (see <<Runtime Options>>) and is not bindable through configuration properties.
 
 TIP: The Gemini-TTS models are steered with natural language only: there are no `speed`, `pitch` or volume parameters.
-Control tone, pace, accent and emotion through the text itself or the `style-prompt` option.
+Control tone, pace, accent and emotion through the text itself, for example by prefixing it with styling instructions such as "Say the following in a curious way".
 
 == Model Selection
 
@@ -119,14 +116,14 @@ Ideal for real-time voice assistants and high-volume, everyday applications.
 * `gemini-2.5-pro-tts` offers high control for structured workflows such as podcast generation, audiobooks, and customer support.
 * `gemini-2.5-flash-lite-tts` is a low-latency, cost-efficient Preview model that supports single-speaker synthesis only.
 
-All Gemini-TTS models are controllable: natural-language styling instructions (either embedded in the text or set via `style-prompt`) can guide tone, pace, accent and emotional expression.
+All Gemini-TTS models are controllable: natural-language styling instructions embedded in the text can guide tone, pace, accent and emotional expression.
 
 == Runtime Options
 
 The `GoogleGenAiAudioSpeechOptions` class provides the options to use when making a tts.
 On start up, the options specified by the `spring.ai.google.genai.tts` properties are used, but you can override these at runtime.
 
-For example, single-speaker synthesis with a chosen voice and style prompt:
+For example, single-speaker synthesis with a chosen voice:
 
 [source,java]
 ----
@@ -134,7 +131,6 @@ GoogleGenAiAudioSpeechOptions ttsOptions = GoogleGenAiAudioSpeechOptions.builder
     .model("gemini-3.8-flash-tts")
     .voiceName("Kore")
     .languageCode("en")
-    .stylePrompt("Say the following in a curious way")
     .build();
 
 TextToSpeechPrompt ttsRequest = new TextToSpeechPrompt(text, ttsOptions);
@@ -161,23 +157,7 @@ TextToSpeechPrompt ttsRequest = new TextToSpeechPrompt(text, ttsOptions);
 TextToSpeechResponse response = ttsModel.call(ttsRequest);
 ----
 
-Multi-speaker input can also be provided directly through `multiSpeakerTurns`, instead of relying on the model to parse speaker labels from plain text:
-
-[source,java]
-----
-GoogleGenAiAudioSpeechOptions ttsOptions = GoogleGenAiAudioSpeechOptions.builder()
-    .model("gemini-3.8-flash-tts")
-    .speakerVoiceConfigs(List.of(
-        new SpeakerVoiceConfig("Sam", "Kore"),
-        new SpeakerVoiceConfig("Bob", "Charon")))
-    .multiSpeakerTurns(List.of(
-        new MultiSpeakerTurn("Sam", "How's it going today?"),
-        new MultiSpeakerTurn("Bob", "Not too bad, how about you?")))
-    .build();
-
-TextToSpeechPrompt ttsRequest = new TextToSpeechPrompt("ignored, turns take precedence", ttsOptions);
-TextToSpeechResponse response = ttsModel.call(ttsRequest);
-----
+Multi-speaker input is provided as plain text naming each speaker, as shown above.
 
 Voice cloning is supported through a replicated voice (a 24 kHz, 16-bit, mono WAV voice sample together with a recorded consent, or the signature of a previously verified consent):
 

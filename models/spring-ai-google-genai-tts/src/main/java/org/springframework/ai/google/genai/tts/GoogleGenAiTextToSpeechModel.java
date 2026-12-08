@@ -16,12 +16,6 @@
 
 package org.springframework.ai.google.genai.tts;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
 
@@ -30,9 +24,11 @@ import com.google.genai.types.Candidate;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
+import com.google.genai.types.MultiSpeakerVoiceConfig;
 import com.google.genai.types.Part;
 import com.google.genai.types.PrebuiltVoiceConfig;
 import com.google.genai.types.ReplicatedVoiceConfig;
+import com.google.genai.types.SpeakerVoiceConfig;
 import com.google.genai.types.SpeechConfig;
 import com.google.genai.types.TextNormalization;
 import com.google.genai.types.VoiceConfig;
@@ -135,16 +131,13 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 				final String model = StringUtils.hasText(options.getModel()) ? options.getModel()
 						: GoogleGenAiAudioSpeechOptions.DEFAULT_MODEL;
 
-				final Content content = Content.fromParts(Part.fromText(buildInputText(text, options)));
+				final Content content = Content.fromParts(Part.fromText(text));
 				final GenerateContentConfig config = createGenerateContentConfig(options);
 
 				final GenerateContentResponse response = RetryUtils.execute(this.retryTemplate,
 						() -> this.connectionDetails.getGenAiClient().models.generateContent(model, content, config));
 
-				final byte[] pcmAudio = extractAudio(response);
-				final byte[] audioContent = (options
-					.getAudioEncoding() == GoogleGenAiAudioSpeechOptions.AudioEncoding.PCM) ? pcmAudio
-							: toWav(pcmAudio);
+				final byte[] audioContent = extractAudio(response);
 
 				final TextToSpeechResponseMetadata metadata = new TextToSpeechResponseMetadata();
 				response.usageMetadata()
@@ -186,25 +179,6 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 			.orElseThrow(() -> new IllegalStateException("Gemini-TTS response contains no audio data"));
 	}
 
-	private String buildInputText(String text, GoogleGenAiAudioSpeechOptions options) {
-		final StringBuilder builder = new StringBuilder();
-		final boolean hasStylePrompt = StringUtils.hasText(options.getStylePrompt());
-		if (!CollectionUtils.isEmpty(options.getMultiSpeakerTurns())) {
-			if (hasStylePrompt) {
-				builder.append(options.getStylePrompt()).append(":\n");
-			}
-			options.getMultiSpeakerTurns()
-				.forEach(turn -> builder.append(turn.speaker()).append(": ").append(turn.text()).append('\n'));
-		}
-		else {
-			if (hasStylePrompt) {
-				builder.append(options.getStylePrompt()).append(": ");
-			}
-			builder.append(text);
-		}
-		return builder.toString();
-	}
-
 	private GenerateContentConfig createGenerateContentConfig(GoogleGenAiAudioSpeechOptions options) {
 		final SpeechConfig.Builder speechConfigBuilder = SpeechConfig.builder();
 		if (StringUtils.hasText(options.getLanguageCode())) {
@@ -215,14 +189,17 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 				.textNormalization(TextNormalization.Known.valueOf(options.getTextNormalization().name()));
 		}
 		if (!CollectionUtils.isEmpty(options.getSpeakerVoiceConfigs())) {
-			speechConfigBuilder.multiSpeakerVoiceConfig(com.google.genai.types.MultiSpeakerVoiceConfig.builder()
+			speechConfigBuilder.multiSpeakerVoiceConfig(MultiSpeakerVoiceConfig.builder()
 				.speakerVoiceConfigs(options.getSpeakerVoiceConfigs()
 					.stream()
-					.map(config -> com.google.genai.types.SpeakerVoiceConfig.builder()
+					.map(config -> SpeakerVoiceConfig.builder()
 						.speaker(config.speaker())
-						.voiceConfig(createPrebuiltVoiceConfig(config.voiceName()))
+						.voiceConfig(VoiceConfig.builder()
+							.prebuiltVoiceConfig(PrebuiltVoiceConfig.builder().voiceName(config.voiceName()).build())
+							.build())
 						.build())
-					.toList()));
+					.toList())
+				.build());
 		}
 		else if (Objects.nonNull(options.getReplicatedVoice())) {
 			speechConfigBuilder.voiceConfig(VoiceConfig.builder()
@@ -261,54 +238,6 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 		return builder.build();
 	}
 
-	/**
-	 * Wraps 24 kHz, 16-bit, mono PCM data in a WAV (RIFF) header. If the audio is already
-	 * a WAV container (some Gemini TTS responses, notably multi-speaker ones, embed a
-	 * full RIFF header), it is returned unchanged to avoid a double header.
-	 * @param pcm the raw PCM audio
-	 * @return the WAV-encoded audio
-	 */
-	static byte[] toWav(byte[] pcm) {
-		if (isWav(pcm)) {
-			return pcm;
-		}
-		try {
-			final ByteArrayOutputStream out = new ByteArrayOutputStream(44 + pcm.length);
-			out.write("RIFF".getBytes(StandardCharsets.US_ASCII));
-			out.write(intToLittleEndian(36 + pcm.length));
-			out.write("WAVE".getBytes(StandardCharsets.US_ASCII));
-			out.write("fmt ".getBytes(StandardCharsets.US_ASCII));
-			out.write(intToLittleEndian(16)); // PCM header size
-			out.write(shortToLittleEndian((short) 1)); // PCM format
-			out.write(shortToLittleEndian((short) 1)); // mono
-			out.write(intToLittleEndian(GoogleGenAiAudioSpeechOptions.OUTPUT_SAMPLE_RATE_HERTZ));
-			out.write(intToLittleEndian(GoogleGenAiAudioSpeechOptions.OUTPUT_SAMPLE_RATE_HERTZ * 2)); // byte
-																										// rate
-			out.write(shortToLittleEndian((short) 2)); // block align
-			out.write(shortToLittleEndian((short) 16)); // bits per sample
-			out.write("data".getBytes(StandardCharsets.US_ASCII));
-			out.write(intToLittleEndian(pcm.length));
-			out.write(pcm);
-			return out.toByteArray();
-		}
-		catch (IOException exception) {
-			throw new UncheckedIOException("Failed to wrap PCM audio in a WAV header", exception);
-		}
-	}
-
-	private static boolean isWav(byte[] bytes) {
-		return bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
-				&& bytes[8] == 'W' && bytes[9] == 'A' && bytes[10] == 'V' && bytes[11] == 'E';
-	}
-
-	private static byte[] intToLittleEndian(int value) {
-		return ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array();
-	}
-
-	private static byte[] shortToLittleEndian(short value) {
-		return ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort(value).array();
-	}
-
 	private TextToSpeechPrompt buildTextToSpeechPrompt(TextToSpeechPrompt textToSpeechPrompt) {
 		GoogleGenAiAudioSpeechOptions mergedOptions = this.defaultOptions;
 
@@ -325,14 +254,8 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 							this.defaultOptions.getReplicatedVoice()))
 					.languageCode(ModelOptionsUtils.mergeOption(googleOptions.getLanguageCode(),
 							this.defaultOptions.getLanguageCode()))
-					.stylePrompt(ModelOptionsUtils.mergeOption(googleOptions.getStylePrompt(),
-							this.defaultOptions.getStylePrompt()))
 					.speakerVoiceConfigs(ModelOptionsUtils.mergeOption(googleOptions.getSpeakerVoiceConfigs(),
 							this.defaultOptions.getSpeakerVoiceConfigs()))
-					.multiSpeakerTurns(ModelOptionsUtils.mergeOption(googleOptions.getMultiSpeakerTurns(),
-							this.defaultOptions.getMultiSpeakerTurns()))
-					.audioEncoding(ModelOptionsUtils.mergeOption(googleOptions.getAudioEncoding(),
-							this.defaultOptions.getAudioEncoding()))
 					.textNormalization(ModelOptionsUtils.mergeOption(googleOptions.getTextNormalization(),
 							this.defaultOptions.getTextNormalization()));
 			}

@@ -33,20 +33,13 @@ import org.springframework.ai.audio.tts.TextToSpeechOptions;
  * voiceName} maps to {@code speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName},
  * {@link #getReplicatedVoice() replicatedVoice} maps to
  * {@code speechConfig.voiceConfig.replicatedVoiceConfig}, {@link #getLanguageCode()
- * languageCode} to {@code speechConfig.languageCode} and {@link #getSpeakerVoiceConfigs()
+ * languageCode} to {@code speechConfig.languageCode}, {@link #getSpeakerVoiceConfigs()
  * speakerVoiceConfigs} to
  * {@code speechConfig.multiSpeakerVoiceConfig.speakerVoiceConfigs} and
  * {@link #getTextNormalization() textNormalization} to
  * {@code speechConfig.textNormalization}.
  * <p>
- * The Gemini-TTS models also accept natural-language steering: {@link #getStylePrompt()
- * stylePrompt} is prepended to the synthesized text, and {@link #getMultiSpeakerTurns()
- * multiSpeakerTurns} is rendered as {@code "Speaker: text"} lines matching the speaker
- * names of {@link #getSpeakerVoiceConfigs()}.
- * <p>
- * The Gemini API returns 24 kHz, 16-bit, mono PCM audio. {@link #getAudioEncoding()
- * audioEncoding} only selects whether the raw PCM bytes ({@link AudioEncoding#PCM}) or a
- * WAV-wrapped version ({@link AudioEncoding#LINEAR16}) are returned.
+ * The Gemini API returns 24 kHz, 16-bit, mono WAV audio.
  *
  * @author Olivier Le Quellec
  * @since 2.0.2
@@ -62,11 +55,6 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 	 * The default prebuilt voice.
 	 */
 	public static final String DEFAULT_VOICE = "Kore";
-
-	/**
-	 * The default audio encoding used for the synthesized audio.
-	 */
-	public static final AudioEncoding DEFAULT_AUDIO_ENCODING = AudioEncoding.LINEAR16;
 
 	/**
 	 * The sample rate (in hertz) of the audio returned by the Gemini-TTS models.
@@ -100,30 +88,12 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 	private @Nullable String languageCode;
 
 	/**
-	 * Optional natural-language styling instructions describing how the text should be
-	 * spoken (prepended to the synthesized text).
-	 */
-	private @Nullable String stylePrompt;
-
-	/**
 	 * The speaker-to-voice mappings for multi-speaker synthesis (maps to
 	 * {@code speechConfig.multiSpeakerVoiceConfig.speakerVoiceConfigs}). Exactly two
 	 * speakers must be provided. Mutually exclusive with {@link #voiceName} and
 	 * {@link #replicatedVoice}.
 	 */
 	private @Nullable List<SpeakerVoiceConfig> speakerVoiceConfigs;
-
-	/**
-	 * The multi-speaker turns to be synthesized, rendered as {@code "Speaker: text"}
-	 * lines. When set, this takes precedence over the plain text carried by the
-	 * {@code TextToSpeechPrompt}.
-	 */
-	private @Nullable List<MultiSpeakerTurn> multiSpeakerTurns;
-
-	/**
-	 * The format of the audio byte stream: raw PCM or WAV-wrapped PCM.
-	 */
-	private @Nullable AudioEncoding audioEncoding;
 
 	/**
 	 * How the text is normalized before synthesis (maps to
@@ -176,36 +146,12 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 		this.languageCode = languageCode;
 	}
 
-	public @Nullable String getStylePrompt() {
-		return this.stylePrompt;
-	}
-
-	public void setStylePrompt(@Nullable String stylePrompt) {
-		this.stylePrompt = stylePrompt;
-	}
-
 	public @Nullable List<SpeakerVoiceConfig> getSpeakerVoiceConfigs() {
 		return this.speakerVoiceConfigs;
 	}
 
 	public void setSpeakerVoiceConfigs(@Nullable List<SpeakerVoiceConfig> speakerVoiceConfigs) {
 		this.speakerVoiceConfigs = speakerVoiceConfigs;
-	}
-
-	public @Nullable List<MultiSpeakerTurn> getMultiSpeakerTurns() {
-		return this.multiSpeakerTurns;
-	}
-
-	public void setMultiSpeakerTurns(@Nullable List<MultiSpeakerTurn> multiSpeakerTurns) {
-		this.multiSpeakerTurns = multiSpeakerTurns;
-	}
-
-	public @Nullable AudioEncoding getAudioEncoding() {
-		return this.audioEncoding;
-	}
-
-	public void setAudioEncoding(@Nullable AudioEncoding audioEncoding) {
-		this.audioEncoding = audioEncoding;
 	}
 
 	public @Nullable TextNormalizationMode getTextNormalization() {
@@ -218,7 +164,7 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 
 	/**
 	 * The Gemini-TTS models do not expose a speaking-rate parameter; pacing is controlled
-	 * through the {@link #getStylePrompt() style prompt}.
+	 * through natural-language instructions embedded in the text.
 	 * @return always {@code null}
 	 */
 	@Override
@@ -227,12 +173,12 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 	}
 
 	/**
-	 * The output format maps to {@link #getAudioEncoding() audioEncoding}.
-	 * @return the name of the configured {@link AudioEncoding}, or {@code null} if unset
+	 * The Gemini-TTS models always produce 24 kHz, 16-bit, mono WAV audio.
+	 * @return always {@code "wav"}
 	 */
 	@Override
 	public @Nullable String getFormat() {
-		return this.audioEncoding != null ? this.audioEncoding.name() : null;
+		return "wav";
 	}
 
 	@Override
@@ -246,45 +192,32 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 		return Objects.equals(this.model, that.model) && Objects.equals(this.voiceName, that.voiceName)
 				&& Objects.equals(this.replicatedVoice, that.replicatedVoice)
 				&& Objects.equals(this.languageCode, that.languageCode)
-				&& Objects.equals(this.stylePrompt, that.stylePrompt)
 				&& Objects.equals(this.speakerVoiceConfigs, that.speakerVoiceConfigs)
-				&& Objects.equals(this.multiSpeakerTurns, that.multiSpeakerTurns)
-				&& this.audioEncoding == that.audioEncoding && this.textNormalization == that.textNormalization;
+				&& this.textNormalization == that.textNormalization;
 	}
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(this.model, this.voiceName, this.replicatedVoice, this.languageCode, this.stylePrompt,
-				this.speakerVoiceConfigs, this.multiSpeakerTurns, this.audioEncoding, this.textNormalization);
+		return Objects.hash(this.model, this.voiceName, this.replicatedVoice, this.languageCode,
+				this.speakerVoiceConfigs, this.textNormalization);
 	}
 
 	@Override
 	public String toString() {
 		return "GoogleGenAiAudioSpeechOptions{" + "model='" + this.model + '\'' + ", voiceName='" + this.voiceName
 				+ '\'' + ", replicatedVoice=" + this.replicatedVoice + ", languageCode='" + this.languageCode + '\''
-				+ ", stylePrompt='" + this.stylePrompt + '\'' + ", speakerVoiceConfigs=" + this.speakerVoiceConfigs
-				+ ", multiSpeakerTurns=" + this.multiSpeakerTurns + ", audioEncoding=" + this.audioEncoding
-				+ ", textNormalization=" + this.textNormalization + '}';
+				+ ", speakerVoiceConfigs=" + this.speakerVoiceConfigs + ", textNormalization=" + this.textNormalization
+				+ '}';
 	}
 
 	/**
 	 * A single speaker-to-voice mapping for multi-speaker synthesis.
 	 *
-	 * @param speaker the speaker label used in the text (for example {@code "Joe"}). Must
-	 * match the speaker names of the {@link MultiSpeakerTurn turns}.
+	 * @param speaker the speaker label used in the text (for example {@code "Joe"})
 	 * @param voiceName the prebuilt voice to use for that speaker (for example
 	 * {@code "Kore"})
 	 */
 	public record SpeakerVoiceConfig(String speaker, String voiceName) {
-	}
-
-	/**
-	 * A single speaker turn used for multi-speaker synthesis input.
-	 *
-	 * @param speaker the speaker of the turn, for example {@code "Joe"}
-	 * @param text the text to speak for that turn
-	 */
-	public record MultiSpeakerTurn(String speaker, String text) {
 	}
 
 	/**
@@ -306,25 +239,6 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 		public ReplicatedVoice {
 			Objects.requireNonNull(voiceSampleAudio, "voiceSampleAudio must not be null");
 		}
-
-	}
-
-	/**
-	 * The format of the audio byte stream returned by the synthesis. The Gemini-TTS
-	 * models always produce 24 kHz, 16-bit, mono PCM audio; the encoding only controls
-	 * whether a WAV header is added.
-	 */
-	public enum AudioEncoding {
-
-		/**
-		 * Raw 24 kHz, 16-bit, mono PCM, exactly as returned by the API.
-		 */
-		PCM,
-
-		/**
-		 * The 24 kHz, 16-bit, mono PCM audio wrapped in a WAV header.
-		 */
-		LINEAR16
 
 	}
 
@@ -379,23 +293,8 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 			return this;
 		}
 
-		public Builder stylePrompt(@Nullable String stylePrompt) {
-			this.options.setStylePrompt(stylePrompt);
-			return this;
-		}
-
 		public Builder speakerVoiceConfigs(@Nullable List<SpeakerVoiceConfig> speakerVoiceConfigs) {
 			this.options.setSpeakerVoiceConfigs(speakerVoiceConfigs);
-			return this;
-		}
-
-		public Builder multiSpeakerTurns(@Nullable List<MultiSpeakerTurn> multiSpeakerTurns) {
-			this.options.setMultiSpeakerTurns(multiSpeakerTurns);
-			return this;
-		}
-
-		public Builder audioEncoding(@Nullable AudioEncoding audioEncoding) {
-			this.options.setAudioEncoding(audioEncoding);
 			return this;
 		}
 
