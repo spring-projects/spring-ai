@@ -36,10 +36,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 /**
- * Integration tests for Amazon Bedrock guardrails. They need a guardrail whose ID or ARN
- * is in {@code BEDROCK_GUARDRAIL_ID}, and its version in
- * {@code BEDROCK_GUARDRAIL_VERSION} ({@code DRAFT} when not set). The guardrail must
- * block credit card numbers in the input.
+ * Integration tests for Amazon Bedrock guardrails. They need a guardrail that blocks
+ * credit card numbers, whose ID is in {@code BEDROCK_GUARDRAIL_ID}, and its version in
+ * {@code BEDROCK_GUARDRAIL_VERSION} ({@code DRAFT} when not set). Such a guardrail can be
+ * created with:
+ *
+ * <pre>
+ * aws bedrock create-guardrail --name spring-ai-it \
+ *   --blocked-input-messaging "Blocked" --blocked-outputs-messaging "Blocked" \
+ *   --sensitive-information-policy-config \
+ *   '{"piiEntitiesConfig":[{"type":"CREDIT_DEBIT_CARD_NUMBER","action":"BLOCK"}]}'
+ * </pre>
+ *
+ * The command returns the {@code guardrailId}; the version is {@code DRAFT}.
  *
  * @author Andrei Shakirin
  */
