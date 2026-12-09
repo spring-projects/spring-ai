@@ -40,6 +40,9 @@ import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
+import org.springframework.ai.vectorstore.observation.DefaultVectorStoreObservationConvention;
+import org.springframework.ai.vectorstore.observation.VectorStoreObservationDocumentation.HighCardinalityKeyNames;
+import org.springframework.ai.vectorstore.observation.VectorStoreObservationDocumentation.LowCardinalityKeyNames;
 import org.springframework.cglib.proxy.Enhancer;
 import org.springframework.cglib.proxy.MethodInterceptor;
 import org.springframework.core.io.ByteArrayResource;
@@ -53,6 +56,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -340,6 +345,78 @@ class SimpleVectorStoreTests {
 
 		List<Document> results = this.vectorStore.similaritySearch("");
 		assertThat(results).hasSize(1);
+	}
+
+	@Test
+	void deleteDoesNotCallTheEmbeddingModel() {
+		EmbeddingModel unavailableModel = mock(EmbeddingModel.class);
+		when(unavailableModel.dimensions()).thenThrow(new IllegalStateException("embedding provider unreachable"));
+		TestObservationRegistry observationRegistry = TestObservationRegistry.create();
+		SimpleVectorStore store = SimpleVectorStore.builder(unavailableModel)
+			.observationRegistry(observationRegistry)
+			.build();
+		store.store.put("1", new SimpleVectorStoreContent("1", "first", Map.of("keep", false), new float[] { 1f, 0f }));
+		store.store.put("2", new SimpleVectorStoreContent("2", "second", Map.of("keep", true), new float[] { 0f, 1f }));
+
+		store.delete(List.of("1"));
+		store.delete(new FilterExpressionBuilder().eq("keep", true).build());
+
+		assertThat(store.store).isEmpty();
+		verifyNoInteractions(unavailableModel);
+		// The dimension count comes from the vectors the store still holds
+		TestObservationRegistryAssert.assertThat(observationRegistry)
+			.hasNumberOfObservationsWithNameEqualTo(DefaultVectorStoreObservationConvention.DEFAULT_NAME, 2)
+			.forAllObservationsWithNameEqualTo(DefaultVectorStoreObservationConvention.DEFAULT_NAME,
+					observation -> observation
+						.hasLowCardinalityKeyValue(LowCardinalityKeyNames.DB_OPERATION_NAME.asString(), "delete")
+						.hasHighCardinalityKeyValue(HighCardinalityKeyNames.DB_VECTOR_DIMENSION_COUNT.asString(), "2")
+						.doesNotHaveError());
+	}
+
+	@Test
+	void deleteFromEmptyStoreLeavesOutTheDimensionCount() {
+		EmbeddingModel unavailableModel = mock(EmbeddingModel.class);
+		when(unavailableModel.dimensions()).thenThrow(new IllegalStateException("embedding provider unreachable"));
+		TestObservationRegistry observationRegistry = TestObservationRegistry.create();
+		SimpleVectorStore store = SimpleVectorStore.builder(unavailableModel)
+			.observationRegistry(observationRegistry)
+			.build();
+
+		store.delete(List.of("missing-id"));
+
+		verifyNoInteractions(unavailableModel);
+		TestObservationRegistryAssert.assertThat(observationRegistry)
+			.hasObservationWithNameEqualTo(DefaultVectorStoreObservationConvention.DEFAULT_NAME)
+			.that()
+			.hasLowCardinalityKeyValue(LowCardinalityKeyNames.DB_OPERATION_NAME.asString(), "delete")
+			.doesNotHaveHighCardinalityKeyValueWithKey(HighCardinalityKeyNames.DB_VECTOR_DIMENSION_COUNT.asString())
+			.doesNotHaveError();
+	}
+
+	@Test
+	void observationsTakeTheDimensionCountFromTheStoredVectors() {
+		EmbeddingModel embeddingModel = mock(EmbeddingModel.class);
+		when(embeddingModel.embed(any(Document.class))).thenReturn(new float[] { 1f, 0f });
+		when(embeddingModel.embed(any(String.class))).thenReturn(new float[] { 1f, 0f });
+		TestObservationRegistry observationRegistry = TestObservationRegistry.create();
+		SimpleVectorStore store = SimpleVectorStore.builder(embeddingModel)
+			.observationRegistry(observationRegistry)
+			.build();
+
+		store.add(List.of(Document.builder().id("1").text("content").build()));
+		store.similaritySearch("content");
+
+		verify(embeddingModel, never()).dimensions();
+		// The first add sees an empty store, so the count is not known yet
+		TestObservationRegistryAssert.assertThat(observationRegistry)
+			.hasNumberOfObservationsWithNameEqualTo(DefaultVectorStoreObservationConvention.DEFAULT_NAME, 2)
+			.hasAnObservation(observation -> observation
+				.hasLowCardinalityKeyValue(LowCardinalityKeyNames.DB_OPERATION_NAME.asString(), "add")
+				.doesNotHaveHighCardinalityKeyValueWithKey(
+						HighCardinalityKeyNames.DB_VECTOR_DIMENSION_COUNT.asString()))
+			.hasAnObservation(observation -> observation
+				.hasLowCardinalityKeyValue(LowCardinalityKeyNames.DB_OPERATION_NAME.asString(), "query")
+				.hasHighCardinalityKeyValue(HighCardinalityKeyNames.DB_VECTOR_DIMENSION_COUNT.asString(), "2"));
 	}
 
 	@Test
