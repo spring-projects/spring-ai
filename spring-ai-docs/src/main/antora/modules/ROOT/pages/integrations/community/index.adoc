@@ -13,6 +13,10 @@ Their own documentation is the source of truth for setup and configuration.
 | Chat, embedding, text-to-speech, transcription and decision models that run inside the JVM
 | xref:integrations/models/jinfer/index.adoc[Quixotic AI Jinfer]
 
+| jitLLM
+| Chat models that run GGUF models inside the JVM, on the CPU or on a GPU (CUDA, OpenCL, Metal) through TornadoVM
+| xref:integrations/models/jitllm/index.adoc[jitLLM]
+
 | Oracle Cloud Infrastructure Generative AI
 | Chat and embedding models
 | https://github.com/oracle/spring-cloud-oracle/tree/main/spring-ai-oracle[Spring Cloud Oracle]
