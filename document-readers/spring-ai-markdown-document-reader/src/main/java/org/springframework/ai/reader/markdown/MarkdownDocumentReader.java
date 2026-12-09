@@ -37,8 +37,10 @@ import org.commonmark.parser.Parser;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.document.DocumentReader;
 import org.springframework.ai.reader.markdown.config.MarkdownDocumentReaderConfig;
+import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.core.io.Resource;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.core.io.support.ResourcePatternResolver;
+import org.springframework.util.Assert;
 
 /**
  * Reads the given Markdown resource and groups headers, paragraphs, or text divided by
@@ -47,6 +49,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
  * {@link Document}s.
  *
  * @author Piotr Olaszewski
+ * @author Soby Chacko
  */
 public class MarkdownDocumentReader implements DocumentReader {
 
@@ -66,22 +69,32 @@ public class MarkdownDocumentReader implements DocumentReader {
 	private final Parser parser;
 
 	/**
-	 * Create a new {@link MarkdownDocumentReader} instance.
-	 * @param markdownResources the resources to read, will be resolved via
-	 * {@link PathMatchingResourcePatternResolver}
+	 * Create a new {@link MarkdownDocumentReader} instance that reads a single resource.
+	 * <p>
+	 * The location is resolved with a {@link DefaultResourceLoader}, like the other
+	 * document readers. Location patterns are not supported: to read all the resources
+	 * that match a pattern, resolve them with a {@link ResourcePatternResolver} and use
+	 * {@link #MarkdownDocumentReader(List, MarkdownDocumentReaderConfig)}.
+	 * @param markdownResource the location of the resource to read
+	 * @throws IllegalArgumentException if the location is a pattern
 	 */
-	public MarkdownDocumentReader(String markdownResources) {
-		this(markdownResources, MarkdownDocumentReaderConfig.defaultConfig());
+	public MarkdownDocumentReader(String markdownResource) {
+		this(markdownResource, MarkdownDocumentReaderConfig.defaultConfig());
 	}
 
 	/**
-	 * Create a new {@link MarkdownDocumentReader} instance.
-	 * @param markdownResources the resources to read, will be resolved via
-	 * {@link PathMatchingResourcePatternResolver}
+	 * Create a new {@link MarkdownDocumentReader} instance that reads a single resource.
+	 * <p>
+	 * The location is resolved with a {@link DefaultResourceLoader}, like the other
+	 * document readers. Location patterns are not supported: to read all the resources
+	 * that match a pattern, resolve them with a {@link ResourcePatternResolver} and use
+	 * {@link #MarkdownDocumentReader(List, MarkdownDocumentReaderConfig)}.
+	 * @param markdownResource the location of the resource to read
 	 * @param config the configuration to use
+	 * @throws IllegalArgumentException if the location is a pattern
 	 */
-	public MarkdownDocumentReader(String markdownResources, MarkdownDocumentReaderConfig config) {
-		this(resolveResources(markdownResources), config);
+	public MarkdownDocumentReader(String markdownResource, MarkdownDocumentReaderConfig config) {
+		this(resolveResource(markdownResource), config);
 	}
 
 	/**
@@ -104,13 +117,18 @@ public class MarkdownDocumentReader implements DocumentReader {
 		this.parser = Parser.builder().build();
 	}
 
-	private static List<Resource> resolveResources(String markdownResources) {
-		try {
-			return List.of(new PathMatchingResourcePatternResolver().getResources(markdownResources));
+	private static Resource resolveResource(String location) {
+		Assert.hasText(location, "markdownResource must not be empty");
+		if (isPattern(location)) {
+			throw new IllegalArgumentException("Location patterns are not supported: '" + location
+					+ "'. Resolve the resources with a ResourcePatternResolver and use "
+					+ "MarkdownDocumentReader(List<Resource>, MarkdownDocumentReaderConfig) instead");
 		}
-		catch (IOException e) {
-			throw new RuntimeException(e);
-		}
+		return new DefaultResourceLoader().getResource(location);
+	}
+
+	private static boolean isPattern(String location) {
+		return location.startsWith(ResourcePatternResolver.CLASSPATH_ALL_URL_PREFIX) || location.contains("*");
 	}
 
 	/**

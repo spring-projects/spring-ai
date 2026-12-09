@@ -16,6 +16,7 @@
 
 package org.springframework.ai.reader.markdown;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
@@ -23,8 +24,11 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.reader.markdown.config.MarkdownDocumentReaderConfig;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.groups.Tuple.tuple;
 
 /**
@@ -33,12 +37,14 @@ import static org.assertj.core.groups.Tuple.tuple;
  * @author Piotr Olaszewski
  * @author shown.Ji
  * @author Eric Bottard
+ * @author Soby Chacko
  */
 class MarkdownDocumentReaderTest {
 
 	@Test
-	void testDirPathSingle() {
-		MarkdownDocumentReader reader = new MarkdownDocumentReader("classpath:/dir-test-1/*.md");
+	void testDirPathSingle() throws IOException {
+		MarkdownDocumentReader reader = new MarkdownDocumentReader(resolve("classpath:/dir-test-1/*.md"),
+				MarkdownDocumentReaderConfig.defaultConfig());
 
 		List<Document> documents = reader.get();
 
@@ -51,8 +57,9 @@ class MarkdownDocumentReaderTest {
 	}
 
 	@Test
-	void testDirPathMultiple() {
-		MarkdownDocumentReader reader = new MarkdownDocumentReader("classpath:/dir-test-2/*.md");
+	void testDirPathMultiple() throws IOException {
+		MarkdownDocumentReader reader = new MarkdownDocumentReader(resolve("classpath:/dir-test-2/*.md"),
+				MarkdownDocumentReaderConfig.defaultConfig());
 		List<Document> documents = reader.get();
 
 		assertThat(documents).hasSize(6)
@@ -69,6 +76,29 @@ class MarkdownDocumentReaderTest {
 							"Proin vel laoreet leo, sed luctus augue. Sed et ligula commodo, commodo lacus at, consequat turpis. Maecenas eget sapien odio. Maecenas urna lectus, pellentesque in accumsan aliquam, congue eu libero."),
 					tuple(Map.of("category", "header_2", "title", "Header 2c"),
 							"Ut rhoncus nec justo a porttitor. Pellentesque auctor pharetra eros, viverra sodales lorem aliquet id. Curabitur semper nisi vel sem interdum suscipit."));
+	}
+
+	@Test
+	void testStringLocationReadsSingleResource() {
+		MarkdownDocumentReader reader = new MarkdownDocumentReader("classpath:/dir-test-1/blockquote.md");
+
+		List<Document> documents = reader.get();
+
+		assertThat(documents).hasSize(2);
+	}
+
+	@Test
+	void testStringLocationRejectsPattern() {
+		assertThatIllegalArgumentException().isThrownBy(() -> new MarkdownDocumentReader("classpath:/dir-test-1/*.md"))
+			.withMessageContaining("ResourcePatternResolver");
+	}
+
+	@Test
+	void testStringLocationRejectsClasspathAllPrefix() {
+		assertThatIllegalArgumentException()
+			.isThrownBy(() -> new MarkdownDocumentReader("classpath*:/dir-test-1/blockquote.md",
+					MarkdownDocumentReaderConfig.defaultConfig()))
+			.withMessageContaining("ResourcePatternResolver");
 	}
 
 	@Test
@@ -281,6 +311,10 @@ class MarkdownDocumentReaderTest {
 		Document documentsFirst = documents.get(0);
 		assertThat(documentsFirst.getMetadata()).isEqualTo(Map.of("service", "some-service-name", "env", "prod"));
 		assertThat(documentsFirst.getText()).startsWith("Lorem ipsum dolor sit amet, consectetur adipiscing elit.");
+	}
+
+	private static List<Resource> resolve(String locationPattern) throws IOException {
+		return List.of(new PathMatchingResourcePatternResolver().getResources(locationPattern));
 	}
 
 }
