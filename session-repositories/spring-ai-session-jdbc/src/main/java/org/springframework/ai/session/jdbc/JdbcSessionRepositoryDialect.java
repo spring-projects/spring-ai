@@ -17,6 +17,7 @@
 package org.springframework.ai.session.jdbc;
 
 import java.sql.DatabaseMetaData;
+import java.util.Locale;
 
 import javax.sql.DataSource;
 
@@ -33,6 +34,7 @@ import org.springframework.jdbc.support.JdbcUtils;
  * @see MysqlJdbcSessionRepositoryDialect
  * @see SqlServerJdbcSessionRepositoryDialect
  * @see HsqldbJdbcSessionRepositoryDialect
+ * @see Db2JdbcSessionRepositoryDialect
  * @author Christian Tzolov
  * @since 2.1.0
  */
@@ -93,7 +95,9 @@ public interface JdbcSessionRepositoryDialect {
 
 	/**
 	 * The dialect of the database the data source connects to, from its product name:
-	 * PostgreSQL, H2, HSQLDB, MySQL, MariaDB or Microsoft SQL Server.
+	 * PostgreSQL, H2, HSQLDB, MySQL, MariaDB, Microsoft SQL Server or IBM Db2. Db2
+	 * reports a platform-specific product name such as {@code DB2/LINUXX8664} or
+	 * {@code DB2/NT64}, so it is recognized by the {@code DB2} prefix.
 	 * @throws IllegalStateException if the product name cannot be read or the database is
 	 * not supported; set the dialect with
 	 * {@link JdbcSessionRepository.Builder#dialect(JdbcSessionRepositoryDialect)} then
@@ -113,6 +117,9 @@ public interface JdbcSessionRepositoryDialect {
 					"Database product name is null or blank; set a JdbcSessionRepositoryDialect "
 							+ "explicitly via JdbcSessionRepository.builder().dialect(...)");
 		}
+		if (productName.strip().toUpperCase(Locale.ROOT).startsWith("DB2")) {
+			return new Db2JdbcSessionRepositoryDialect();
+		}
 		return switch (productName) {
 			case "PostgreSQL" -> new PostgresJdbcSessionRepositoryDialect();
 			case "H2" -> new H2JdbcSessionRepositoryDialect();
@@ -120,7 +127,7 @@ public interface JdbcSessionRepositoryDialect {
 			case "MySQL", "MariaDB" -> new MysqlJdbcSessionRepositoryDialect();
 			case "Microsoft SQL Server" -> new SqlServerJdbcSessionRepositoryDialect();
 			default -> throw new IllegalStateException("No JdbcSessionRepositoryDialect for database '" + productName
-					+ "'; supported: PostgreSQL, H2, HSQLDB, MySQL, MariaDB, Microsoft SQL Server. "
+					+ "'; supported: PostgreSQL, H2, HSQLDB, MySQL, MariaDB, Microsoft SQL Server, IBM Db2. "
 					+ "Implement JdbcSessionRepositoryDialect and set it "
 					+ "via JdbcSessionRepository.builder().dialect(...)");
 		};

@@ -23,6 +23,8 @@ import java.sql.SQLException;
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
@@ -53,6 +55,8 @@ class JdbcSessionRepositoryDialectTests {
 			.isInstanceOf(MysqlJdbcSessionRepositoryDialect.class);
 		assertThat(JdbcSessionRepositoryDialect.from(dataSourceReporting("Microsoft SQL Server")))
 			.isInstanceOf(SqlServerJdbcSessionRepositoryDialect.class);
+		assertThat(JdbcSessionRepositoryDialect.from(dataSourceReporting("DB2/LINUXX8664")))
+			.isInstanceOf(Db2JdbcSessionRepositoryDialect.class);
 		assertThat(JdbcSessionRepositoryDialect.from(dataSourceReporting("HSQL Database Engine")))
 			.isInstanceOf(HsqldbJdbcSessionRepositoryDialect.class);
 	}
@@ -122,6 +126,72 @@ class JdbcSessionRepositoryDialectTests {
 		// A cast silently cuts an id longer than its type, possibly to another session's
 		assertThat(dialect.getUpsertSessionSql()).contains("USING (SELECT ? AS id,").contains("ON t.id = s.id");
 		assertThat(dialect.getInsertSessionIfAbsentSql()).contains("USING (SELECT ? AS id,").contains("ON t.id = s.id");
+	}
+
+	// -------------------------------------------------------------------------
+	// IBM Db2
+	// -------------------------------------------------------------------------
+
+	@ParameterizedTest
+	@ValueSource(strings = { "DB2/LINUXX8664", "DB2/NT64", "DB2/AIX64", "DB2/LINUXPPC64LE", "DB2", "db2/linuxx8664",
+			"  DB2/NT64  " })
+	void detectsDb2ByProductNamePrefix(String productName) throws SQLException {
+		assertThat(JdbcSessionRepositoryDialect.from(dataSourceReporting(productName)))
+			.isInstanceOf(Db2JdbcSessionRepositoryDialect.class);
+	}
+
+	@Test
+	void db2PrefixDoesNotMatchOtherProducts() throws SQLException {
+		DataSource other = dataSourceReporting("Not DB2");
+		assertThatIllegalStateException().isThrownBy(() -> JdbcSessionRepositoryDialect.from(other))
+			.withMessageContaining("Not DB2");
+	}
+
+	@Test
+	void db2LimitsRowsWithFetchFirst() {
+		assertThat(new Db2JdbcSessionRepositoryDialect().getLimitClause()).isEqualTo("FETCH FIRST ? ROWS ONLY");
+	}
+
+	@Test
+	void db2UpsertIsMergeThatKeepsCreatedAt() {
+		String upsert = new Db2JdbcSessionRepositoryDialect().getUpsertSessionSql();
+		assertThat(upsert.strip()).startsWith("MERGE INTO AI_SESSION");
+		assertThat(upsert).contains("FROM SYSIBM.SYSDUMMY1")
+			.contains("ON t.id = s.id")
+			.contains("WHEN MATCHED THEN UPDATE")
+			.contains("SET expires_at = s.expires_at, metadata = s.metadata")
+			.contains("WHEN NOT MATCHED THEN INSERT (id, created_at, expires_at, metadata)")
+			.doesNotContain("created_at = s.created_at")
+			.doesNotContain("event_version");
+		assertThat(upsert.chars().filter(c -> c == '?').count()).isEqualTo(4);
+	}
+
+	@Test
+	void db2InsertsIfAbsentWithMergeThatNeverUpdates() {
+		String sql = new Db2JdbcSessionRepositoryDialect().getInsertSessionIfAbsentSql();
+		assertThat(sql.strip()).startsWith("MERGE INTO AI_SESSION");
+		assertThat(sql).contains("WHEN NOT MATCHED THEN INSERT (id, created_at, expires_at, metadata)")
+			.doesNotContain("WHEN MATCHED")
+			.doesNotContain("UPDATE");
+		assertThat(sql.chars().filter(c -> c == '?').count()).isEqualTo(4);
+	}
+
+	@Test
+	void db2CastsEveryParameterOfTheMergeSource() {
+		// Db2 cannot infer the type of an untyped parameter in a select list
+		String sql = new Db2JdbcSessionRepositoryDialect().getUpsertSessionSql();
+		assertThat(sql).contains("CAST(? AS VARCHAR(255)) AS id")
+			.contains("CAST(? AS TIMESTAMP(6)) AS created_at")
+			.contains("CAST(? AS TIMESTAMP(6)) AS expires_at")
+			.contains("CAST(? AS CLOB(1G)) AS metadata");
+	}
+
+	@Test
+	void db2UsesDefaultKeywordPredicate() {
+		JdbcSessionRepositoryDialect dialect = new Db2JdbcSessionRepositoryDialect();
+		assertThat(dialect.getKeywordPredicate())
+			.isEqualTo("LOWER(COALESCE(e.message_content, '')) LIKE LOWER(?) ESCAPE '!'");
+		assertThat(dialect.toKeywordParameter("100%_done!")).isEqualTo("%100!%!_done!!%");
 	}
 
 	@Test

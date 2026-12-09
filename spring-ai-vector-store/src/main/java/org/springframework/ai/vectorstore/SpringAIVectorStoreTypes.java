@@ -32,6 +32,8 @@ public final class SpringAIVectorStoreTypes {
 
 	public static final String CHROMA = "chroma";
 
+	public static final String DB2 = "db2";
+
 	public static final String ELASTICSEARCH = "elasticsearch";
 
 	public static final String GEMFIRE = "gemfire";

@@ -51,6 +51,12 @@ public enum VectorStoreProvider {
 	 * Vector store provided by Couchbase.
 	 */
 	COUCHBASE("couchbase"),
+
+	/**
+	 * Vector store provided by IBM Db2.
+	 */
+	DB2("db2"),
+
 	/**
 	 * Vector store provided by Elasticsearch.
 	 */
