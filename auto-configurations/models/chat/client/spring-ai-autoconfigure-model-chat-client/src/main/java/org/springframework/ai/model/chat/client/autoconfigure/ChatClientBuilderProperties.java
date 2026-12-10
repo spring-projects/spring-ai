@@ -35,11 +35,6 @@ public class ChatClientBuilderProperties {
 
 	public static final String CONFIG_PREFIX = "spring.ai.chat.client";
 
-	/**
-	 * Enable chat client builder.
-	 */
-	private boolean enabled = true;
-
 	private final Observations observations = new Observations();
 
 	private final ToolCalling toolCalling = new ToolCalling();
@@ -50,14 +45,6 @@ public class ChatClientBuilderProperties {
 
 	public ToolCalling getToolCalling() {
 		return this.toolCalling;
-	}
-
-	public boolean isEnabled() {
-		return this.enabled;
-	}
-
-	public void setEnabled(boolean enabled) {
-		this.enabled = enabled;
 	}
 
 	public static class ToolCalling {
