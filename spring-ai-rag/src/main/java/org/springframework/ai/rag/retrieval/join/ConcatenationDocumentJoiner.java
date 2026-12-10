@@ -18,6 +18,7 @@ package org.springframework.ai.rag.retrieval.join;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -55,7 +56,8 @@ public class ConcatenationDocumentJoiner implements DocumentJoiner {
 			.stream()
 			.flatMap(List::stream)
 			.flatMap(List::stream)
-			.collect(Collectors.toMap(Document::getId, Function.identity(), (existing, duplicate) -> existing))
+			.collect(Collectors.toMap(Document::getId, Function.identity(), (existing, duplicate) -> existing,
+					LinkedHashMap::new))
 			.values()
 			.stream()
 			.sorted(Comparator.comparingDouble((Document doc) -> doc.getScore() != null ? doc.getScore() : 0.0)

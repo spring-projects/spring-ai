@@ -16,9 +16,11 @@
 
 package org.springframework.ai.rag.retrieval.join;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -113,6 +115,33 @@ class ConcatenationDocumentJoinerTests {
 		assertThat(result).hasSize(5);
 		assertThat(result).extracting(Document::getId).containsExactly("4", "2", "1", "5", "3");
 		//@formatter:on
+	}
+
+	@Test
+	void whenDocumentsHaveNoScoreThenRetrievalOrderIsPreserved() {
+		DocumentJoiner documentJoiner = new ConcatenationDocumentJoiner();
+		List<String> ids = IntStream.rangeClosed(1, 40).mapToObj(i -> "doc-" + i).toList();
+		List<Document> retrieved = ids.stream().map(id -> Document.builder().id(id).text(id).build()).toList();
+		Map<Query, List<List<Document>>> documentsForQuery = Map.of(new Query("test"), List.of(retrieved));
+
+		List<Document> result = documentJoiner.apply(documentsForQuery);
+
+		assertThat(result).extracting(Document::getId).containsExactlyElementsOf(ids);
+	}
+
+	@Test
+	void whenDocumentsHaveEqualScoresThenRetrievalOrderIsPreservedAndDuplicatesDropped() {
+		DocumentJoiner documentJoiner = new ConcatenationDocumentJoiner();
+		List<String> ids = IntStream.rangeClosed(1, 40).mapToObj(i -> "doc-" + i).toList();
+		List<Document> retrieved = new ArrayList<>(
+				ids.stream().map(id -> Document.builder().id(id).text(id).score(0.5).build()).toList());
+		retrieved.add(Document.builder().id(ids.get(0)).text("duplicate").score(0.5).build());
+		Map<Query, List<List<Document>>> documentsForQuery = Map.of(new Query("test"), List.of(retrieved));
+
+		List<Document> result = documentJoiner.apply(documentsForQuery);
+
+		assertThat(result).extracting(Document::getId).containsExactlyElementsOf(ids);
+		assertThat(result.get(0).getText()).isEqualTo(ids.get(0));
 	}
 
 }
