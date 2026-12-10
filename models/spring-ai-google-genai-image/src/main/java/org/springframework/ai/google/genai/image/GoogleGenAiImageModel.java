@@ -28,6 +28,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import com.google.genai.Client;
+import com.google.genai.errors.ApiException;
 import com.google.genai.types.Candidate;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
@@ -59,7 +60,9 @@ import org.springframework.ai.image.observation.ImageModelObservationConvention;
 import org.springframework.ai.image.observation.ImageModelObservationDocumentation;
 import org.springframework.ai.model.ModelOptionsUtils;
 import org.springframework.ai.observation.conventions.AiProvider;
+import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.ai.retry.RetryUtils;
+import org.springframework.ai.retry.TransientAiException;
 import org.springframework.core.retry.RetryTemplate;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
@@ -145,8 +148,14 @@ public class GoogleGenAiImageModel implements ImageModel {
 					throw new IllegalArgumentException("ImagePrompt must contain at least one non-empty message");
 				}
 
-				final GenerateContentResponse imagesResponse = RetryUtils.execute(this.retryTemplate,
-						() -> this.genAiClient.models.generateContent(modelName, contents, config));
+				final GenerateContentResponse imagesResponse = RetryUtils.execute(this.retryTemplate, () -> {
+					try {
+						return this.genAiClient.models.generateContent(modelName, contents, config);
+					}
+					catch (ApiException ex) {
+						throw toAiException(ex);
+					}
+				});
 
 				final List<Candidate> candidates = Optional.ofNullable(imagesResponse)
 					.map(GenerateContentResponse::candidates)
@@ -193,6 +202,19 @@ public class GoogleGenAiImageModel implements ImageModel {
 	}
 
 	// Private methods
+
+	/**
+	 * Map a Google GenAI API error to the exception this module's retry template acts on,
+	 * so that {@code spring.ai.retry.*} applies to the Gemini API: a timeout, a rate
+	 * limit or a server error may succeed later, any other error may not, in particular
+	 * an invalid request or a rejected API key. The message keeps the HTTP status code
+	 * and status name of the error, and the error itself stays the cause.
+	 */
+	private static RuntimeException toAiException(ApiException ex) {
+		String message = "Failed to generate the image: " + ex.code() + " " + ex.status() + " " + ex.message();
+		boolean transientError = ex.code() == 408 || ex.code() == 429 || ex.code() >= 500;
+		return transientError ? new TransientAiException(message, ex) : new NonTransientAiException(message, ex);
+	}
 
 	private static Stream<ImageGeneration> candidateToImageGenerations(Candidate candidate) {
 		final List<Part> parts = candidate.content().flatMap(Content::parts).orElse(List.of());
