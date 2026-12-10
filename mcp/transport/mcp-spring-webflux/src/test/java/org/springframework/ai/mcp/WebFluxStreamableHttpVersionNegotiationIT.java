@@ -22,17 +22,22 @@ import java.util.Map;
 import java.util.function.BiFunction;
 
 import io.modelcontextprotocol.client.McpClient;
+import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpServerFeatures;
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
+import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.ProtocolVersions;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import reactor.core.publisher.Mono;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
 
@@ -48,6 +53,7 @@ import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerResponse;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class WebFluxStreamableHttpVersionNegotiationIT {
 
@@ -142,6 +148,8 @@ class WebFluxStreamableHttpVersionNegotiationIT {
 		finally {
 			client.closeGracefully();
 		}
+
+		assertDeleteUsesNegotiatedVersion();
 	}
 
 	@Test
@@ -178,6 +186,65 @@ class WebFluxStreamableHttpVersionNegotiationIT {
 		finally {
 			client.closeGracefully();
 		}
+
+		assertDeleteUsesNegotiatedVersion();
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void closesWithNegotiatedVersionImmediatelyAfterInitialization(boolean graceful) {
+		WebClientStreamableHttpTransport transport = WebClientStreamableHttpTransport
+			.builder(WebClient.builder().baseUrl("http://127.0.0.1:" + this.port))
+			.supportedProtocolVersions(List.of(ProtocolVersions.MCP_2025_11_25, "2263-03-18"))
+			.build();
+		McpSyncClient client = McpClient.sync(transport).initializationTimeout(Duration.ofSeconds(10)).build();
+
+		try {
+			client.initialize();
+			if (graceful) {
+				client.closeGracefully();
+			}
+			else {
+				client.close();
+			}
+			Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(this::assertDeleteUsesNegotiatedVersion);
+		}
+		finally {
+			client.closeGracefully();
+		}
+	}
+
+	@Test
+	void closesWithNegotiatedVersionWhenInitializedNotificationFails() {
+		WebClient.Builder builder = WebClient.builder()
+			.baseUrl("http://127.0.0.1:" + this.port)
+			.filter((request, next) -> {
+				if (request.method().equals(HttpMethod.POST)
+						&& request.headers().getFirst(HttpHeaders.MCP_SESSION_ID) != null) {
+					return Mono.error(new IllegalStateException("Initialized notification failed"));
+				}
+				return next.exchange(request);
+			});
+		WebClientStreamableHttpTransport transport = WebClientStreamableHttpTransport.builder(builder)
+			.supportedProtocolVersions(List.of(ProtocolVersions.MCP_2025_11_25, "2263-03-18"))
+			.build();
+		McpSyncClient client = McpClient.sync(transport).initializationTimeout(Duration.ofSeconds(10)).build();
+
+		try {
+			assertThatThrownBy(client::initialize).hasRootCauseMessage("Initialized notification failed");
+		}
+		finally {
+			client.closeGracefully();
+		}
+
+		assertDeleteUsesNegotiatedVersion();
+	}
+
+	private void assertDeleteUsesNegotiatedVersion() {
+		assertThat(this.recordingFilterFunction.getCalls()).filteredOn(call -> call.method().equals(HttpMethod.DELETE))
+			.singleElement()
+			.satisfies(call -> assertThat(call.headers()).containsEntry("mcp-protocol-version",
+					ProtocolVersions.MCP_2025_11_25));
 	}
 
 }

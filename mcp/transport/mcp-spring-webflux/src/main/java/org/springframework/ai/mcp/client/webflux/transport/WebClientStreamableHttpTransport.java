@@ -21,8 +21,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -128,6 +130,8 @@ public final class WebClientStreamableHttpTransport implements McpClientTranspor
 
 	private final String latestSupportedProtocolVersion;
 
+	private final Map<String, String> sessionProtocolVersions = new ConcurrentHashMap<>();
+
 	private WebClientStreamableHttpTransport(McpJsonMapper jsonMapper, WebClient.Builder webClientBuilder,
 			String endpoint, boolean resumableStreams, boolean openConnectionOnStartup,
 			List<String> supportedProtocolVersions) {
@@ -177,14 +181,16 @@ public final class WebClientStreamableHttpTransport implements McpClientTranspor
 				: this.webClient.delete()
 					.uri(this.endpoint)
 					.header(HttpHeaders.MCP_SESSION_ID, sessionId)
-					.header(HttpHeaders.PROTOCOL_VERSION, this.latestSupportedProtocolVersion)
+					.header(HttpHeaders.PROTOCOL_VERSION,
+							this.sessionProtocolVersions.getOrDefault(sessionId, this.latestSupportedProtocolVersion))
 					.retrieve()
 					.toBodilessEntity()
 					.onErrorComplete(e -> {
 						logger.warn("Got error when closing transport", e);
 						return true;
 					})
-					.then();
+					.then()
+					.doFinally(signal -> this.sessionProtocolVersions.remove(sessionId));
 		return new DefaultMcpTransportSession(onClose);
 	}
 
@@ -331,6 +337,12 @@ public final class WebClientStreamableHttpTransport implements McpClientTranspor
 
 			if (ClosedMcpTransportSession.INSTANCE.equals(transportSession)) {
 				throw new McpTransportSessionClosedException();
+			}
+			// Close may run without the caller's Reactor context. Remember the negotiated
+			// version before sending, including when the initialized notification fails.
+			String protocolVersion = sink.contextView().getOrDefault(McpAsyncClient.NEGOTIATED_PROTOCOL_VERSION, null);
+			if (protocolVersion != null) {
+				transportSession.sessionId().ifPresent(id -> this.sessionProtocolVersions.put(id, protocolVersion));
 			}
 			if (logger.isDebugEnabled()) {
 				logger.debug("Sending message " + message);
