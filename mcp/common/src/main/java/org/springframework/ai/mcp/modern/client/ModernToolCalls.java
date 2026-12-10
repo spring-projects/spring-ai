@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import io.modelcontextprotocol.modern.McpSchema.CallToolResult;
+import io.modelcontextprotocol.modern.McpSchema.Content;
 import io.modelcontextprotocol.modern.McpSchema.MetaKeys;
 import io.modelcontextprotocol.modern.McpSchema.Tool;
 import org.jspecify.annotations.Nullable;
@@ -105,11 +106,13 @@ final class ModernToolCalls {
 	 * @return the text for the model
 	 */
 	static String toModelResponse(CallToolResult result) {
+		// Keep the element type so Jackson writes the subtype discriminator.
+		Content[] content = result.content().toArray(Content[]::new);
 		if (result.structuredContent() == null) {
-			return jsonHelper.toJson(result.content());
+			return jsonHelper.toJson(content);
 		}
 		Map<String, Object> response = new LinkedHashMap<>();
-		response.put("content", result.content());
+		response.put("content", content);
 		response.put("structuredContent", result.structuredContent());
 		return jsonHelper.toJson(response);
 	}
