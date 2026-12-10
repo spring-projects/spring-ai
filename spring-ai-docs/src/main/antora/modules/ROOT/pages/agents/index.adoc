@@ -1,5 +1,6 @@
 [[agents]]
 = Agents
+:page-aliases: agents/patterns.adoc, api/effective-agents.adoc
 
 ++++
 <style>@media (max-width: 640px) { .doc .imageblock.agent-loop { float: none; } }</style>
@@ -12,12 +13,16 @@ An agent is an application in which the model decides what to do next: it calls 
 In https://simonwillison.net/2025/Sep/18/agents/[Simon Willison's definition], an LLM agent runs tools in a loop to achieve a goal.
 
 Each step of the loop assembles the context, lets the model choose an action, observes the result, and assembles the context for the next step.
-In Spring AI, the brain is the chat model behind a `ChatClient`, and the body is its xref:tools/index.adoc[tools] and xref:tools/mcp.adoc[MCP tools].
-The xref:tools/loop.adoc[tool calling loop] runs the loop and ends it when the model answers without asking for a tool, and xref:memory/session/index.adoc[session memory] keeps the context across requests.
+In Spring AI, the brain is a xref:models/chat.adoc[chat model], the body is its xref:tools/index.adoc[tools] and xref:tools/mcp.adoc[MCP tools], and xref:memory/session/index.adoc[session memory] keeps the context across requests.
 
 ++++
 <div style="clear: both"></div>
 ++++
+
+Spring AI provides two ways to build an agent, which share the same models, tools, MCP clients and session memory, and work together:
+
+* The xref:chatclient/index.adoc[`ChatClient`], the stable fluent API of Spring AI: its tool calling loop and its advisors form the agent, see xref:agents/chat-client.adoc[Agent with ChatClient].
+* `Agent<I, O>`, a type-safe abstraction for any kind of agent, incubating and planned for Spring AI 3.0: a `ModelGraphAgent` builds an agent as a graph, and a `GraphAgent` composes agents, see xref:agents/foundations.adoc[Agentic Foundations].
 
 [[agent-harness]]
 == The Agent Harness
@@ -27,103 +32,60 @@ What turns it into an agent is the _harness_ around it: in the words of LangChai
 In short, Agent = Model + Harness.
 The harness runs the loop, gives the model its tools, manages its context and memory, checks what goes in and out, and records what happened.
 
-For an agent built on a `ChatClient`, the backbone of the harness is the client's xref:advisors/index.adoc[advisor chain].
-Every call runs through the chain, and only its last advisor calls the model: every other advisor is part of the harness.
-The chain also connects the harness to what lies outside it, such as tools, MCP servers, the session store and vector stores.
+Spring AI lets you build the harness of an agent with either a `ChatClient` or a `ModelGraphAgent`:
 
-image::spring-ai-agent-harness.svg["Agent = Model + Harness: the advisor chain of a ChatClient and what it calls form the harness, and the chat model is outside it",700,opts=inline]
-
-Building an agent on a `ChatClient` therefore means choosing its advisors and its tools.
-The following table maps the responsibilities of a harness to Spring AI:
-
-[cols="2,5", options="header"]
+[cols="1,3,3", options="header"]
 |===
-| Harness responsibility | In Spring AI
+| | `ChatClient` | `ModelGraphAgent`
 
-| The loop
-| The xref:tools/loop.adoc[tool calling loop], run by `ToolCallingAdvisor`, executes the tools the model asks for and sends the results back, until the model answers without asking for a tool.
+| Status
+| Stable.
+| Incubating, planned for Spring AI 3.0.
 
-| Tools
-| xref:tools/defining.adoc[Tools] defined as Java methods, and xref:tools/mcp.adoc[MCP tools] provided by MCP servers.
-xref:tools/tool-search.adoc[Tool search] keeps the prompt small when an agent has many tools.
+| The harness
+| The xref:advisors/index.adoc[advisor chain] of the client, around a xref:tools/loop.adoc[tool calling loop] driven by the model.
+| A graph in which each model call and each tool execution is a step, next to deterministic steps and pauses for a person.
 
-| Context and memory
-| xref:memory/session/index.adoc[Session memory] keeps the conversation, including tool calls, across requests, xref:memory/session/compaction.adoc[compacts] it when it grows, and lets the model xref:memory/session/recall.adoc[search] it.
+| Input and output
+| A prompt, and text or xref:structured-output/index.adoc[structured output].
+| Typed, like Java records or Kotlin data classes.
 
-| Hooks
-| xref:advisors/custom.adoc[Your own advisors], which run around every call, or around every round of the loop, depending on their order.
+| Extended with
+| Advisors.
+| Nodes of the graph, and xref:agents/foundations.adoc#features[features].
 
-| Permissions
-| xref:tools/confirmation.adoc[Tool call confirmation] pauses the loop so that a person can approve a tool call.
+| Choose it for
+| An agent whose loop is driven by the model, from an assistant to a coding agent, extended with advisors.
+| An agent whose steps you control: a required first step, a check of the final answer, a person approving an action, or a different prompt for each stage.
 
-| Guardrails and verification
-| xref:resilience/guardrails.adoc[Guardrails] check the input with `SafeGuardAdvisor`, or the input and the answer with a decision or moderation model.
-xref:structured-output/validation.adoc[Schema validation] calls the model again when an answer does not match its schema.
-xref:advisors/recursive.adoc[Recursive advisors], the mechanism behind schema validation, are available for your own self-correcting loops.
-
-| Hand-off between steps
-| xref:structured-output/index.adoc[Structured output] lets one step hand typed data to the next.
-
-| Recording
-| xref:observability/index.adoc[Observability]: each advisor and each tool call is a span in the trace of the call.
-
-| Agent Skills, file system, shell, sandbox, sub-agents, long-term memory
-| *Community:* xref:agents/agent-utils.adoc[Spring AI Agent Utils], described in the next section.
+| Learn more
+| xref:agents/chat-client.adoc[Agent with ChatClient]
+| xref:agents/graph.adoc[Agent as a Graph]
 |===
 
-[[ready-made-agent-blocks]]
-== Ready-Made Agentic Blocks
+The `ChatClient` is not replaced by `Agent<I, O>`: it remains the stable way to build an agent, and `ChatClientAgent` exposes it as an `Agent<I, O>`, so that it composes with other agents.
+The community xref:agents/agent-utils.adoc[Spring AI Agent Utils] library adds ready-made tools, like file, shell and Agent Skills tools, which work with both.
 
-.Community: Spring AI Agent Utils
-[TIP]
-====
-xref:agents/agent-utils.adoc[Spring AI Agent Utils] is a good place to start when you build an agent today.
-It is a community-maintained library of agentic blocks that you add to a `ChatClient`: its tools are ordinary Spring AI tools, and its advisors are ordinary advisors.
-====
+[[composing-agents]]
+== Composing Agents
 
-Agent Utils brings the capabilities of coding agents such as Claude Code to Java applications:
+An agent can hand a part of its task to a subagent, which works with its own model, tools and instructions, and returns its output:
 
-* File, code search, shell and web tools, and task lists that let the model plan and track its work.
-* xref:agents/agent-utils.adoc#_agent_skills[Agent Skills]: instructions, scripts and reference files that the model loads only when a task needs them.
-* xref:agents/agent-utils.adoc#_long_term_memory[Long-term memory] that keeps facts across conversations and consolidates them in the background.
-* xref:agents/agent-utils.adoc#_sub_agents[Sub-agents] with their own context window, run locally or through A2A.
-* Sandboxed execution, and xref:agents/agent-utils.adoc#_stopping_and_observing_the_loop[control of the loop]: stop a running agent and observe every tool call.
+* A `GraphAgent` runs subagents as the steps of a graph, like a `ChatClient` wrapped in a `ChatClientAgent` followed by a `ModelGraphAgent`.
+It is the way to go for most use cases, since the order of the steps is deterministic and each step is typed, see xref:agents/subagents.adoc#graph-agent[GraphAgent].
+* Any `Agent<I, O>` can also be called as a tool, by a `ChatClient` as well as by a `ModelGraphAgent`, when the model decides when to delegate, see xref:agents/subagents.adoc#subagents-as-tools[Agent as a Tool].
 
-xref:agents/agent-utils.adoc#_a_minimal_coding_agent[A Minimal Coding Agent] puts them together in a few lines.
+Agents also work with agents built with other frameworks or languages, through open protocols: MCP for their tools, A2A for other agents, and ACP for the editors and command-line clients that drive them, see xref:agents/protocols.adoc[Protocols].
 
-[[workflow-pattern-examples]]
-== Workflow Pattern Examples
+[[in-this-section]]
+== In This Section
 
-Anthropic's https://www.anthropic.com/research/building-effective-agents[Building Effective Agents] describes five workflow patterns: chain, routing, parallelization, orchestrator-workers and evaluator-optimizer.
-xref:agents/patterns.adoc[Workflow Pattern Examples] shows how to apply each of them with a `ChatClient`.
-The examples are a starting point for learning the patterns, with their code in the https://github.com/spring-projects/spring-ai-examples/tree/main/agentic-patterns[spring-ai-examples] repository, not a library to add to an application.
-
-[[agent-protocols]]
-== Agents and Protocols
-
-An agent rarely works alone.
-Three open protocols connect it to the rest of the system: to its tools, to other agents, and to the editor or command line that a person works in.
-
-image::spring-ai-agentic-protocols.svg[An agent client talks ACP to several agents; the agents talk A2A to each other and MCP to their MCP servers,760]
-
-[cols="1,2,3", options="header"]
-|===
-| Protocol | Connects | In Spring AI
-
-| xref:mcp/index.adoc[Model Context Protocol (MCP)]
-| An agent and its tools, resources and prompts.
-| Part of Spring AI: MCP clients and servers, for both generations of the protocol.
-
-| https://a2a-protocol.org/[Agent2Agent (A2A)]
-| An agent and other agents, whatever framework or language they are built with.
-| The community project xref:integrations/community/index.adoc#a2a[Spring AI A2A] exposes a `ChatClient` agent as an A2A server.
-
-| https://agentclientprotocol.com[Agent Client Protocol (ACP)]
-| An editor or command-line client and the agents it drives.
-| Community projects: xref:integrations/community/index.adoc#acp[ACP Spring Boot Autoconfiguration] makes a Spring AI agent an ACP server, and the xref:integrations/community/index.adoc#acp-harness-client[Spring AI ACP Harness Client] lets a Spring application drive coding agents that speak ACP.
-|===
-
-The agents in the diagram can be Spring AI applications or agents built with other stacks: the protocols are what lets them work together.
+* xref:agents/chat-client.adoc[Agent with ChatClient]
+* xref:agents/foundations.adoc[Agentic Foundations]
+* xref:agents/graph.adoc[Agent as a Graph]
+* xref:agents/subagents.adoc[Subagents]
+* xref:agents/protocols.adoc[Protocols]
+* xref:agents/agent-utils.adoc[Agent Utils (Community)]
 
 == Workshops
 
