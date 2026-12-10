@@ -117,7 +117,7 @@ public interface PromptMetadata extends Iterable<PromptMetadata.PromptFilterMeta
 
 		/**
 		 * Index of the prompt filter metadata contained in the AI response.
-		 * @return an {@link Integer index} fo the prompt filter metadata contained in the
+		 * @return an {@link Integer index} of the prompt filter metadata contained in the
 		 * AI response.
 		 */
 		int getPromptIndex();
