@@ -160,6 +160,8 @@
 **** xref:integrations/models/jinfer/speech.adoc[Text to Speech]
 **** xref:integrations/models/jinfer/transcription.adoc[Transcription]
 **** xref:integrations/models/jinfer/decision.adoc[Decision]
+*** xref:integrations/models/jitllm/index.adoc[jitLLM (Community)]
+**** xref:integrations/models/jitllm/chat.adoc[Chat]
 *** xref:integrations/models/openai-compatible/index.adoc[OpenAI-Compatible Endpoints]
 **** xref:integrations/models/openai-compatible/groq.adoc[Groq]
 **** xref:integrations/models/openai-compatible/nvidia.adoc[NVIDIA]
