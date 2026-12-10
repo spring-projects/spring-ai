@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import io.modelcontextprotocol.client.McpSyncClient;
+import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpAsyncServerExchange;
 import io.modelcontextprotocol.server.McpServerFeatures.AsyncToolSpecification;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
@@ -37,6 +38,7 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import org.junit.jupiter.api.Test;
 import reactor.test.StepVerifier;
 
+import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.DefaultToolDefinition;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -479,6 +481,22 @@ class ToolUtilsTests {
 		assertThatThrownBy(() -> McpToolUtils.getToolCallbacksFromSyncClients(mockClient1, mockClient2))
 			.isInstanceOf(IllegalStateException.class)
 			.hasMessageContaining("Multiple tools with the same name");
+	}
+
+	@Test
+	void getMcpExchangeShouldReturnExchangeFromToolContext() {
+		McpSyncServerExchange exchange = mock(McpSyncServerExchange.class);
+		ToolContext toolContext = new ToolContext(Map.of(McpToolUtils.TOOL_CONTEXT_MCP_EXCHANGE_KEY, exchange));
+
+		assertThat(McpToolUtils.getMcpExchange(toolContext)).containsSame(exchange);
+	}
+
+	@Test
+	void getMcpExchangeShouldReturnEmptyForStatelessTransportContext() {
+		ToolContext toolContext = new ToolContext(
+				Map.of(McpToolUtils.TOOL_CONTEXT_MCP_EXCHANGE_KEY, McpTransportContext.EMPTY));
+
+		assertThat(McpToolUtils.getMcpExchange(toolContext)).isEmpty();
 	}
 
 }
