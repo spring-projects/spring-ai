@@ -40,6 +40,7 @@ import org.springframework.ai.reader.markdown.config.MarkdownDocumentReaderConfi
 import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
+import org.springframework.util.AntPathMatcher;
 import org.springframework.util.Assert;
 
 /**
@@ -52,6 +53,8 @@ import org.springframework.util.Assert;
  * @author Soby Chacko
  */
 public class MarkdownDocumentReader implements DocumentReader {
+
+	private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
 
 	/**
 	 * The resources read by this document reader.
@@ -128,7 +131,11 @@ public class MarkdownDocumentReader implements DocumentReader {
 	}
 
 	private static boolean isPattern(String location) {
-		return location.startsWith(ResourcePatternResolver.CLASSPATH_ALL_URL_PREFIX) || location.contains("*");
+		if (location.startsWith(ResourcePatternResolver.CLASSPATH_ALL_URL_PREFIX)) {
+			return true;
+		}
+		int prefixEnd = location.indexOf(':') + 1;
+		return PATH_MATCHER.isPattern(location.substring(prefixEnd));
 	}
 
 	/**

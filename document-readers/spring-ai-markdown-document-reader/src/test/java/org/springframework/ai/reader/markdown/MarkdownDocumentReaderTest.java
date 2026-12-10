@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.reader.markdown.config.MarkdownDocumentReaderConfig;
@@ -84,12 +86,27 @@ class MarkdownDocumentReaderTest {
 
 		List<Document> documents = reader.get();
 
-		assertThat(documents).hasSize(2);
+		// blockquote.md has a paragraph and a blockquote, which is a separate document
+		// with the default configuration
+		assertThat(documents).hasSize(2)
+			.extracting(Document::getMetadata, Document::getText)
+			.containsOnly(tuple(Map.of(),
+					"Lorem ipsum dolor sit amet, consectetur adipiscing elit. Curabitur diam eros, laoreet sit amet cursus vitae, varius sed nisi. Cras sit amet quam quis velit commodo porta consectetur id nisi. Phasellus tincidunt pulvinar augue."),
+					tuple(Map.of("category", "blockquote"),
+							"Proin vel laoreet leo, sed luctus augue. Sed et ligula commodo, commodo lacus at, consequat turpis. Maecenas eget sapien odio. Maecenas urna lectus, pellentesque in accumsan aliquam, congue eu libero. Ut rhoncus nec justo a porttitor. Pellentesque auctor pharetra eros, viverra sodales lorem aliquet id. Curabitur semper nisi vel sem interdum suscipit."));
 	}
 
 	@Test
 	void testStringLocationRejectsPattern() {
 		assertThatIllegalArgumentException().isThrownBy(() -> new MarkdownDocumentReader("classpath:/dir-test-1/*.md"))
+			.withMessageContaining("ResourcePatternResolver");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "classpath:/dir-test-1/**/blockquote.md", "classpath:/dir-test-1/blockquote.?d",
+			"file:/tmp/*.md", "classpath:/{dir}/blockquote.md" })
+	void testStringLocationRejectsOtherPatterns(String location) {
+		assertThatIllegalArgumentException().isThrownBy(() -> new MarkdownDocumentReader(location))
 			.withMessageContaining("ResourcePatternResolver");
 	}
 
