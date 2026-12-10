@@ -25,6 +25,8 @@ import java.util.Optional;
 
 import com.google.genai.Client;
 import com.google.genai.Models;
+import com.google.genai.errors.ClientException;
+import com.google.genai.errors.ServerException;
 import com.google.genai.types.Blob;
 import com.google.genai.types.Candidate;
 import com.google.genai.types.Content;
@@ -49,6 +51,7 @@ import org.springframework.ai.image.ImagePrompt;
 import org.springframework.ai.image.ImageResponse;
 import org.springframework.ai.image.ImageResponseMetadata;
 import org.springframework.ai.image.observation.ImageModelObservationConvention;
+import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.ai.retry.RetryUtils;
 import org.springframework.ai.retry.TransientAiException;
 import org.springframework.core.retry.RetryListener;
@@ -644,6 +647,54 @@ public class GoogleGenAiImageRetryTests {
 		// Should not throw; the internal field is updated
 		this.imageModel.setObservationConvention(convention);
 		assertThat(this.imageModel).isNotNull();
+	}
+
+	@Test
+	public void googleGenAiImageSdkServerErrorIsRetried() {
+		GenerateContentResponse mockResponse = buildMockResponse();
+
+		given(this.mockModels.generateContent(anyString(), anyList(), any(GenerateContentConfig.class)))
+			.willThrow(new ServerException(503, "UNAVAILABLE", "The model is overloaded"))
+			.willReturn(mockResponse);
+
+		var options = GoogleGenAiImageOptions.builder().model("model").build();
+		ImageResponse result = this.imageModel
+			.call(new ImagePrompt("A light cream colored mini golden doodle", options));
+
+		assertThat(result.getResults()).hasSize(1);
+		assertThat(this.retryListener.onSuccessRetryCount).isEqualTo(1);
+		verify(this.mockModels, times(2)).generateContent(anyString(), anyList(), any(GenerateContentConfig.class));
+	}
+
+	@Test
+	public void googleGenAiImageSdkRateLimitErrorIsRetried() {
+		GenerateContentResponse mockResponse = buildMockResponse();
+
+		given(this.mockModels.generateContent(anyString(), anyList(), any(GenerateContentConfig.class)))
+			.willThrow(new ClientException(429, "RESOURCE_EXHAUSTED", "Too many requests"))
+			.willReturn(mockResponse);
+
+		var options = GoogleGenAiImageOptions.builder().model("model").build();
+		ImageResponse result = this.imageModel
+			.call(new ImagePrompt("A light cream colored mini golden doodle", options));
+
+		assertThat(result.getResults()).hasSize(1);
+		verify(this.mockModels, times(2)).generateContent(anyString(), anyList(), any(GenerateContentConfig.class));
+	}
+
+	@Test
+	public void googleGenAiImageSdkClientErrorIsNotRetried() {
+		given(this.mockModels.generateContent(anyString(), anyList(), any(GenerateContentConfig.class)))
+			.willThrow(new ClientException(400, "INVALID_ARGUMENT", "The prompt is not supported"));
+
+		var options = GoogleGenAiImageOptions.builder().model("model").build();
+		assertThatThrownBy(
+				() -> this.imageModel.call(new ImagePrompt("A light cream colored mini golden doodle", options)))
+			.isInstanceOf(NonTransientAiException.class)
+			.hasMessageContaining("400")
+			.hasCauseInstanceOf(ClientException.class);
+
+		verify(this.mockModels, times(1)).generateContent(anyString(), anyList(), any(GenerateContentConfig.class));
 	}
 
 	// ======= Helper methods =======
