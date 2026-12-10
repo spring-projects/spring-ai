@@ -296,7 +296,8 @@ Because it is a graph, it is a building block:
 
 * Used as the graph of an agent, it gives the classic loop.
 * Embedded as a subgraph, as in the trip assistant, it is one step among others.
-* Since the next node sees the complete output of the previous one, a guardrail after the loop is a node that checks the final answer, before anything leaves the graph.
+* Since the next node sees the complete output of the previous one, a guardrail after the loop is a node that checks the final answer before it becomes the output of the run.
+With model streaming, the consumer of the events has already received its deltas, which are a preview.
 
 If you need something the loop doesn't do, write it in a node with `call(..)` and `executeToolCalls(..)`, and compose it the same way.
 

@@ -1,9 +1,9 @@
 [[agentic-foundations]]
-= Agentic Foundations
+= Agent<I, O> (Incubating)
 
 include::partial$incubating-note.adoc[]
 
-The agentic foundations of Spring AI are built on `Agent<I, O>`, a type-safe abstraction for any kind of agent, for Java and Kotlin, typed by its input and its output, like Java records, Kotlin data classes or `String`:
+`Agent<I, O>` is a type-safe abstraction for any kind of agent, for Java and Kotlin, typed by its input and its output, like Java records, Kotlin data classes or `String`:
 
 [tabs]
 ======
@@ -143,6 +143,8 @@ agent.run("Weather in Paris?").use { run ->
 ======
 
 `Source` comes from the https://github.com/spring-projects-experimental/stream-source[stream-source] library: reading it blocks the consumer thread, so prefer a virtual thread, and a consumer that stops reading eventually pauses the agent.
+The deltas are a preview: they are published as the model writes them, before an interceptor or a later node has processed the response.
+Content that a guardrail has checked is the output of the run, not its deltas.
 
 `resumeResult(..)` and `resumeRun(..)` resume a run that paused for a person, see <<human-in-the-loop>>.
 

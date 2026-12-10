@@ -31,6 +31,7 @@ xref:tools/tool-search.adoc[Tool search] keeps the prompt small when an agent ha
 
 | Permissions
 | xref:tools/confirmation.adoc[Tool call confirmation] pauses the loop so that a person can approve a tool call.
+With the turn advisors of the community xref:integrations/community/index.adoc#session-extensions[Session Extensions], the pause is kept in the session and resumed on any instance, also after a restart with a durable session repository.
 
 | Guardrails and verification
 | xref:resilience/guardrails.adoc[Guardrails] check the input with `SafeGuardAdvisor`, or the input and the answer with a decision or moderation model.

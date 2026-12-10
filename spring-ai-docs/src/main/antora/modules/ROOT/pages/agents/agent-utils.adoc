@@ -18,7 +18,8 @@ It brings the capabilities of coding agents such as Claude Code to Java applicat
 <<_a_minimal_coding_agent,A Minimal Coding Agent>> puts them together in a few lines.
 
 Spring AI provides the building blocks of an agent, as described in xref:agents/index.adoc[Agents].
-Agent Utils builds on them: its tools are ordinary Spring AI tools, which work with a `ChatClient` as well as with an xref:agents/foundations.adoc[`Agent<I, O>`] like `ModelGraphAgent`, and its advisors are ordinary `ChatClient` advisors.
+Agent Utils builds on them: its tools are ordinary Spring AI tools, and its advisors are ordinary `ChatClient` advisors.
+Agent Utils is built and tested with the `ChatClient`.
 
 == Add the Dependency
 
@@ -162,6 +163,7 @@ The working directory of `ShellTools` only sets where commands start, and does n
 
 WARNING: Shell and file tools let the model act on the machine that runs the application.
 Run the commands in a container with link:{agent-utils-docs}/tools/DockerCliExecBackend/[`DockerCliExecBackend`], and consider xref:tools/confirmation.adoc[Tool Call Confirmation] for tools whose effects a person should approve.
+A `ModelGraphAgent` does not honor tool call confirmation yet: it runs a tool marked `requiresConfirmation` without asking.
 
 To keep the conversation across requests, add xref:memory/session/index.adoc[session memory] to the `ChatClient`, or the xref:agents/foundations.adoc#built-in-features[`SessionFeature`] to the agent.
 The link:https://github.com/spring-ai-community/spring-ai-agent-utils/tree/main/examples/code-agent-demo[code agent demo] is a complete coding assistant with all the tools.

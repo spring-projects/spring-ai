@@ -36,7 +36,7 @@ An agent runs a subagent in two ways:
 == GraphAgent
 
 A `GraphAgent` has no model, tools or instructions: its nodes run subagents, created with `AgentNodes.subAgent(..)`, and its graph decides which one runs next.
-It is the way to compose agents for most use cases, since the order of the steps is deterministic and each step is typed.
+It fits when the steps are known in advance, since the order of the steps is deterministic and each step is typed.
 Its graph is built with the same nodes and edges as the one of a xref:agents/graph.adoc[`ModelGraphAgent`], which can also run subagent nodes to delegate a part of its task.
 Unlike a subgraph, which is a fragment of the same agent, a subagent brings its own model, tools and instructions.
 

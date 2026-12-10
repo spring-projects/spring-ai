@@ -1,6 +1,5 @@
 [[agents]]
 = Agents
-:page-aliases: agents/patterns.adoc, api/effective-agents.adoc
 
 ++++
 <style>@media (max-width: 640px) { .doc .imageblock.agent-loop { float: none; } }</style>
@@ -22,7 +21,7 @@ In Spring AI, the brain is a xref:models/chat.adoc[chat model], the body is its 
 Spring AI provides two ways to build an agent, which share the same models, tools, MCP clients and session memory, and work together:
 
 * The xref:chatclient/index.adoc[`ChatClient`], the stable fluent API of Spring AI: its tool calling loop and its advisors form the agent, see xref:agents/chat-client.adoc[Agent with ChatClient].
-* `Agent<I, O>`, a type-safe abstraction for any kind of agent, incubating and planned for Spring AI 3.0: a `ModelGraphAgent` builds an agent as a graph, and a `GraphAgent` composes agents, see xref:agents/foundations.adoc[Agentic Foundations].
+* `Agent<I, O>`, a type-safe abstraction for any kind of agent, incubating and planned for Spring AI 3.0: a `ModelGraphAgent` builds an agent as a graph, and a `GraphAgent` composes agents, see xref:agents/foundations.adoc[`Agent<I, O>`].
 
 [[agent-harness]]
 == The Agent Harness
@@ -47,15 +46,21 @@ Spring AI lets you build the harness of an agent with either a `ChatClient` or a
 | A graph in which each model call and each tool execution is a step, next to deterministic steps and pauses for a person.
 
 | Input and output
-| A prompt, and text or xref:structured-output/index.adoc[structured output].
-| Typed, like Java records or Kotlin data classes.
+| A prompt as input, and text or typed xref:structured-output/index.adoc[structured output].
+| Typed input and output, like Java records or Kotlin data classes, also between the steps of the graph.
 
 | Extended with
 | Advisors.
 | Nodes of the graph, and xref:agents/foundations.adoc#features[features].
 
+| Durability
+| xref:memory/session/index.adoc[Session memory] keeps the conversation, including tool calls.
+A pause for a xref:tools/confirmation.adoc[tool call confirmation] is kept in the session and resumed on any instance, also after a restart with a durable session repository, with the turn advisors of the community xref:integrations/community/index.adoc#session-extensions[Session Extensions].
+A crashed call is not resumed.
+| With the xref:agents/foundations.adoc#built-in-features[`CheckpointFeature`], a run that paused for a person, or that crashed, resumes after its last completed step when it is run again with the same run id, also after a restart with a durable checkpoint store.
+
 | Choose it for
-| An agent whose loop is driven by the model, from an assistant to a coding agent, extended with advisors.
+| An agent whose loop is driven by the model, from an assistant to a coding agent, extended with advisors like xref:resilience/guardrails.adoc[guardrails], and with xref:tools/confirmation.adoc[tool call confirmation].
 | An agent whose steps you control: a required first step, a check of the final answer, a person approving an action, or a different prompt for each stage.
 
 | Learn more
@@ -64,7 +69,7 @@ Spring AI lets you build the harness of an agent with either a `ChatClient` or a
 |===
 
 The `ChatClient` is not replaced by `Agent<I, O>`: it remains the stable way to build an agent, and `ChatClientAgent` exposes it as an `Agent<I, O>`, so that it composes with other agents.
-The community xref:agents/agent-utils.adoc[Spring AI Agent Utils] library adds ready-made tools, like file, shell and Agent Skills tools, which work with both.
+The community xref:agents/agent-utils.adoc[Spring AI Agent Utils] library adds ready-made tools, like file, shell and Agent Skills tools, and advisors for a `ChatClient`.
 
 [[composing-agents]]
 == Composing Agents
@@ -72,20 +77,28 @@ The community xref:agents/agent-utils.adoc[Spring AI Agent Utils] library adds r
 An agent can hand a part of its task to a subagent, which works with its own model, tools and instructions, and returns its output:
 
 * A `GraphAgent` runs subagents as the steps of a graph, like a `ChatClient` wrapped in a `ChatClientAgent` followed by a `ModelGraphAgent`.
-It is the way to go for most use cases, since the order of the steps is deterministic and each step is typed, see xref:agents/subagents.adoc#graph-agent[GraphAgent].
+It fits when the steps are known in advance, since the order of the steps is deterministic and each step is typed, see xref:agents/subagents.adoc#graph-agent[GraphAgent].
 * Any `Agent<I, O>` can also be called as a tool, by a `ChatClient` as well as by a `ModelGraphAgent`, when the model decides when to delegate, see xref:agents/subagents.adoc#subagents-as-tools[Agent as a Tool].
 
 Agents also work with agents built with other frameworks or languages, through open protocols: MCP for their tools, A2A for other agents, and ACP for the editors and command-line clients that drive them, see xref:agents/protocols.adoc[Protocols].
+
+[[workflow-pattern-examples]]
+== Workflow Pattern Examples
+
+Anthropic's https://www.anthropic.com/research/building-effective-agents[Building Effective Agents] describes five workflow patterns: chain, routing, parallelization, orchestrator-workers and evaluator-optimizer.
+xref:agents/patterns.adoc[Workflow Pattern Examples] shows how to apply each of them with a `ChatClient`.
+The examples are a starting point for learning the patterns, with their code in the https://github.com/spring-projects/spring-ai-examples/tree/main/agentic-patterns[spring-ai-examples] repository, not a library to add to an application.
 
 [[in-this-section]]
 == In This Section
 
 * xref:agents/chat-client.adoc[Agent with ChatClient]
-* xref:agents/foundations.adoc[Agentic Foundations]
+* xref:agents/foundations.adoc[Agent<I, O> (Incubating)]
 * xref:agents/graph.adoc[Agent as a Graph]
 * xref:agents/subagents.adoc[Subagents]
 * xref:agents/protocols.adoc[Protocols]
 * xref:agents/agent-utils.adoc[Agent Utils (Community)]
+* xref:agents/patterns.adoc[Workflow Pattern Examples]
 
 == Workshops
 
