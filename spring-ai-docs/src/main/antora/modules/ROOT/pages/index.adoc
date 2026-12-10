@@ -66,7 +66,7 @@ xref:memory/session/index.adoc[Session memory] stores it as a log of events, com
 | Maps model output to Java types.
 
 | xref:agents/index.adoc[Agents]
-| Combines these blocks into applications in which the model decides what to do next, and into xref:agents/patterns.adoc[workflows] of several model calls.
+| Combines these blocks into applications in which the model decides what to do next, with a xref:agents/chat-client.adoc[`ChatClient`] or with the incubating xref:agents/foundations.adoc[`Agent<I, O>`] API.
 
 | xref:evaluation/index.adoc[Evaluation and testing]
 | Utilities for evaluating generated content and for running models and stores locally in tests.

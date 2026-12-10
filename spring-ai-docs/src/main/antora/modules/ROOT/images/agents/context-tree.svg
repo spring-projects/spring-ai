@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="background:#FFFFFF" viewBox="0 0 900 400" width="900" height="400" role="img" aria-label="Tree of execution contexts">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#34302d"/></marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 17px; fill: #34302d; }
+    .t { font-size: 18px; font-weight: 600; }
+    .m { font-size: 14.5px; fill: #6a6a6a; }
+    .c { font-family: Menlo, Consolas, monospace; font-size: 14.5px; }
+    .n { fill: #f1f8ec; stroke: #6db33f; stroke-width: 2; }
+    .o { fill: #fdf2e3; stroke: #e0903a; stroke-width: 2; }
+    .e { stroke: #34302d; stroke-width: 1.8; fill: none; marker-end: url(#a); }
+  </style>
+  <rect class="n" x="210" y="10" width="480" height="115" rx="10"/>
+  <text class="t" x="450" y="38" text-anchor="middle">Root context</text>
+  <text class="m" x="450" y="60" text-anchor="middle">created when an attempt to run the agent starts,</text>
+  <text class="m" x="450" y="78" text-anchor="middle">ends with that attempt</text>
+  <text class="c" x="450" y="106" text-anchor="middle">conversation · storage · attributes · pipeline</text>
+
+  <path class="e" d="M360,125 L152,195"/>
+  <path class="e" d="M450,125 L450,195"/>
+  <path class="e" d="M540,125 L748,195"/>
+
+  <rect class="n" x="10" y="195" width="285" height="130" rx="10"/>
+  <text class="t" x="152" y="223" text-anchor="middle">Subgraph</text>
+  <text class="c" x="152" y="244" text-anchor="middle">path: forecast/</text>
+  <text class="m" x="152" y="270" text-anchor="middle">a fragment of the same agent</text>
+  <text class="m" x="152" y="289" text-anchor="middle">shares the conversation,</text>
+  <text class="m" x="152" y="308" text-anchor="middle">has its own storage</text>
+
+  <rect class="o" x="307" y="195" width="285" height="130" rx="10"/>
+  <text class="t" x="450" y="223" text-anchor="middle">Subagent</text>
+  <text class="c" x="450" y="244" text-anchor="middle">path: pack/</text>
+  <text class="m" x="450" y="270" text-anchor="middle">another agent: own model and tools</text>
+  <text class="m" x="450" y="289" text-anchor="middle">conversation derived by propagation:</text>
+  <text class="m" x="450" y="308" text-anchor="middle">DELEGATED, FORKED or ISOLATED</text>
+
+  <rect class="o" x="605" y="195" width="285" height="130" rx="10"/>
+  <text class="t" x="748" y="223" text-anchor="middle">Parallel branch</text>
+  <text class="c" x="748" y="244" text-anchor="middle">path: reviews[security]/</text>
+  <text class="m" x="748" y="270" text-anchor="middle">one thread per branch</text>
+  <text class="m" x="748" y="289" text-anchor="middle">conversation FORKED or ISOLATED,</text>
+  <text class="m" x="748" y="308" text-anchor="middle">never merged back</text>
+
+  <text class="m" x="450" y="360" text-anchor="middle">Nested contexts inherit the pipeline and the attributes of their parent.</text>
+  <text class="m" x="450" y="380" text-anchor="middle">Each has its own storage, and its path from the root, empty for the root.</text>
+</svg>

@@ -7,10 +7,18 @@
 include::partial$community-note.adoc[]
 
 link:{agent-utils-docs}/[Spring AI Agent Utils] is a library of ready-made tools and advisors for building agents with Spring AI.
-It brings the capabilities of coding agents such as Claude Code to Java applications: file and shell tools, web search, task lists, Agent Skills, long-term memory, sub-agents and sandboxed execution.
+It brings the capabilities of coding agents such as Claude Code to Java applications:
+
+* File, code search, shell and web tools, and task lists that let the model plan and track its work.
+* <<_agent_skills,Agent Skills>>: instructions, scripts and reference files that the model loads only when a task needs them.
+* <<_questions_to_the_user,Questions to the user>>, which the model asks while it works.
+* <<_long_term_memory,Long-term memory>> that keeps facts across conversations and consolidates them in the background.
+* Sandboxed execution, and <<_stopping_and_observing_the_loop,control of the loop>>: stop a running agent and observe every tool call.
+
+<<_a_minimal_coding_agent,A Minimal Coding Agent>> puts them together in a few lines.
 
 Spring AI provides the building blocks of an agent, as described in xref:agents/index.adoc[Agents].
-Agent Utils builds on them: its tools are ordinary Spring AI tools, and its advisors are ordinary `ChatClient` advisors.
+Agent Utils builds on them: its tools are ordinary Spring AI tools, which work with a `ChatClient` as well as with an xref:agents/foundations.adoc[`Agent<I, O>`] like `ModelGraphAgent`, and its advisors are ordinary `ChatClient` advisors.
 
 == Add the Dependency
 
@@ -44,10 +52,7 @@ Set `spring-ai-agent-utils.version` to the Agent Utils release that supports you
 | Module | Contents
 
 | `spring-ai-agent-utils`
-| The tools, the advisors, Agent Skills, long-term memory and local sub-agents.
-
-| `spring-ai-agent-utils-a2a`
-| Sub-agents that run remotely and are called through the A2A protocol.
+| The tools, the advisors, Agent Skills and long-term memory.
 
 | `spring-ai-agent-utils-docker-cli`
 | An execution backend that runs shell commands inside a Docker container.
@@ -93,10 +98,6 @@ Each Agent Utils release is built against a specific Spring AI version.
 | link:{agent-utils-docs}/tools/AutoMemoryTools/[`AutoMemoryTools`], link:{agent-utils-docs}/tools/AutoMemoryToolsAdvisor/[`AutoMemoryToolsAdvisor`], link:{agent-utils-docs}/tools/AutoDreamService/[`AutoDreamService`], link:{agent-utils-docs}/tools/AutoDreamAdvisor/[`AutoDreamAdvisor`]
 | Keep facts across conversations, and consolidate them in the background.
 
-| Sub-agents
-| link:{agent-utils-docs}/tools/TaskTools/[`TaskTool`], link:{agent-utils-docs}/tools/Subagent/[sub-agent framework]
-| Delegate tasks to specialized agents with their own context window, locally or through A2A.
-
 | Sandboxed execution
 | link:{agent-utils-docs}/tools/WorkspaceAndExecSPI/[`Workspace`, `ExecBackend`], link:{agent-utils-docs}/tools/DockerCliExecBackend/[`DockerCliExecBackend`]
 | Confine the file tools to a directory, and run shell commands in a container.
@@ -108,8 +109,13 @@ Each Agent Utils release is built against a specific Spring AI version.
 
 == A Minimal Coding Agent
 
-The following agent can search, read and change the files of one project, run commands, and keep a task list:
+The following agent can search, read and change the files of one project, run commands, and keep a task list.
+It is built with a `ChatClient`, or with a xref:agents/graph.adoc#model-graph-agent[`ModelGraphAgent`], with the same tools:
 
+[tabs]
+======
+ChatClient::
++
 [source,java]
 ----
 @Bean
@@ -129,13 +135,35 @@ ChatClient codingAgent(ChatClient.Builder chatClientBuilder) {
 }
 ----
 
+ModelGraphAgent::
++
+[source,java]
+----
+@Bean
+Agent<String, String> codingAgent(ChatModel chatModel) {
+    Path project = Path.of("/workspace/project");
+    Workspace workspace = Workspace.local(project);
+
+    return ModelGraphAgent.builder(ToolCallLoop.create(), chatModel)
+        .instructions("You are a coding assistant for the project in " + project + ".")
+        .tools(
+            FileSystemTools.builder().workspace(workspace).build(),
+            GrepTool.builder().workspace(workspace).build(),
+            GlobTool.builder().workspace(workspace).build(),
+            ShellTools.builder().workingDirectory(project).build(),
+            TodoWriteTool.builder().build())
+        .build();
+}
+----
+======
+
 The `Workspace` confines the file and search tools to the project directory.
 The working directory of `ShellTools` only sets where commands start, and does not stop a command from reaching other files.
 
 WARNING: Shell and file tools let the model act on the machine that runs the application.
 Run the commands in a container with link:{agent-utils-docs}/tools/DockerCliExecBackend/[`DockerCliExecBackend`], and consider xref:tools/confirmation.adoc[Tool Call Confirmation] for tools whose effects a person should approve.
 
-To keep the conversation across requests, add xref:memory/session/index.adoc[session memory].
+To keep the conversation across requests, add xref:memory/session/index.adoc[session memory] to the `ChatClient`, or the xref:agents/foundations.adoc#built-in-features[`SessionFeature`] to the agent.
 The link:https://github.com/spring-ai-community/spring-ai-agent-utils/tree/main/examples/code-agent-demo[code agent demo] is a complete coding assistant with all the tools.
 
 == Agent Skills
@@ -149,11 +177,13 @@ In Agent Utils, Agent Skills work with any model, unlike the xref:integrations/m
 [source,java]
 ----
 ChatClient chatClient = chatClientBuilder
-    .defaultToolCallbacks(SkillsTool.builder()
+    .defaultTools(SkillsTool.builder()
         .addSkillsDirectory("skills")
         .build())
     .build();
 ----
+
+`SkillsTool` builds a `ToolCallback`: with a `ModelGraphAgent`, pass it to `toolCallbacks(..)`.
 
 Agent Skills can also be loaded from the classpath and from JAR dependencies, see link:{agent-utils-docs}/tools/SkillsTool/[SkillsTool].
 
@@ -176,32 +206,29 @@ ChatClient chatClient = chatClientBuilder
 
 `AutoDreamService` and `AutoDreamAdvisor` consolidate the memories in the background, after a response has been returned.
 
-== Sub-Agents
+== Questions to the User
 
-A sub-agent works on a task in its own context window, with its own system prompt, tools and model, and returns only the result.
-This keeps the context of the main agent small, and implements the xref:agents/patterns.adoc[orchestrator-workers] pattern.
-
-`TaskTool` lets the main agent delegate to sub-agents:
+`AskUserQuestionTool` lets the model ask the user multiple-choice questions while it works, for example to choose between two approaches before it goes further.
+The application shows the questions and returns the answers with a `QuestionHandler`:
 
 [source,java]
 ----
-ToolCallback taskTool = TaskTool.builder()
-    .subagentTypes(ClaudeSubagentType.builder()
-        .chatClientBuilder("default", chatClientBuilder.clone())
-        .build())
+AskUserQuestionTool askUserQuestionTool = AskUserQuestionTool.builder()
+    .questionHandler(questions -> askTheUser(questions))  // the answers, keyed by question
     .build();
 
 ChatClient chatClient = chatClientBuilder
-    .defaultToolCallbacks(taskTool)
+    .defaultTools(askUserQuestionTool)
     .build();
 ----
 
-Sub-agents can be defined in Markdown files, and the `spring-ai-agent-utils-a2a` module adds remote agents that are called through the A2A protocol.
-See link:{agent-utils-docs}/tools/TaskTools/[Task Tools] and link:{agent-utils-docs}/tools/Subagent/[Subagent Framework].
+Each question has a header and options, and can accept several of them.
+`CommandLineQuestionHandler` asks the questions on the console.
+See link:{agent-utils-docs}/tools/AskUserQuestionTool/[AskUserQuestionTool].
 
 == Stopping and Observing the Loop
 
-The xref:tools/loop.adoc[tool calling loop] runs until the model produces a final answer.
+The xref:tools/loop.adoc[tool calling loop] of a `ChatClient` runs until the model produces a final answer.
 `InterruptAdvisor` checks a signal before every model request in the loop, so that a stop button, a deadline or a budget can end it:
 
 [source,java]
@@ -220,4 +247,4 @@ It also decides whether a failed tool call is reported to the model or rethrown.
 
 == Examples
 
-The link:https://github.com/spring-ai-community/spring-ai-agent-utils/tree/main/examples[examples] of the project include a coding agent, Agent Skills, sub-agents (local and A2A), long-term memory, task lists and questions to the user.
+The link:https://github.com/spring-ai-community/spring-ai-agent-utils/tree/main/examples[examples] of the project include a coding agent, Agent Skills, long-term memory, task lists and questions to the user.
