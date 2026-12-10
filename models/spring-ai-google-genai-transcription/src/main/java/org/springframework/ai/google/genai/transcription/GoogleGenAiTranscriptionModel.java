@@ -133,7 +133,9 @@ public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 
 				final Content content = Content.builder()
 					.role(USER_ROLE)
-					.parts(Part.fromBytes(readAudioBytes(audioResource), detectMimeType(audioResource)))
+					.parts(Part.fromBytes(readAudioBytes(audioResource), detectMimeType(audioResource)),
+							Part.fromText(StringUtils.hasText(options.getPrompt()) ? options.getPrompt()
+									: GoogleGenAiAudioTranscriptionOptions.DEFAULT_TRANSCRIPTION_PROMPT))
 					.build();
 
 				final GenerateContentConfig config = buildGenerateContentConfig(options);

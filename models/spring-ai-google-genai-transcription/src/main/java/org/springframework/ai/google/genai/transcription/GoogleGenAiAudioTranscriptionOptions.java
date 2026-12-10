@@ -38,9 +38,20 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	public static final String DEFAULT_MODEL_NAME = "gemini-3.5-transcribe";
 
 	/**
+	 * The default instruction sent alongside the audio.
+	 */
+	public static final String DEFAULT_TRANSCRIPTION_PROMPT = "Transcribe the audio.";
+
+	/**
 	 * The Gemini transcription model to use (e.g. {@code gemini-3.5-transcribe}).
 	 */
 	private final @Nullable String model;
+
+	/**
+	 * Natural-language instruction guiding the transcription (e.g. formatting, vocabulary
+	 * hints). Overrides {@link #DEFAULT_TRANSCRIPTION_PROMPT} when set.
+	 */
+	private final @Nullable String prompt;
 
 	/**
 	 * Sampling temperature to use for the transcription request.
@@ -73,10 +84,11 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	 */
 	private final @Nullable Integer seed;
 
-	protected GoogleGenAiAudioTranscriptionOptions(@Nullable String model, @Nullable Float temperature,
-			@Nullable Float topP, @Nullable Float topK, @Nullable Integer maxOutputTokens,
+	protected GoogleGenAiAudioTranscriptionOptions(@Nullable String model, @Nullable String prompt,
+			@Nullable Float temperature, @Nullable Float topP, @Nullable Float topK, @Nullable Integer maxOutputTokens,
 			@Nullable List<String> stopSequences, @Nullable Integer seed) {
 		this.model = model;
+		this.prompt = prompt;
 		this.temperature = temperature;
 		this.topP = topP;
 		this.topK = topK;
@@ -92,6 +104,10 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	@Override
 	public String getModel() {
 		return this.model != null ? this.model : DEFAULT_MODEL_NAME;
+	}
+
+	public @Nullable String getPrompt() {
+		return this.prompt;
 	}
 
 	public @Nullable Float getTemperature() {
@@ -124,21 +140,23 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			return false;
 		}
 		final GoogleGenAiAudioTranscriptionOptions that = (GoogleGenAiAudioTranscriptionOptions) o;
-		return Objects.equals(this.model, that.model) && Objects.equals(this.temperature, that.temperature)
-				&& Objects.equals(this.topP, that.topP) && Objects.equals(this.topK, that.topK)
-				&& Objects.equals(this.maxOutputTokens, that.maxOutputTokens)
+		return Objects.equals(this.model, that.model) && Objects.equals(this.prompt, that.prompt)
+				&& Objects.equals(this.temperature, that.temperature) && Objects.equals(this.topP, that.topP)
+				&& Objects.equals(this.topK, that.topK) && Objects.equals(this.maxOutputTokens, that.maxOutputTokens)
 				&& Objects.equals(this.stopSequences, that.stopSequences) && Objects.equals(this.seed, that.seed);
 	}
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(this.model, this.temperature, this.topP, this.topK, this.maxOutputTokens,
+		return Objects.hash(this.model, this.prompt, this.temperature, this.topP, this.topK, this.maxOutputTokens,
 				this.stopSequences, this.seed);
 	}
 
 	public static final class Builder {
 
 		private @Nullable String model;
+
+		private @Nullable String prompt;
 
 		private @Nullable Float temperature;
 
@@ -162,6 +180,7 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		 */
 		public Builder from(GoogleGenAiAudioTranscriptionOptions options) {
 			this.model = options.getModel();
+			this.prompt = options.getPrompt();
 			this.temperature = options.getTemperature();
 			this.topP = options.getTopP();
 			this.topK = options.getTopK();
@@ -186,6 +205,9 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			if (options instanceof GoogleGenAiAudioTranscriptionOptions googleOptions) {
 				if (googleOptions.model != null) {
 					this.model = googleOptions.model;
+				}
+				if (googleOptions.getPrompt() != null) {
+					this.prompt = googleOptions.getPrompt();
 				}
 				if (googleOptions.getTemperature() != null) {
 					this.temperature = googleOptions.getTemperature();
@@ -214,6 +236,11 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 
 		public Builder model(@Nullable String model) {
 			this.model = model;
+			return this;
+		}
+
+		public Builder prompt(@Nullable String prompt) {
+			this.prompt = prompt;
 			return this;
 		}
 
@@ -248,8 +275,8 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		}
 
 		public GoogleGenAiAudioTranscriptionOptions build() {
-			return new GoogleGenAiAudioTranscriptionOptions(this.model, this.temperature, this.topP, this.topK,
-					this.maxOutputTokens, this.stopSequences, this.seed);
+			return new GoogleGenAiAudioTranscriptionOptions(this.model, this.prompt, this.temperature, this.topP,
+					this.topK, this.maxOutputTokens, this.stopSequences, this.seed);
 		}
 
 	}

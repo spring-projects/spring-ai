@@ -84,7 +84,7 @@ class GoogleGenAiTranscriptionRequestBuildingTests {
 	}
 
 	@Test
-	void defaultModelIsUsedWhenNotSet() {
+	void defaultModelAndPromptAreUsedWhenNotSet() {
 		given(this.mockModels.generateContent(anyString(), any(Content.class), nullable(GenerateContentConfig.class)))
 			.willReturn(buildResponse("hello world", "gemini-3.5-transcribe", 10, 5, 15));
 
@@ -103,8 +103,9 @@ class GoogleGenAiTranscriptionRequestBuildingTests {
 		Content content = contentCaptor.getValue();
 		assertThat(content.role()).contains("user");
 		assertThat(content.parts()).isPresent();
-		assertThat(content.parts().get()).hasSize(1);
-		assertThat(content.parts().get().get(0).inlineData()).isPresent();
+		assertThat(content.parts().get()).hasSize(2);
+		assertThat(content.parts().get().get(1).text())
+			.contains(GoogleGenAiAudioTranscriptionOptions.DEFAULT_TRANSCRIPTION_PROMPT);
 	}
 
 	@Test
