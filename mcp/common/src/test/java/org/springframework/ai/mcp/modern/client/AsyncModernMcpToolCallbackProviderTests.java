@@ -107,6 +107,25 @@ class AsyncModernMcpToolCallbackProviderTests {
 	}
 
 	@Test
+	void exposesTheToolAnnotationsTheServerDeclared() {
+		McpSchema.ToolAnnotations annotations = McpSchema.ToolAnnotations.builder()
+			.readOnlyHint(false)
+			.destructiveHint(true)
+			.build();
+		AsyncModernMcpToolCallbackProvider provider = AsyncModernMcpToolCallbackProvider.builder()
+			.connection(AsyncModernMcpConnection.shared(info("files"),
+					McpClient.async(transport(echoTool(), deleteTool(annotations))).build()))
+			.build();
+		ToolCallback[] callbacks = provider.getToolCallbacks();
+
+		AsyncModernMcpToolCallback delete = (AsyncModernMcpToolCallback) callback(callbacks, "files_delete");
+		AsyncModernMcpToolCallback echo = (AsyncModernMcpToolCallback) callback(callbacks, "files_echo");
+
+		assertThat(delete.getToolAnnotations()).isEqualTo(annotations);
+		assertThat(echo.getToolAnnotations()).isNull();
+	}
+
+	@Test
 	void structuredContentIsReturnedTogetherWithTheContent() {
 		ToolCallback callback = AsyncModernMcpToolCallbackProvider.builder()
 			.connection(
@@ -487,6 +506,20 @@ class AsyncModernMcpToolCallbackProviderTests {
 				(ctx, request) -> McpSyncResponse.result(CallToolResult.builder()
 					.addContent(TextContent.builder("echo:" + request.arguments().get("text")).build())
 					.build()));
+	}
+
+	private static McpSyncTool deleteTool(McpSchema.ToolAnnotations annotations) {
+		return McpSyncTool.of(Tool.builder("delete", EMPTY_SCHEMA).annotations(annotations).build(),
+				(ctx, request) -> McpSyncResponse
+					.result(CallToolResult.builder().addContent(TextContent.builder("deleted").build()).build()));
+	}
+
+	private static ToolCallback callback(ToolCallback[] callbacks, String name) {
+		return List.of(callbacks)
+			.stream()
+			.filter(callback -> callback.getToolDefinition().name().equals(name))
+			.findFirst()
+			.orElseThrow(() -> new AssertionError("no tool named " + name));
 	}
 
 	private static McpSyncTool structuredTool() {
