@@ -267,6 +267,26 @@ class MarkdownDocumentReaderTest {
 	}
 
 	@Test
+	void testIndentedCodeBlock() {
+		MarkdownDocumentReader reader = new MarkdownDocumentReader("classpath:/indented-code.md");
+
+		assertThat(reader.get()).extracting(Document::getMetadata, Document::getText)
+			.containsExactly(tuple(Map.of(), "Before the code."),
+					tuple(Map.of("category", "code_block", "lang", ""), "if (ready) {\n    run();\n}\n"),
+					tuple(Map.of(), "After the code."));
+	}
+
+	@Test
+	void testIndentedCodeBlockWithIncludeCodeBlock() {
+		MarkdownDocumentReaderConfig config = MarkdownDocumentReaderConfig.builder().withIncludeCodeBlock(true).build();
+		MarkdownDocumentReader reader = new MarkdownDocumentReader("classpath:/indented-code.md", config);
+
+		assertThat(reader.get()).extracting(Document::getMetadata, Document::getText)
+			.containsExactly(tuple(Map.of("category", "code_block", "lang", ""),
+					"Before the code. if (ready) {\n    run();\n}\n"), tuple(Map.of(), "After the code."));
+	}
+
+	@Test
 	void testBlockquote() {
 		MarkdownDocumentReader reader = new MarkdownDocumentReader("classpath:/blockquote.md");
 
