@@ -17,6 +17,7 @@
 package org.springframework.ai.mistralai;
 
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -75,6 +77,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.util.MimeTypeUtils;
 
+import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -89,6 +92,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MistralAiChatModelIT {
 
 	private static final JsonHelper jsonHelper = new JsonHelper();
+
+	/**
+	 * Model for the citation tests. {@code mistral-large-latest} points to Mistral Large
+	 * 4, a reasoning model that answers from its own knowledge without reference chunks.
+	 */
+	private static final String CITATION_MODEL = "mistral-large-2512";
+
+	private static final int MAX_EXTRA_TOOL_ROUNDS = 3;
 
 	@Autowired
 	private ChatModel chatModel;
@@ -189,20 +200,38 @@ class MistralAiChatModelIT {
 				parameters);
 		var functionTool = new MistralAiApi.FunctionTool(MistralAiApi.FunctionTool.Type.FUNCTION, function);
 		var mistralAiChatOptions = MistralAiChatOptions.builder()
-			.model(MistralAiApi.ChatModel.MISTRAL_LARGE.getValue())
+			.model(CITATION_MODEL)
 			.tools(List.of(functionTool))
 			.toolChoice(MistralAiApi.ChatCompletionRequest.ToolChoice.AUTO)
 			.build();
-		var prompt = Prompt.builder()
-			.chatOptions(mistralAiChatOptions)
-			.messages(systemMessage, userMessage, assistantMessage, toolResponseMessage)
-			.build();
+		var messages = new ArrayList<Message>(
+				List.of(systemMessage, userMessage, assistantMessage, toolResponseMessage));
 
-		var generation = this.chatModel.call(prompt).getResult();
+		// A model may think first and call the tool again before answering: answer
+		// every further call with the same references
+		var generation = this.chatModel.call(new Prompt(messages, mistralAiChatOptions)).getResult();
+		for (int round = 0; round < MAX_EXTRA_TOOL_ROUNDS && generation.getOutput().hasToolCalls(); round++) {
+			var toolCallOutput = generation.getOutput();
+			messages.add(toolCallOutput);
+			messages.add(ToolResponseMessage.builder()
+				.responses(toolCallOutput.getToolCalls()
+					.stream()
+					.map(call -> new ToolResponseMessage.ToolResponse(call.id(), call.name(), referencesJsonString))
+					.toList())
+				.build());
+			generation = this.chatModel.call(new Prompt(messages, mistralAiChatOptions)).getResult();
+		}
 		assertThat(generation).isNotNull();
 		var output = generation.getOutput();
+		assertThat(output.hasToolCalls())
+			.as("the model still calls the tool after %d extra rounds", MAX_EXTRA_TOOL_ROUNDS)
+			.isFalse();
 		assertThat(output.getText()).contains("Nihon Hidankyo");
-		assertThat(output.getMetadata()).containsEntry(MistralAiChatModel.REFERENCE_CONTENT_METADATA, List.of(0));
+		assertThat(output.getMetadata())
+			.extractingByKey(MistralAiChatModel.REFERENCE_CONTENT_METADATA,
+					as(InstanceOfAssertFactories.list(Integer.class)))
+			.isNotEmpty()
+			.containsOnly(0);
 	}
 
 	@ThinkingModelSource
