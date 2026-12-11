@@ -28,10 +28,15 @@ import org.springframework.ai.session.jdbc.JdbcSessionRepository;
  * A customizer can set the JSON mapper and the dialect, and replace the
  * {@code JdbcTemplate}, the transaction manager and the indexed attributes. The indexed
  * attributes it sets replace those of the {@code indexed-attributes} property; they are
- * not added to them. The repository stays on the auto-configured data source: a
- * {@code JdbcTemplate} or a transaction manager a customizer sets must be on that data
- * source, and a repository on another one is a
- * {@link org.springframework.ai.session.SessionRepository} bean of the application's own.
+ * not added to them.
+ * <p>
+ * A customizer must keep the repository on the auto-configured data source: it must not
+ * set another data source, a {@code JdbcTemplate} it sets must be on that data source,
+ * directly or through a {@code TransactionAwareDataSourceProxy}, and a transaction
+ * manager it sets must manage it, a JDBC, a JPA or a Hibernate manager on it or a JTA
+ * one. The auto-configuration checks the builder after the customizers and fails the
+ * startup otherwise. For a repository on another data source, declare a
+ * {@link org.springframework.ai.session.SessionRepository} bean of your own.
  *
  * @author Christian Tzolov
  * @since 2.1.1

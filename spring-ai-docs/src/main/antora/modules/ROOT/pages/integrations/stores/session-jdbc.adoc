@@ -145,7 +145,8 @@ A dialect can change the predicate and the bound value with `getKeywordPredicate
 The starter, `spring-ai-starter-model-session-jdbc`, brings the two auto-configurations with Spring Boot's JDBC starter.
 `JdbcSessionRepositoryAutoConfiguration` creates a `JdbcSessionRepository` when a single `DataSource` bean is present, and `SessionServiceAutoConfiguration` a `DefaultSessionService` on top of the single `SessionRepository` bean, whatever its implementation.
 Both use `@ConditionalOnMissingBean`: declare your own bean of either type and the auto-configuration backs off.
-The repository runs its writes in the application's single `PlatformTransactionManager` when that manager is on the same `DataSource`, JDBC or JPA, or a JTA one; with any other manager, one for a message broker or a document store for example, it uses a `DataSourceTransactionManager` of its own.
+The repository runs its writes in the application's single `PlatformTransactionManager` when that manager is on the same `DataSource`, JDBC, JPA or Hibernate, or a JTA one; with any other manager, one for a message broker or a document store for example, it uses a `DataSourceTransactionManager` of its own.
+Likewise it runs its statements with the application's single `JdbcTemplate`, which carries the `spring.jdbc.template.*` settings, when that template is on the same `DataSource`, and with a `JdbcTemplate` of its own otherwise.
 A `SessionServiceDecorator` bean wraps the auto-configured service, for a cross-cutting concern such as authorization, without post-processing every `SessionService` bean.
 
 A `JdbcSessionRepositoryBuilderCustomizer` bean changes the builder of the auto-configured repository, without replacing the bean:
@@ -165,7 +166,9 @@ Give the repository a mapper of its own rather than the application's `JsonMappe
 The customizers are applied in their order, after the auto-configuration has set the data source, the indexed attributes, the `JdbcTemplate` and the transaction manager, and just before the repository is built.
 A customizer can set the JSON mapper and the dialect, and replace the `JdbcTemplate`, the transaction manager and the indexed attributes.
 The indexed attributes it sets replace those of `spring.ai.session.repository.jdbc.indexed-attributes`; they are not added to them.
-The repository stays on the auto-configured `DataSource`: a `JdbcTemplate` or a transaction manager a customizer sets must be on that data source, and for a repository on another one you declare a `SessionRepository` bean of your own.
+A customizer must keep the repository on the auto-configured `DataSource`: it must not set another data source, a `JdbcTemplate` it sets must be on that data source, directly or through a `TransactionAwareDataSourceProxy`, and a transaction manager it sets must manage it, a JDBC, a JPA or a Hibernate manager on it or a JTA one.
+The auto-configuration checks the builder after the customizers and fails the startup otherwise.
+For a repository on another `DataSource`, declare a `SessionRepository` bean of your own.
 
 A customizer can also name the dialect of a database that has none, which the auto-configuration otherwise rejects at startup.
 Such a database needs a schema script of its own too: set it with `spring.ai.session.repository.jdbc.schema` and `spring.ai.session.repository.jdbc.initialize-schema=always`, or create the tables with a migration tool.
