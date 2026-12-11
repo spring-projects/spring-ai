@@ -58,6 +58,9 @@ The table compares the chat model integrations of Spring AI:
 
 | xref:integrations/models/jinfer/chat.adoc[Quixotic AI Jinfer] (Community)
 | text, image, audio, video, depending on the model | Yes | Yes | No | Yes | Yes | Yes | No
+
+| xref:integrations/models/jitllm/chat.adoc[jitLLM] (Community)
+| text | Yes | Yes | No | Yes | No | Yes | No
 |===
 
 Services that are used through another module, such as the OpenAI module, use the chat options of that module.

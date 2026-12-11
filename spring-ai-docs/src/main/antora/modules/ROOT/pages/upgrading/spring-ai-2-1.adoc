@@ -41,6 +41,31 @@ Client genAiClient = Client.builder()
 
 The `GOOGLE_GENAI_API_VERSION=beta` environment variable of the SDK has the same effect on these clients.
 
+=== Markdown Document Reader
+
+==== Changed: The `String` Constructors Read a Single Resource
+
+The `String` constructors of `MarkdownDocumentReader` now resolve their location with a `DefaultResourceLoader`, like the other document readers, instead of a `PathMatchingResourcePatternResolver`.
+
+===== Impact
+
+* A location without a pattern, such as `classpath:docs/guide.md`, is read as before.
+* A location pattern, such as `classpath:docs/*.md` or a location that starts with `classpath*:`, is rejected with an `IllegalArgumentException`.
+
+===== Migration
+
+To read all the resources that match a pattern, resolve them with a `ResourcePatternResolver` and pass them to the constructor that accepts a `List<Resource>`:
+
+[source,java]
+----
+// Before
+MarkdownDocumentReader reader = new MarkdownDocumentReader("classpath:docs/*.md", config);
+
+// After
+Resource[] resources = new PathMatchingResourcePatternResolver().getResources("classpath:docs/*.md");
+MarkdownDocumentReader reader = new MarkdownDocumentReader(List.of(resources), config);
+----
+
 [[upgrading-to-2-1-0]]
 == Upgrading to 2.1.0
 
