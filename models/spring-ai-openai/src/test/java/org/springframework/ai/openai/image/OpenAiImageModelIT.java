@@ -49,7 +49,7 @@ public class OpenAiImageModelIT {
 	@Test
 	void imageAsUrlTest() {
 		var options = ImageOptionsBuilder.builder()
-			.model(ImageModel.GPT_IMAGE_1_MINI.asString())
+			.model(ImageModel.GPT_IMAGE_2_6_FLARE.asString())
 			.height(1024)
 			.width(1024)
 			.build();

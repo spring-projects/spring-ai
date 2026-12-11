@@ -127,7 +127,7 @@ The prefix `spring.ai.openai.image` is the property prefix that lets you configu
 | spring.ai.openai.image.api-key               | Optional overrides the spring.ai.openai.api-key to provide chat specific api-key |  -
 | spring.ai.openai.image.organization-id | Optionally you can specify which organization  used for an API request. |  -
 | spring.ai.openai.image.n            | The number of images to generate. Must be between 1 and 10.  | -
-| spring.ai.openai.image.model        | The model to use for image generation.  | `gpt-image-1-mini`
+| spring.ai.openai.image.model        | The model to use for image generation.  | `gpt-image-2.6-flare`
 | spring.ai.openai.image.quality      | The quality of the image that will be generated: `auto` (the default of the API), `low`, `medium` or `high` for the GPT Image models. | -
 | spring.ai.openai.image.response_format | Legacy parameter of the retired DALL-E models: `url` or `b64_json`. The GPT Image models do not support it and always return base64-encoded images. | -
 | `spring.ai.openai.image.size`       | The size of the generated images, for example `1024x1024`, `1536x1024`, `1024x1536` or `auto`. The sizes that are supported depend on the model. | -
