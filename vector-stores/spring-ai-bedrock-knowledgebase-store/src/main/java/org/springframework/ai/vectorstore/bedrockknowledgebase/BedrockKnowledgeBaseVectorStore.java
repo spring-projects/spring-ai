@@ -17,6 +17,7 @@
 package org.springframework.ai.vectorstore.bedrockknowledgebase;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +72,8 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 
 	private final double defaultSimilarityThreshold;
 
+	private final ScoreMetric scoreMetric;
+
 	private final @Nullable SearchType searchType;
 
 	private final @Nullable String rerankingModelArn;
@@ -82,6 +85,7 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 		this.knowledgeBaseId = builder.knowledgeBaseId;
 		this.defaultTopK = builder.topK;
 		this.defaultSimilarityThreshold = builder.similarityThreshold;
+		this.scoreMetric = builder.scoreMetric;
 		this.searchType = builder.searchType;
 		this.rerankingModelArn = builder.rerankingModelArn;
 		this.filterConverter = builder.filterConverter != null ? builder.filterConverter
@@ -129,6 +133,7 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 		}
 
 		List<Document> allDocuments = new ArrayList<>();
+		boolean cosineDistance = this.scoreMetric == ScoreMetric.COSINE_DISTANCE;
 		String nextToken = null;
 
 		do {
@@ -136,14 +141,18 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 
 			List<Document> pageDocuments = response.retrievalResults()
 				.stream()
-				.filter(r -> r.score() != null && r.score() >= threshold)
+				.filter(r -> r.score() != null && toSimilarity(r.score()) >= threshold)
 				.map(this::toDocument)
 				.toList();
 
 			allDocuments.addAll(pageDocuments);
 			nextToken = response.nextToken();
 		}
-		while (nextToken != null && allDocuments.size() < topK);
+		while (nextToken != null && (cosineDistance || allDocuments.size() < topK));
+
+		if (cosineDistance) {
+			allDocuments.sort(Comparator.comparingDouble(Document::getScore).reversed());
+		}
 
 		if (allDocuments.size() > topK) {
 			allDocuments = allDocuments.subList(0, topK);
@@ -196,13 +205,13 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 
 	Document toDocument(final KnowledgeBaseRetrievalResult result) {
 		Map<String, Object> metadata = new HashMap<>();
-		Double score = result.score();
+		Double rawScore = result.score();
+		double score = 0.0;
 
-		if (score != null) {
-			metadata.put(DocumentMetadata.DISTANCE.value(), 1.0 - score);
-		}
-		else {
-			score = 0.0;
+		if (rawScore != null) {
+			score = toSimilarity(rawScore);
+			double distance = this.scoreMetric == ScoreMetric.COSINE_DISTANCE ? rawScore : 1.0 - rawScore;
+			metadata.put(DocumentMetadata.DISTANCE.value(), distance);
 		}
 
 		extractLocationMetadata(result.location(), metadata);
@@ -218,6 +227,10 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 		String text = extractTextContent(result);
 
 		return Document.builder().id(UUID.randomUUID().toString()).text(text).metadata(metadata).score(score).build();
+	}
+
+	private double toSimilarity(double score) {
+		return this.scoreMetric == ScoreMetric.COSINE_DISTANCE ? 1.0 - score : score;
 	}
 
 	private void extractLocationMetadata(@Nullable final RetrievalResultLocation loc,
@@ -322,6 +335,25 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 	}
 
 	/**
+	 * Interpretation of the score returned by Bedrock Retrieve.
+	 *
+	 * @since 2.1.1
+	 */
+	public enum ScoreMetric {
+
+		/**
+		 * Higher scores indicate more similar results.
+		 */
+		SIMILARITY,
+
+		/**
+		 * Scores are cosine distances, with lower scores indicating closer results.
+		 */
+		COSINE_DISTANCE
+
+	}
+
+	/**
 	 * Builder for {@link BedrockKnowledgeBaseVectorStore}.
 	 */
 	public static final class Builder {
@@ -333,6 +365,8 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 		private int topK = DEFAULT_TOP_K;
 
 		private double similarityThreshold = DEFAULT_SIMILARITY_THRESHOLD;
+
+		private ScoreMetric scoreMetric = ScoreMetric.SIMILARITY;
 
 		private @Nullable SearchType searchType;
 
@@ -367,6 +401,18 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 			Assert.isTrue(similarityThreshold >= 0.0 && similarityThreshold <= 1.0,
 					"similarityThreshold must be between 0.0 and 1.0");
 			this.similarityThreshold = similarityThreshold;
+			return this;
+		}
+
+		/**
+		 * Sets how scores returned by Bedrock Retrieve are interpreted.
+		 * @param scoreMetric the score metric (default: {@link ScoreMetric#SIMILARITY})
+		 * @return this builder
+		 * @since 2.1.1
+		 */
+		public Builder scoreMetric(final ScoreMetric scoreMetric) {
+			Assert.notNull(scoreMetric, "scoreMetric must not be null");
+			this.scoreMetric = scoreMetric;
 			return this;
 		}
 

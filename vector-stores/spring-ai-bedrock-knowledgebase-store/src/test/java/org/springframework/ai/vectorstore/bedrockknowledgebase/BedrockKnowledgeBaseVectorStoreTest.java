@@ -45,6 +45,7 @@ import software.amazon.awssdk.services.bedrockagentruntime.model.SearchType;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.document.DocumentMetadata;
 import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.bedrockknowledgebase.BedrockKnowledgeBaseVectorStore.ScoreMetric;
 import org.springframework.ai.vectorstore.filter.Filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -200,6 +201,22 @@ class BedrockKnowledgeBaseVectorStoreTest {
 			// Then
 			assertThat(results).hasSize(1);
 			assertThat(results.get(0).getText()).isEqualTo("High relevance");
+		}
+
+		@Test
+		void shouldApplyThresholdToConvertedCosineSimilarity() {
+			var client = BedrockKnowledgeBaseVectorStoreTest.this.mockClient;
+			var store = BedrockKnowledgeBaseVectorStore.builder(client, TEST_KB_ID)
+				.scoreMetric(ScoreMetric.COSINE_DISTANCE)
+				.build();
+			when(client.retrieve(any(RetrieveRequest.class)))
+				.thenReturn(createRetrieveResponse(createResult("Below threshold", 0.75, null),
+						createResult("At threshold", 0.5, null), KnowledgeBaseRetrievalResult.builder().build()));
+
+			List<Document> results = store
+				.similaritySearch(SearchRequest.builder().query("test").similarityThreshold(0.5).build());
+
+			assertThat(results).extracting(Document::getText).containsExactly("At threshold");
 		}
 
 		@Test
@@ -444,6 +461,32 @@ class BedrockKnowledgeBaseVectorStoreTest {
 			// Then - should trim to topK
 			assertThat(results).hasSize(2);
 			verify(BedrockKnowledgeBaseVectorStoreTest.this.mockClient, times(1)).retrieve(any(RetrieveRequest.class));
+		}
+
+		@Test
+		void shouldRankCosineDistancesAcrossPagesBeforeApplyingTopK() {
+			var client = BedrockKnowledgeBaseVectorStoreTest.this.mockClient;
+			var store = BedrockKnowledgeBaseVectorStore.builder(client, TEST_KB_ID)
+				.scoreMetric(ScoreMetric.COSINE_DISTANCE)
+				.build();
+			var firstPage = createRetrieveResponse(createResult("At threshold", 0.5, null),
+					createResult("Good match", 0.375, null))
+				.toBuilder()
+				.nextToken("token-page-2")
+				.build();
+			var secondPage = createRetrieveResponse(createResult("Best match", 0.125, null));
+			when(client.retrieve(any(RetrieveRequest.class))).thenReturn(firstPage, secondPage);
+
+			List<Document> results = store
+				.similaritySearch(SearchRequest.builder().query("test").topK(2).similarityThreshold(0.5).build());
+
+			assertThat(results).extracting(Document::getText).containsExactly("Best match", "Good match");
+			assertThat(results).extracting(Document::getScore).containsExactly(0.875, 0.625);
+			assertThat(results).extracting(document -> document.getMetadata().get(DocumentMetadata.DISTANCE.value()))
+				.containsExactly(0.125, 0.375);
+			ArgumentCaptor<RetrieveRequest> captor = ArgumentCaptor.forClass(RetrieveRequest.class);
+			verify(client, times(2)).retrieve(captor.capture());
+			assertThat(captor.getAllValues().get(1).nextToken()).isEqualTo("token-page-2");
 		}
 
 	}
