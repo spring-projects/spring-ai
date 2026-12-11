@@ -8,6 +8,7 @@ These are the available implementations of the `VectorStore` interface:
 * xref:integrations/vector-stores/chroma.adoc[Chroma Vector Store] - The https://www.trychroma.com/[Chroma] vector store.
 * xref:integrations/vector-stores/coherence.adoc[Oracle Coherence Vector Store] - The https://coherence.community/[Oracle Coherence] vector store.
 * xref:integrations/vector-stores/couchbase.adoc[Couchbase Vector Store] - The https://www.couchbase.com/[Couchbase] vector store.
+* xref:integrations/vector-stores/db2.adoc[IBM Db2 Vector Store]
 * xref:integrations/vector-stores/elasticsearch.adoc[Elasticsearch Vector Store] - The https://www.elastic.co/[Elasticsearch] vector store.
 * xref:integrations/vector-stores/gemfire.adoc[GemFire Vector Store] - The https://tanzu.vmware.com/content/blog/vmware-gemfire-vector-database-extension[GemFire] vector store.
 * xref:integrations/vector-stores/mariadb.adoc[MariaDB Vector Store] - The https://mariadb.com/[MariaDB] vector store.

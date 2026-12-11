@@ -179,6 +179,7 @@
 *** xref:integrations/vector-stores/chroma.adoc[Chroma]
 *** xref:integrations/vector-stores/coherence.adoc[Oracle Coherence]
 *** xref:integrations/vector-stores/couchbase.adoc[Couchbase]
+*** xref:integrations/vector-stores/db2.adoc[IBM Db2 Vector Store]
 *** xref:integrations/vector-stores/elasticsearch.adoc[Elasticsearch]
 *** xref:integrations/vector-stores/gemfire.adoc[GemFire]
 *** xref:integrations/vector-stores/mariadb.adoc[MariaDB]

@@ -1,0 +1,123 @@
+= IBM Db2 Vector Store
+
+`Db2VectorStore` uses the native Db2 `VECTOR` data type and cosine distance to store and search text documents.
+It supports metadata filtering, deletion by ID or filter, and xref:rag/vector-store/index.adoc#writing-precomputed-embeddings[writing precomputed embeddings].
+
+== Prerequisites
+
+* IBM Db2 for Linux, UNIX, and Windows (LUW) 12.1.2 or later.
+* An xref:models/embeddings.adoc[EmbeddingModel] with dimensions that match the vector table.
+* A tablespace with a page size large enough for the vector and the other columns in each row.
+* A database user with access to the vector table and permission to create it when schema initialization is enabled.
+
+== Auto-Configuration
+
+Add the Db2 vector store starter.
+It includes Spring Boot JDBC support and the IBM Data Server Driver for JDBC and SQLJ.
+
+[source,xml]
+----
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-starter-vector-store-db2</artifactId>
+</dependency>
+----
+
+Configure the data source and select the Db2 vector store.
+The example enables table creation and uses a 1536-dimensional embedding model.
+
+[source,properties]
+----
+spring.datasource.url=jdbc:db2://localhost:50000/VECTORS
+spring.datasource.username=${DB2_USERNAME}
+spring.datasource.password=${DB2_PASSWORD}
+spring.ai.vectorstore.type=db2
+spring.ai.vectorstore.db2.initialize-schema=true
+spring.ai.vectorstore.db2.dimensions=1536
+----
+
+Inject the configured `VectorStore` and use the xref:rag/vector-store/index.adoc[common vector store API].
+
+=== Configuration properties
+
+[cols="3,4,1"]
+|===
+| Property | Description | Default
+
+| `spring.ai.vectorstore.db2.table-name`
+| Unquoted table name, optionally qualified by a schema.
+| `vector_store`
+
+| `spring.ai.vectorstore.db2.dimensions`
+| Vector dimensions.
+With zero, schema initialization uses the model dimensions and writes and searches use the supplied vector dimensions.
+| `0`
+
+| `spring.ai.vectorstore.db2.initialize-schema`
+| Create the table if it does not exist.
+| `false`
+
+| `spring.ai.vectorstore.db2.approximate-search`
+| Request approximate search for unfiltered queries on Db2 LUW 12.1.5 or later.
+| `false`
+|===
+
+For a managed schema, create the table with a migration and set the dimension in the `VECTOR` column to match your embedding model.
+Choose a tablespace with an 8 KB or larger page size for the 1536-dimensional example.
+
+[source,sql]
+----
+CREATE TABLE vector_store (
+    id VARCHAR(255) NOT NULL PRIMARY KEY,
+    content CLOB(2M) NOT NULL,
+    metadata CLOB(2M) NOT NULL,
+    embedding VECTOR(1536, FLOAT32) NOT NULL
+) ORGANIZE BY ROW
+----
+
+== Metadata filtering
+
+Use the xref:rag/vector-store/filters.adoc[portable metadata filter syntax] for similarity search or filter-based deletion.
+Filters compare scalar metadata values and support logical operators and membership tests.
+
+[source,java]
+----
+List<Document> results = vectorStore.similaritySearch(SearchRequest.builder()
+    .query("Database migration")
+    .topK(5)
+    .filterExpression("category == 'guide' && year >= 2024")
+    .build());
+----
+
+== Native vector indexes
+
+Db2 LUW 12.1.5 and later support native indexes for approximate vector search.
+Create a cosine index in a database migration after the table exists.
+
+[source,sql]
+----
+CREATE VECTOR INDEX vector_store_embedding_idx
+    ON vector_store (embedding)
+    WITH DISTANCE COSINE
+----
+
+Set `spring.ai.vectorstore.db2.approximate-search=true` to let Db2 consider this index for unfiltered searches.
+Filtered searches use exact ranking over matching documents.
+Db2 can choose an exact scan, depending on table statistics and the cost of using the index.
+See the https://www.ibm.com/docs/en/db2/12.1.x?topic=indexes-vector[Db2 vector index documentation] for requirements and operational restrictions.
+
+== Manual configuration
+
+With an existing `JdbcTemplate` and `EmbeddingModel`, create the store without Boot auto-configuration.
+
+[source,java]
+----
+@Bean
+Db2VectorStore vectorStore(JdbcTemplate jdbcTemplate, EmbeddingModel embeddingModel) {
+    return Db2VectorStore.builder(jdbcTemplate, embeddingModel)
+        .dimensions(1536)
+        .build();
+}
+----
+
+Use `spring-ai-db2-store` as the dependency for manual configuration and provide the IBM JDBC driver separately.
