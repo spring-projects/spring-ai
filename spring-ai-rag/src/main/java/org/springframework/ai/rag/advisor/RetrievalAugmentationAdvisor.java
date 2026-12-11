@@ -18,6 +18,7 @@ package org.springframework.ai.rag.advisor;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -131,7 +132,8 @@ public final class RetrievalAugmentationAdvisor implements BaseAdvisor {
 			.toList()
 			.stream()
 			.map(CompletableFuture::join)
-			.collect(Collectors.toMap(Map.Entry::getKey, entry -> List.of(entry.getValue())));
+			.collect(Collectors.toMap(Map.Entry::getKey, entry -> List.of(entry.getValue()),
+					(existing, duplicate) -> existing, LinkedHashMap::new));
 
 		// 4. Combine documents retrieved based on multiple queries and from multiple data
 		// sources.
