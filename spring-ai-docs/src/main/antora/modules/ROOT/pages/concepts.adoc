@@ -211,7 +211,8 @@ Many applications combine the two.
 
 *In Spring AI:* agents are built from the blocks on this page.
 For an agent built on a `ChatClient`, the backbone of its harness is the client's advisor chain.
-See xref:agents/index.adoc#agent-harness[The Agent Harness], xref:agents/patterns.adoc[Workflow Pattern Examples] and xref:tools/confirmation.adoc[Tool Call Confirmation].
+With the incubating xref:agents/foundations.adoc[`Agent<I, O>`] API, a `ModelGraphAgent` builds the harness as a type-safe graph, and a `GraphAgent` orchestrates agents in a workflow.
+See xref:agents/index.adoc#agent-harness[The Agent Harness], xref:agents/graph.adoc[Agent as a Graph], xref:agents/patterns.adoc[Workflow Pattern Examples] and xref:tools/confirmation.adoc[Tool Call Confirmation].
 
 [[concept-evaluating-ai-responses]]
 == Evaluating and Guarding Output

@@ -89,6 +89,10 @@ Follow a link for the dependency, configuration properties and provider-specific
 | xref:integrations/models/jinfer/transcription.adoc[Yes]
 |
 | xref:integrations/models/jinfer/decision.adoc[Yes]
+
+| xref:integrations/models/jitllm/index.adoc[jitLLM] (Community)
+| xref:integrations/models/jitllm/chat.adoc[Yes]
+| | | | | |
 |===
 
 For a feature-by-feature comparison of the chat models, see xref:integrations/models/comparison.adoc[Chat Model Comparison].
