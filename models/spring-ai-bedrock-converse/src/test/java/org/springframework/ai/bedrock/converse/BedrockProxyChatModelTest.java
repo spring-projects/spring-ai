@@ -137,6 +137,15 @@ class BedrockProxyChatModelTest {
 	private static final AssistantMessage.ToolCall WEATHER_CALL = new AssistantMessage.ToolCall("tooluse_123",
 			"function", "getCurrentWeather", "{\"location\":\"Paris\"}");
 
+	// A TEST-NET-3 literal (RFC 5737), for media URLs that have to reach the
+	// MediaFetcher allowlist check. An IP literal needs no DNS lookup, so it clears
+	// URLValidator.isValidURLStrict offline. A registered hostname would tie the
+	// assertion to live DNS: strict validation fails closed on a host it cannot
+	// resolve, throwing a bare SecurityException before any fetch is attempted.
+	private static final String UNLISTED_HOST = "203.0.113.10";
+
+	private static final String UNLISTED_HOST_IMAGE_URL = "http://" + UNLISTED_HOST + "/image.png";
+
 	@Mock(answer = Answers.RETURNS_DEEP_STUBS)
 	private DefaultAwsRegionProviderChain.Builder awsRegionProviderBuilder;
 
@@ -316,8 +325,8 @@ class BedrockProxyChatModelTest {
 	@Test
 	void loopbackStringUrlMediaThrowsRuntimeException() {
 		BedrockProxyChatModel model = newModel();
-		// 127.0.0.1 passes isValidURLStrict (has dots) but is blocked by
-		// assertNoInternalAddress
+		// isValidURLStrict calls assertNoInternalAddress, so a loopback literal fails
+		// strict validation and is rejected before the MediaFetcher is consulted
 		Media media = Media.builder()
 			.mimeType(MimeType.valueOf("image/png"))
 			.data("http://127.0.0.1/image.png")
@@ -350,12 +359,12 @@ class BedrockProxyChatModelTest {
 		BedrockProxyChatModel model = new BedrockProxyChatModel(this.syncClient, this.asyncClient,
 				BedrockChatOptions.builder().build(), ObservationRegistry.NOOP, ToolCallingManager.builder().build(),
 				new MediaFetcher(java.util.Set.of("trusted-cdn.com")));
-		Media media = Media.builder().mimeType(MimeType.valueOf("image/png")).data("http://evil.com/image.png").build();
+		Media media = Media.builder().mimeType(MimeType.valueOf("image/png")).data(UNLISTED_HOST_IMAGE_URL).build();
 
 		assertThatThrownBy(() -> model.mapMediaToContentBlock(media)).isInstanceOf(RuntimeException.class)
 			.cause()
 			.isInstanceOf(SecurityException.class)
-			.hasMessageContaining("evil.com");
+			.hasMessageContaining(UNLISTED_HOST);
 	}
 
 	@Test
@@ -393,15 +402,12 @@ class BedrockProxyChatModelTest {
 				.mediaFetcher(new MediaFetcher(java.util.Set.of("trusted-cdn.com")))
 				.build();
 
-			Media media = Media.builder()
-				.mimeType(MimeType.valueOf("image/png"))
-				.data("http://babaluga.com/image.png")
-				.build();
+			Media media = Media.builder().mimeType(MimeType.valueOf("image/png")).data(UNLISTED_HOST_IMAGE_URL).build();
 
 			assertThatThrownBy(() -> model.mapMediaToContentBlock(media)).isInstanceOf(RuntimeException.class)
 				.cause()
 				.isInstanceOf(SecurityException.class)
-				.hasMessageContaining("babaluga.com");
+				.hasMessageContaining(UNLISTED_HOST);
 		}
 	}
 
