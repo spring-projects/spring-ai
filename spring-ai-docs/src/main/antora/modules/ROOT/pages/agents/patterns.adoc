@@ -2,6 +2,9 @@
 = Workflow Pattern Examples
 :page-aliases: api/effective-agents.adoc
 
+NOTE: These examples use a `ChatClient`.
+A version built with `GraphAgent`, on the incubating xref:agents/foundations.adoc[`Agent<I, O>`] API, is coming soon.
+
 In a recent research publication, https://www.anthropic.com/research/building-effective-agents[Building Effective Agents], Anthropic shared valuable insights about building effective Large Language Model (LLM) agents.
 What makes this research particularly interesting is its emphasis on simplicity and composability over complex frameworks.
 Let's explore how these principles translate into practical implementations using xref:index.adoc[Spring AI].
@@ -157,12 +160,6 @@ WorkerResponse response = workflow.process(
 System.out.println("Analysis: " + response.analysis());
 System.out.println("Worker Outputs: " + response.workerResponses());
 ----
-
-.Community: Spring AI Agent Utils
-[TIP]
-====
-xref:agents/agent-utils.adoc#_sub_agents[Spring AI Agent Utils] implements orchestrator-workers with sub-agents: `TaskTool` lets an agent delegate a task to a specialized agent with its own context window, running locally or remotely through the A2A protocol.
-====
 
 === 5. https://github.com/spring-projects/spring-ai-examples/tree/main/agentic-patterns/evaluator-optimizer[Evaluator-Optimizer]
 

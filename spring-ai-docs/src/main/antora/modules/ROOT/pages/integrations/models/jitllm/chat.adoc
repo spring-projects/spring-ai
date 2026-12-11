@@ -1,0 +1,252 @@
+= jitLLM Chat
+
+https://github.com/beehive-lab/jitllm[jitLLM] runs GGUF models inside your application's JVM, on the CPU or, through https://github.com/beehive-lab/TornadoVM[TornadoVM], on a GPU (CUDA, OpenCL or Metal).
+It does not use a separate inference server, Docker container or Python runtime: the model is loaded from a local file, or downloaded once and cached, and generation happens in your application's JVM.
+
+Spring AI applications use jitLLM through the `JitLlmChatModel`, which implements Spring AI's `ChatModel` and `StreamingChatModel` interfaces.
+
+NOTE: The jitLLM Spring AI integration is an external module maintained by the jitLLM project, not part of the Spring AI repository.
+Its artifacts are published to Maven Central under the `io.github.beehive-lab` group, with each jitLLM release.
+See the https://github.com/beehive-lab/jitllm/tree/main/spring-ai[jitLLM Spring AI README] for the latest details.
+
+== Prerequisites
+
+* *Java 21 or later.* jitLLM uses the incubating Vector API, so every JVM that runs it needs `--add-modules jdk.incubator.vector`, and on JDK 21 also `--enable-preview`.
+* *Spring Boot 4.2 and Spring AI 2.1.* jitLLM `3.1.1`, the first release with the integration, is built and tested against Spring Boot `4.2.0` and Spring AI `2.1.0`.
+* *A GGUF model* (FP16, Q8_0 or Q4_0) of a family jitLLM supports, such as Llama 3, Mistral, Qwen 2.5 and 3, Phi-3, IBM Granite, Gemma 4 or DeepSeek-R1-Distill.
+* *For the GPU only:* a https://www.tornadovm.org/downloads[TornadoVM SDK] for your JDK line and GPU backend, also available through SDKMAN! (`sdk install tornadovm`).
+
+No API key or external service is required.
+
+Each jitLLM release comes in two JDK lines: `<version>-jdk22plus` for JDK 22 and newer, and `<version>-jdk21` for JDK 21.
+Use the same suffix for every jitLLM artifact: each line depends on the jitLLM of the same line.
+
+== Auto-configuration
+
+The jitLLM Spring Boot starter provides auto-configuration for the chat model.
+Import the Spring AI BOM, then add the starter:
+
+[tabs]
+======
+Maven::
++
+[source,xml]
+----
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-bom</artifactId>
+            <version>2.1.0</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+
+<dependencies>
+    <dependency>
+        <groupId>io.github.beehive-lab</groupId>
+        <artifactId>jitllm-spring-ai-spring-boot-starter</artifactId>
+        <version>3.1.1-jdk22plus</version> <!-- 3.1.1-jdk21 on JDK 21 -->
+    </dependency>
+</dependencies>
+----
+
+Gradle::
++
+[source,groovy]
+----
+dependencies {
+    implementation platform('org.springframework.ai:spring-ai-bom:2.1.0')
+    implementation 'io.github.beehive-lab:jitllm-spring-ai-spring-boot-starter:3.1.1-jdk22plus'
+}
+----
+======
+
+The starter also brings in `spring-ai-client-chat` and the auto-configuration for `ChatClient.Builder`, tool calling and chat memory.
+
+jitLLM leaves TornadoVM to the TornadoVM SDK, which the `tornado` launcher puts on the module path.
+Its CPU path still uses TornadoVM's array types, so an application that runs on the CPU without the SDK also needs `tornado-api` from the TornadoVM release jitLLM was built against, with `runtime` scope:
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.github.beehive-lab</groupId>
+    <artifactId>tornado-api</artifactId>
+    <version>8.2.0-jdk22plus</version> <!-- 8.2.0-jdk21 on JDK 21 -->
+    <scope>runtime</scope>
+</dependency>
+----
+
+Do not add it when the application runs through TornadoVM: the SDK already provides it.
+
+TIP: For a Spring Boot project generated from https://start.spring.io[start.spring.io], select Java 21 or later and Spring Boot 4.2, and do not add a Spring AI model starter.
+jitLLM is not listed there, so you add the dependencies above by hand.
+
+=== Chat Properties
+
+[NOTE]
+====
+The chat auto-configuration is enabled when `spring.ai.jitllm.chat.model-path` or `spring.ai.jitllm.chat.model-url` is set, and `spring.ai.model.chat` is either `jitllm` or not set.
+
+To disable it, set `spring.ai.model.chat` to any other value, for example `none`.
+====
+
+The prefix `spring.ai.jitllm.chat` is the property prefix for the jitLLM chat model.
+
+[cols="3,6,1", stripes=even]
+|====
+| Property | Description | Default
+
+| spring.ai.model.chat | Selects the chat provider. Set it to `jitllm`. | -
+| spring.ai.jitllm.chat.model-path | The GGUF model file to load. Set this or `model-url`. | -
+| spring.ai.jitllm.chat.model-url | The GGUF model to download, once, into the cache directory: an `https` URL, or `hf://<owner>/<repository>/<file>.gguf` for a file on a Hugging Face repository's `main` branch. Set this or `model-path`. | -
+| spring.ai.jitllm.chat.cache-directory | Where downloaded models are kept. | `~/.cache/jitllm/models`
+| spring.ai.jitllm.chat.hugging-face-token | A Hugging Face access token, for gated or private models. It is sent only to Hugging Face, for an `hf://` `model-url`. | -
+| spring.ai.jitllm.chat.thinking | Whether a model with a reasoning phase, such as Qwen 3, uses it: `default` (the model's own behavior), `enabled` or `disabled`. A model that cannot represent the control rejects `enabled` and `disabled`. | `default`
+| spring.ai.jitllm.chat.model-name | The model name reported in response metadata. | The model file name
+| spring.ai.jitllm.chat.on-gpu | Run on a GPU through TornadoVM. The JVM must be started through TornadoVM with `-Duse.tornadovm=true`. The backend is whichever one the SDK provides. | `false`
+| spring.ai.jitllm.chat.context-length | The context length to allocate, in tokens. `0` uses the model's own. | `0`
+| spring.ai.jitllm.chat.max-tokens | The maximum number of tokens to generate. | `512`
+| spring.ai.jitllm.chat.temperature | The sampling temperature. | `0.1`
+| spring.ai.jitllm.chat.top-p | The nucleus sampling probability mass. | `0.95`
+| spring.ai.jitllm.chat.seed | The sampling seed. | -
+| spring.ai.jitllm.chat.stop-sequences | Sequences that stop generation when they appear in the output. | -
+|====
+
+`topK`, `frequencyPenalty` and `presencePenalty` are accepted in `ChatOptions` but ignored: jitLLM's sampler does not support them.
+
+TIP: The sampling properties (`max-tokens`, `temperature`, `top-p`, `seed`, `stop-sequences`) can be overridden per request with `JitLlmChatOptions`.
+The others are fixed when the model is loaded.
+
+== Downloading Models
+
+Instead of a local file, name a model to download:
+
+[source,properties]
+----
+spring.ai.jitllm.chat.model-url=hf://unsloth/Qwen3-0.6B-GGUF/Qwen3-0.6B-Q8_0.gguf
+----
+
+The file is downloaded at startup into `<cache-directory>/<owner>/<repository>/<file>` (or `<cache-directory>/<host>/<path>` for an `https` URL), and later starts use the cached copy.
+A download is written to a `.part` file and moved into place only once complete.
+
+== Runtime Options [[chat-options]]
+
+`JitLlmChatOptions` provides the per-request options:
+
+[source,java]
+----
+ChatResponse response = chatModel.call(
+    new Prompt(
+        "Generate the names of 5 famous pirates.",
+        JitLlmChatOptions.builder()
+            .temperature(0.4)
+            .maxTokens(256)
+        .build()
+    ));
+----
+
+== Tool Calling
+
+jitLLM uses the model's own chat template to offer tools and to parse the calls it makes, and Spring AI executes them; see xref:tools/index.adoc[Tool Calling].
+The integration runs Spring AI's shared `ToolCallingAdvisor` test suite, which Qwen3.8-27B passes in full, through `call` and `stream`.
+Smaller models call tools too, but are less reliable with several tools in one turn or with tool schemas they have to fill in themselves.
+Tool calling needs a chat format that supports it, as Llama 3, Qwen 3, Gemma 4, IBM Granite and LFM2 do.
+Mistral and Phi-3 do not: a request that offers them tools fails with an `UnsupportedOperationException`, and `JitLlmChatModel.supportsToolCalling()` tells which a model is.
+Forced tool choice and tools combined with a JSON response format are not supported.
+When a request offers tools, a streaming call returns the response in a single chunk, because the calls are only known once generation ends.
+
+== Reasoning (Thinking)
+
+For reasoning models such as Qwen 3, the content of `<think>` blocks is removed from the answer and returned as the assistant message's `ReasoningPart`s:
+
+* `getReasoning()` returns the reasoning, and `getText()` returns only the answer.
+* In a stream, the reasoning arrives as chunks of its own, with a `ReasoningPart` and no text, so `ChatClient.stream().content()` returns only the answer and `MessageAggregator` keeps the reasoning apart from it.
+
+[source,java]
+----
+AssistantMessage message = chatModel.call(new Prompt("How many r's are in strawberry?"))
+    .getResult().getOutput();
+String reasoning = message.getReasoning().stream()
+    .map(ReasoningPart::text)
+    .collect(Collectors.joining());
+String answer = message.getText();
+----
+
+Set `spring.ai.jitllm.chat.thinking=disabled` to skip the reasoning phase, which saves the tokens and time it takes.
+jitLLM treats the reasoning mode as model configuration, so it is set when the model is loaded rather than per request.
+
+NOTE: The reasoning counts toward `max-tokens`.
+With the default of 512, a reasoning model can spend the whole budget thinking and return an empty answer, with finish reason `LENGTH`, which breaks structured output in particular.
+Raise `max-tokens` (2048 suits Qwen 3) or disable thinking.
+
+== Running on a GPU
+
+Set `spring.ai.jitllm.chat.on-gpu=true` and start the application through TornadoVM's launcher:
+
+[source,bash]
+----
+tornado --jvm="-Duse.tornadovm=true --add-modules jdk.incubator.vector -Dtornado.device.memory=8GB" \
+  -cp "target/classes:$(cat cp.txt)" com.example.Application
+----
+
+Response metadata reports `on-gpu` and the prompt and generated token rates.
+
+Before loading on the GPU, the model's device memory is predicted from its metadata and logged, and compared with TornadoVM's budget, `-Dtornado.device.memory`; a predicted overrun is logged as a warning.
+A model that runs out of device memory fails with an `IllegalStateException` that names what to change (a larger budget, a shorter context, or a smaller or more quantized model): at startup, or on the first request on backends that build the execution plan then.
+
+NOTE: Load one GPU model per JVM. Closing a GPU model resets TornadoVM state that another GPU model in the same JVM still uses.
+
+== Manual Configuration
+
+To use jitLLM without Spring Boot auto-configuration, replace the starter with the core integration and the `ChatClient` API:
+
+[tabs]
+======
+Maven::
++
+[source,xml]
+----
+<dependency>
+    <groupId>io.github.beehive-lab</groupId>
+    <artifactId>jitllm-spring-ai</artifactId>
+    <version>3.1.1-jdk22plus</version> <!-- 3.1.1-jdk21 on JDK 21 -->
+</dependency>
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-client-chat</artifactId>
+</dependency>
+----
+
+Gradle::
++
+[source,groovy]
+----
+dependencies {
+    implementation 'io.github.beehive-lab:jitllm-spring-ai:3.1.1-jdk22plus'
+    implementation 'org.springframework.ai:spring-ai-client-chat'
+}
+----
+======
+
+`JitLlmChatModel` loads the model when it is built.
+When you build the model yourself, your application owns it: use try-with-resources or close it at shutdown.
+
+[source,java]
+----
+try (JitLlmChatModel chatModel = JitLlmChatModel.builder()
+        .modelPath(Path.of("/models/Qwen3-0.6B-F16.gguf"))
+        .onGpu(true)
+        .defaultOptions(JitLlmChatOptions.builder().temperature(0.2).build())
+        .build()) {
+    String answer = ChatClient.create(chatModel).prompt("Tell me a joke").call().content();
+}
+----
+
+== Related Pages
+
+* xref:models/chat.adoc[Chat Model API]
+* xref:tools/index.adoc[Tool Calling]
+* https://github.com/beehive-lab/jitllm/tree/main/spring-ai[jitLLM Spring AI README]

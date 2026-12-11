@@ -1,0 +1,197 @@
+[[subagents]]
+= Subagents
+
+include::partial$incubating-note.adoc[]
+
+A subagent is another xref:agents/foundations.adoc[`Agent<I, O>`], which works on a part of the task with its own model, tools, instructions and conversation, then returns its output.
+This keeps the context of each agent focused, and gives each one only the tools and permissions its task needs.
+An agent runs a subagent in two ways:
+
+[cols="1,3,3", options="header"]
+|===
+| | As a node | As a tool
+
+| Created with
+| `AgentNodes.subAgent(name, agent)`
+| `AgentTools.asToolCallback(agent)`
+
+| Run when
+| The graph of the parent agent reaches the node.
+| The model of the parent agent calls the tool.
+
+| Input and output
+| The typed input and output of the agent.
+| Arguments chosen by the model, and the output serialized as JSON.
+
+| Conversation
+| A copy of the conversation of the parent, by default.
+| Empty: the subagent only knows what the model passes to it.
+
+| Choose it for
+| Steps known in advance, like a triage followed by a search, see <<graph-agent>>.
+| Delegation decided by the model, like an assistant that hands a part of the task to a specialized agent when it needs to, see <<subagents-as-tools>>.
+|===
+
+[[graph-agent]]
+== GraphAgent
+
+A `GraphAgent` has no model, tools or instructions: its nodes run subagents, created with `AgentNodes.subAgent(..)`, and its graph decides which one runs next.
+It fits when the steps are known in advance, since the order of the steps is deterministic and each step is typed.
+Its graph is built with the same nodes and edges as the one of a xref:agents/graph.adoc[`ModelGraphAgent`], which can also run subagent nodes to delegate a part of its task.
+Unlike a subgraph, which is a fragment of the same agent, a subagent brings its own model, tools and instructions.
+
+`ChatClientAgent` brings an existing xref:agents/chat-client.adoc[`ChatClient`] into the graph, with its own model, tools and advisors.
+The following agent handles a cancelled flight: a `ChatClient` triages the message of the passenger into a `Disruption`, then two agents search for rebooking options at once, each with its own instructions and tools, and the first option found wins:
+
+image::agents/graph-agent.svg[A GraphAgent running a ChatClientAgent, then two ModelGraphAgents in parallel]
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+Agent<String, Disruption> triage = ChatClientAgent.of(triageClient, Disruption.class);
+
+Graph<Disruption, Option> search = ToolCallLoop.builder()
+    .inputType(Disruption.class)
+    .outputType(Option.class)
+    .build();
+Agent<Disruption, Option> flights = ModelGraphAgent.builder(search, chatModel)
+    .instructions("Find a seat on another flight of our airline")
+    .tools(flightTools)
+    .build();
+Agent<Disruption, Option> rail = ModelGraphAgent.builder(search, chatModel)
+    .instructions("Find a train to the destination")
+    .tools(railTools)
+    .build();
+
+Node<Disruption, List<Option>> rebook = AgentNodes.parallel("rebook",
+        List.of(AgentNodes.subAgent("flights", flights), AgentNodes.subAgent("rail", rail)),
+        SelectionPolicy.<Option>first().withTimeout(Duration.ofSeconds(30)));
+
+Graph<String, List<Option>> graph = Graph.sequence(AgentNodes.subAgent("triage", triage))
+    .then(rebook)
+    .build();
+Agent<String, List<Option>> agent = GraphAgent.builder(graph).build();
+
+List<Option> options = agent.result("My flight to Lyon is cancelled").output();
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+val triage = ChatClientAgent.of(triageClient, Disruption::class.java)
+
+val search = toolCallLoop<Disruption, Option>()
+val flights = modelGraphAgent<Disruption, Option>(chatModel) {
+    instructions("Find a seat on another flight of our airline")
+    tools(flightTools)
+    start then subgraph("search", search) then end
+}
+val rail = modelGraphAgent<Disruption, Option>(chatModel) {
+    instructions("Find a train to the destination")
+    tools(railTools)
+    start then subgraph("search", search) then end
+}
+
+val agent = graphAgent<String, List<Option>> {
+    val rebook = parallel("rebook", SelectionPolicy.first<Option>().withTimeout(Duration.ofSeconds(30)),
+            subAgent("flights", flights), subAgent("rail", rail))
+    start then subAgent("triage", triage) then rebook then end
+}
+
+val options = agent.result("My flight to Lyon is cancelled").output()
+----
+======
+
+`AgentNodes.parallel(..)` runs its nodes at once, each on its own thread, virtual on Java 21 and later.
+A `SelectionPolicy` decides which outputs the node returns, and when to stop waiting for the other branches, which are then cancelled: `all()`, the `first()` to succeed, or `atLeast(n, timeout)` for a quorum.
+
+NOTE: A `ChatClientAgent` gets the history from the conversation of the run, so its `ChatClient` should not have a memory advisor: enable the `SessionFeature` on the top-level agent instead, see xref:agents/foundations.adoc#built-in-features[Built-in Features].
+
+[[subagent-conversation]]
+=== Conversation of a Subagent
+
+An `ExecutionContextPropagation`, given to `AgentNodes.subAgent(..)`, decides what the conversation of the subagent starts from:
+
+[cols="1,4", options="header"]
+|===
+| Propagation | Conversation of the subagent
+
+| `DELEGATED`, the default
+| Starts from a copy of the conversation of the parent.
+On completion, only its request and final answer are appended to the conversation of the parent, not its tool calls.
+
+| `FORKED`, the default for parallel branches
+| Starts from a copy of the conversation of the parent, and nothing goes back to the parent.
+
+| `ISOLATED`
+| Starts empty.
+|===
+
+`ExecutionContextPropagation.builder()` creates a custom propagation, which can start the conversation of the subagent with chosen messages, or lower its iteration budget.
+
+[[subagents-as-tools]]
+== Agent as a Tool
+
+`AgentTools.asToolCallback(agent)` turns any `Agent<I, O>` into a xref:tools/index.adoc[tool], named and described by the `name(..)` and `description(..)` of the agent, whose arguments are the input of the agent.
+The model of the parent decides when to call it, like any other tool, so it works with a `ChatClient` as well as with a `ModelGraphAgent`.
+
+The following assistants, built with a `ChatClient` and with a `ModelGraphAgent`, call the forecasting graph of xref:agents/graph.adoc#model-graph-agent[ModelGraphAgent], run by an agent of its own, as a tool:
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+Agent<Trip, Forecast> forecaster = ModelGraphAgent.builder(forecast, chatModel)
+    .name("forecaster")
+    .description("Forecasts the weather of a trip")
+    .tools(new WeatherTools())
+    .build();
+
+// With a ChatClient
+ChatClient chatClientAssistant = chatClientBuilder
+    .defaultSystem("You help travelers plan trips")
+    .defaultTools(AgentTools.asToolCallback(forecaster))
+    .build();
+
+// With a ModelGraphAgent
+Agent<String, String> modelGraphAssistant = ModelGraphAgent.builder(ToolCallLoop.create(), chatModel)
+    .instructions("You help travelers plan trips")
+    .toolCallbacks(AgentTools.asToolCallback(forecaster))
+    .build();
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+val forecaster = modelGraphAgent<Trip, Forecast>(chatModel) {
+    name("forecaster")
+    description("Forecasts the weather of a trip")
+    tools(WeatherTools())
+    start then subgraph("forecast", forecast) then end
+}
+
+// With a ChatClient
+val chatClientAssistant = chatClientBuilder
+    .defaultSystem("You help travelers plan trips")
+    .defaultTools(AgentTools.asToolCallback(forecaster))
+    .build()
+
+// With a ModelGraphAgent
+val modelGraphAssistant = modelGraphAgent<String, String>(chatModel) {
+    instructions("You help travelers plan trips")
+    toolCallbacks(AgentTools.asToolCallback(forecaster))
+    start then subgraph("loop", toolCallLoop<String, String>()) then end
+}
+----
+======
+
+The subagent starts with an empty conversation, and only its output goes back to the parent, as the result of the tool call, which keeps its own tool calls out of the context of the parent.
+Called by an `Agent<I, O>`, the subagent runs nested in the run of its parent: it inherits the attributes of the run, like the authenticated caller, which the model can neither see nor forge, and the features of the parent observe its steps.
+Called by a plain `ChatClient`, it runs in a run of its own.
