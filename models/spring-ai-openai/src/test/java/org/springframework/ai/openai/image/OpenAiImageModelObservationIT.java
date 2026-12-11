@@ -61,7 +61,7 @@ public class OpenAiImageModelObservationIT {
 	@Test
 	void observationForImageOperation() throws InterruptedException {
 		var options = OpenAiImageOptions.builder()
-			.model(ImageModel.GPT_IMAGE_1_MINI.asString())
+			.model(ImageModel.GPT_IMAGE_2_6_FLARE.asString())
 			.height(1024)
 			.width(1024)
 			.build();
@@ -81,7 +81,7 @@ public class OpenAiImageModelObservationIT {
 			.doesNotHaveAnyRemainingCurrentObservation()
 			.hasObservationWithNameEqualTo(DefaultImageModelObservationConvention.DEFAULT_NAME)
 			.that()
-			.hasContextualNameEqualTo("image " + ImageModel.GPT_IMAGE_1_MINI.asString())
+			.hasContextualNameEqualTo("image " + ImageModel.GPT_IMAGE_2_6_FLARE.asString())
 			.hasLowCardinalityKeyValue(
 					ImageModelObservationDocumentation.LowCardinalityKeyNames.AI_OPERATION_TYPE.asString(),
 					AiOperationType.IMAGE.value())
@@ -89,7 +89,7 @@ public class OpenAiImageModelObservationIT {
 					AiProvider.OPENAI.value())
 			.hasLowCardinalityKeyValue(
 					ImageModelObservationDocumentation.LowCardinalityKeyNames.REQUEST_MODEL.asString(),
-					ImageModel.GPT_IMAGE_1_MINI.asString())
+					ImageModel.GPT_IMAGE_2_6_FLARE.asString())
 			.hasHighCardinalityKeyValue(
 					ImageModelObservationDocumentation.HighCardinalityKeyNames.REQUEST_IMAGE_SIZE.asString(),
 					"1024x1024")
