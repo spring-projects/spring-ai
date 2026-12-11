@@ -787,6 +787,8 @@ public class MistralAiApi {
 		 * <p>
 		 * Controls the reasoning effort level for adjustable reasoning models.
 		 * {@link ReasoningEffort#HIGH} enables comprehensive reasoning traces,
+		 * {@link ReasoningEffort#MEDIUM} balances reasoning quality with token usage and latency,
+		 * {@link ReasoningEffort#LOW} minimizes reasoning compute for simpler tasks,
 		 * {@link ReasoningEffort#NONE} disables reasoning effort.
 		 * </p>
 		 */
@@ -795,6 +797,10 @@ public class MistralAiApi {
 			// @formatter:off
 			@JsonProperty("high")
 			HIGH,
+			@JsonProperty("medium")
+			MEDIUM,
+			@JsonProperty("low")
+			LOW,
 			@JsonProperty("none")
 			NONE
 			// @formatter:on
