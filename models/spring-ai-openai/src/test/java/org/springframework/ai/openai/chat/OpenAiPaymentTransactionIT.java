@@ -186,7 +186,7 @@ public class OpenAiPaymentTransactionIT {
 			return OpenAiChatModel.builder()
 				.options(OpenAiChatOptions.builder()
 					.apiKey(System.getenv("OPENAI_API_KEY"))
-					.model("gpt-4o-mini")
+					.model("gpt-5.4-mini")
 					.temperature(0.1)
 					.build())
 				.build();

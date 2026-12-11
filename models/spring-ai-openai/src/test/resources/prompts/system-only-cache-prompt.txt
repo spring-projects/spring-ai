@@ -72,4 +72,4 @@ Consider both the technical and business implications of architectural decisions
 development velocity, operational overhead, and long-term maintainability costs.
 
 This system prompt is specifically designed for testing system-only caching strategies and contains sufficient tokens
-to trigger OpenAI's prompt caching mechanism with gpt-4o-mini (1024+ token threshold).
+to trigger OpenAI's prompt caching mechanism with gpt-5.4-mini (1024+ token threshold).

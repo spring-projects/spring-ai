@@ -109,7 +109,7 @@ public class OpenAiChatModelIT {
 	@Test
 	void reasoningContentTest() {
 		var promptOptions = OpenAiChatOptions.builder()
-			.model("gpt-5-mini")
+			.model("gpt-5.4-mini")
 			.reasoningEffort(ReasoningEffort.LOW.toString())
 			.build();
 
@@ -709,7 +709,7 @@ public class OpenAiChatModelIT {
 	@Test
 	void toolChoiceRequiredForcesToolCall() {
 		OpenAiChatOptions options = OpenAiChatOptions.builder()
-			.model("gpt-4o-mini")
+			.model("gpt-5.4-mini")
 			.toolChoice("required")
 			.toolCallbacks(List.of(FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
 				.description("Get the weather in location")
@@ -728,7 +728,7 @@ public class OpenAiChatModelIT {
 	@Test
 	void toolChoiceNonePreventsToolCall() {
 		OpenAiChatOptions options = OpenAiChatOptions.builder()
-			.model("gpt-4o-mini")
+			.model("gpt-5.4-mini")
 			.toolChoice("none")
 			.toolCallbacks(List.of(FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
 				.description("Get the weather in location")

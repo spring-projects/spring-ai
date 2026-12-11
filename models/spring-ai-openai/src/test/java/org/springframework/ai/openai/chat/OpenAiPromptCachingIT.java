@@ -77,7 +77,7 @@ class OpenAiPromptCachingIT {
 
 		// OpenAI prompt caching is automatic for prompts > 1024 tokens.
 		// We use gpt-4o-mini as it supports prompt caching.
-		OpenAiChatOptions options = OpenAiChatOptions.builder().model("gpt-4o-mini").temperature(0.1).build();
+		OpenAiChatOptions options = OpenAiChatOptions.builder().model("gpt-5.4-mini").temperature(0.1).build();
 
 		// First call - populates the cache
 		ChatResponse response1 = this.chatModel.call(new Prompt(
@@ -113,7 +113,7 @@ class OpenAiPromptCachingIT {
 
 		// Use promptCacheKey to explicitly key the cached prefix
 		OpenAiChatOptions options = OpenAiChatOptions.builder()
-			.model("gpt-4o-mini")
+			.model("gpt-5.4-mini")
 			.temperature(0.1)
 			.promptCacheKey(cacheKey)
 			.build();
