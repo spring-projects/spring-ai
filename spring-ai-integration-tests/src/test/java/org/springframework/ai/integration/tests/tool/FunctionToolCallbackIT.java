@@ -143,9 +143,9 @@ public class FunctionToolCallbackIT {
 			.call()
 			.content();
 		assertThat(content).isNotEmpty()
-			.contains("The Hobbit")
-			.contains("The Lord of The Rings")
-			.contains("The Silmarillion");
+			.containsIgnoringCase("The Hobbit")
+			.containsIgnoringCase("The Lord of The Rings")
+			.containsIgnoringCase("The Silmarillion");
 	}
 
 	@Test
@@ -164,9 +164,9 @@ public class FunctionToolCallbackIT {
 			.call()
 			.content();
 		assertThat(content).isNotEmpty()
-			.contains("The Hobbit")
-			.contains("The Lord of The Rings")
-			.contains("The Silmarillion");
+			.containsIgnoringCase("The Hobbit")
+			.containsIgnoringCase("The Lord of The Rings")
+			.containsIgnoringCase("The Silmarillion");
 	}
 
 	@Test

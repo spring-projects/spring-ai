@@ -149,7 +149,7 @@ class OpenAiChatClientIT {
 	void mapOutputConverter() {
 		// @formatter:off
 		Map<String, Object> result = ChatClient.create(this.chatModel).prompt()
-				.options(OpenAiChatOptions.builder().model(com.openai.models.ChatModel.GPT_5_MINI.asString()))
+				.options(OpenAiChatOptions.builder().model(com.openai.models.ChatModel.GPT_5_4_MINI.asString()))
 				.user(u -> u.text("Provide me a List of {subject}")
 						.param("subject", "an array of numbers from 1 to 9 under they key name 'numbers'"))
 				.call()
@@ -370,7 +370,7 @@ class OpenAiChatClientIT {
 	}
 
 	@ParameterizedTest(name = "{0} : {displayName} ")
-	@ValueSource(strings = { "gpt-4o" })
+	@ValueSource(strings = { "gpt-5.4-mini" })
 	void multiModalityEmbeddedImage(String modelName) throws IOException {
 
 		// @formatter:off
@@ -385,7 +385,7 @@ class OpenAiChatClientIT {
 	}
 
 	@ParameterizedTest(name = "{0} : {displayName} ")
-	@ValueSource(strings = { "gpt-4o" })
+	@ValueSource(strings = { "gpt-5.4-mini" })
 	void multiModalityImageUrl(String modelName) throws IOException {
 
 		URL url = new URL("https://docs.spring.io/spring-ai/reference/_images/multimodal.test.png");
@@ -408,7 +408,7 @@ class OpenAiChatClientIT {
 
 		// @formatter:off
 		Flux<String> response = ChatClient.create(this.chatModel).prompt()
-				.options(OpenAiChatOptions.builder().model(com.openai.models.ChatModel.GPT_5_MINI.asString()))
+				.options(OpenAiChatOptions.builder().model(com.openai.models.ChatModel.GPT_5_4_MINI.asString()))
 				.user(u -> u.text("Explain what do you see on this picture?")
 						.media(MimeTypeUtils.IMAGE_PNG, url))
 				.stream()

@@ -118,7 +118,7 @@ public class OpenAiSetupTests {
 	void calculateBaseUrl_returnsCorrectMicrosoftFoundryUrl_whenMicrosoftFoundryEndpointProvided() {
 		String endpoint = "https://xxx.openai.azure.com/openai/v1/";
 		String result = OpenAiSetup.calculateBaseUrl(endpoint, OpenAiSetup.ModelProvider.MICROSOFT_FOUNDRY,
-				ChatModel.GPT_5_MINI.asString(), null);
+				ChatModel.GPT_5_4_MINI.asString(), null);
 
 		assertEquals("https://xxx.openai.azure.com/openai/v1", result);
 	}
