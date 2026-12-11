@@ -5,7 +5,7 @@ Spring AI supports the System One protocol through the xref:models/decision.adoc
 A decision model picks one result from a known set of possible results, such as yes or no, one of a few categories, or a level on a scale, and tells you how likely each result is.
 
 System One is the `POST /v1/systemone` protocol of the decision models of https://www.typesafe.ai[TypeSafe].
-https://github.com/NandhaKishorM/laya[Laya], https://llmmanorg.github.io/[llmman] and https://ollama.com[Ollama] serve it too, so one implementation works with all four.
+https://github.com/NandhaKishorM/laya[Laya], https://llmmanorg.github.io/[llmman], https://ollama.com[Ollama] and https://console.nace.ai/docs/drex[Drex] serve it too, so one implementation works with all five.
 `SystemOneDecisionModel` is built on the `SystemOneClient`, the client of the protocol that ships in the `spring-ai-systemone` module.
 
 == Prerequisites
@@ -15,7 +15,8 @@ https://github.com/NandhaKishorM/laya[Laya], https://llmmanorg.github.io/[llmman
 * Ollama 0.35 or later, with a decision model such as `d1-omni:600m`.
 We recommend Ollama 0.40.4 or later;
 * Laya, with `laya-serve`;
-* llmman 0.1.497 or later, with `llmman serve`.
+* llmman 0.1.497 or later, with `llmman serve`;
+* Drex: create an API key at https://console.nace.ai[console.nace.ai].
 . The `spring-ai-starter-model-systemone` dependency, as described in <<auto-configuration>>, or the `spring-ai-systemone` dependency for a <<manual-configuration,manual configuration>>.
 
 [[auto-configuration]]
@@ -210,6 +211,13 @@ It serves one request at a time.
 llmman has no `jev-latest`, so set `defaultModel(...)`.
 | No request id.
 Output tokens are always `0`.
+
+| Drex (Nace)
+| `baseUrl` `https://console.nace.ai`, a Nace API key, and the header `X-Nace-Legend: object`
+| A Drex model, such as `drex-latest`.
+Drex has no `jev-latest`, so set `defaultModel(...)`.
+| Without the header, Drex returns a score answer's `legend` as a list, which `ScoreAnswer` cannot read.
+It reports a request id.
 |====
 
 TIP: For Ollama, the xref:integrations/models/ollama/decision.adoc[`OllamaDecisionModel`] uses the same protocol, and adds Spring Boot auto-configuration and the pulling of models.
@@ -233,6 +241,24 @@ SystemOneDecisionModel decisionModel = SystemOneDecisionModel.builder(ollama)
     .provider("ollama")
     .build();
 ----
+
+For Drex, set the header on the client:
+
+[source,java]
+----
+HttpHeaders headers = new HttpHeaders();
+headers.set("X-Nace-Legend", "object");
+
+SystemOneClient drex = SystemOneClient.builder()
+    .baseUrl("https://console.nace.ai")
+    .apiKey(System.getenv("NACE_API_KEY"))
+    .defaultModel("drex-latest")
+    .headers(headers)
+    .timeout(Duration.ofSeconds(60))
+    .build();
+----
+
+See https://console.nace.ai/docs/integrations/spring-ai[Drex's Spring AI page].
 
 == Runtime Options [[decision-options]]
 
