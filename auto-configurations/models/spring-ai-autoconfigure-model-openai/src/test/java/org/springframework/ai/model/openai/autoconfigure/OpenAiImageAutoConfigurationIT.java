@@ -51,7 +51,7 @@ public class OpenAiImageAutoConfigurationIT {
 	@Test
 	void generateImageWithModel() {
 		this.contextRunner
-			.withPropertyValues("spring.ai.openai.image.options.model=gpt-image-1-mini",
+			.withPropertyValues("spring.ai.openai.image.options.model=gpt-image-2.6-flare",
 					"spring.ai.openai.image.options.size=1024x1024")
 			.withConfiguration(AutoConfigurations.of(OpenAiImageAutoConfiguration.class))
 			.run(context -> {
