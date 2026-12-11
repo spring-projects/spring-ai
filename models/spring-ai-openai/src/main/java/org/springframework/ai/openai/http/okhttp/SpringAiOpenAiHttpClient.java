@@ -26,14 +26,18 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.SSLSocketFactory;
@@ -48,6 +52,7 @@ import com.openai.core.http.HttpRequest;
 import com.openai.core.http.HttpRequestBody;
 import com.openai.core.http.HttpResponse;
 import com.openai.core.http.ProxyAuthenticator;
+import com.openai.core.http.WebSocketClient;
 import com.openai.errors.OpenAIIoException;
 import io.micrometer.context.ContextExecutorService;
 import io.micrometer.context.ContextSnapshotFactory;
@@ -72,29 +77,38 @@ import okio.Okio;
 import org.jspecify.annotations.Nullable;
 
 /**
- * OkHttp-backed {@link HttpClient} for the OpenAI Java SDK, with Micrometer's
- * {@link OkHttpObservationInterceptor} attached so each HTTP attempt produces an
- * observation (span + metric + traceparent propagation). When a {@link MeterRegistry} is
- * supplied, {@link OkHttpConnectionPoolMetrics} is also bound. We own this code because
- * the SDK's stock {@code OpenAiOkHttpClient.Builder} doesn't expose an interceptor seam —
- * see the SDK's <a href="https://github.com/openai/openai-java#custom-http-client">Custom
- * HTTP client</a> guide for the integration pattern.
+ * OkHttp-backed {@link HttpClient} and {@link WebSocketClient} for the OpenAI Java SDK,
+ * with Micrometer's {@link OkHttpObservationInterceptor} attached so each HTTP attempt
+ * (including WebSocket upgrades) produces an observation (span + metric + traceparent
+ * propagation). When a {@link MeterRegistry} is supplied,
+ * {@link OkHttpConnectionPoolMetrics} is also bound. We own this code because the SDK's
+ * stock {@code OpenAiOkHttpClient.Builder} doesn't expose an interceptor seam — see the
+ * SDK's <a href="https://github.com/openai/openai-java#custom-http-client">Custom HTTP
+ * client</a> guide for the integration pattern.
  *
  * <p>
- * <b>Attribution:</b> the body of this class is a Java port of {@code OkHttpClient} from
+ * <b>Attribution:</b> the body of this class and {@link SpringAiOpenAiBoundedWebSocket}
+ * are Java ports of {@code OkHttpClient} and {@code BoundedWebSocket} from
  * {@code openai-java-client-okhttp} (Apache License 2.0, authored by OpenAI). Only the
  * Micrometer wiring in {@link Builder#build()} is original to Spring AI.
  *
  * @author Soby Chacko
  * @author Ilayaperumal Gopinathan
  * @author Thomas Vitale
+ * @author Sean Sun
  * @since 2.0.0
  */
-public final class SpringAiOpenAiHttpClient implements HttpClient {
+public final class SpringAiOpenAiHttpClient implements HttpClient, WebSocketClient {
 
 	private final OkHttpClient okHttpClient;
 
 	private final boolean ownsDispatcherExecutor;
+
+	private final Set<WebSocketClient.Connection> webSockets = ConcurrentHashMap.newKeySet();
+
+	private final Set<CompletableFuture<WebSocketClient.Connection>> pendingWebSockets = ConcurrentHashMap.newKeySet();
+
+	private final AtomicBoolean closed = new AtomicBoolean();
 
 	private SpringAiOpenAiHttpClient(OkHttpClient okHttpClient, boolean ownsDispatcherExecutor) {
 		this.okHttpClient = okHttpClient;
@@ -156,8 +170,77 @@ public final class SpringAiOpenAiHttpClient implements HttpClient {
 		return future;
 	}
 
+	/**
+	 * Opens a bounded OkHttp WebSocket connection for the OpenAI Java SDK (e.g. Responses
+	 * WebSocket or Realtime WebSocket sessions) using this client's configured transport
+	 * policy and application interceptors.
+	 * @since 2.1.1
+	 */
+	@Override
+	public CompletableFuture<WebSocketClient.Connection> connectWebSocket(HttpRequest request, RequestOptions options,
+			int maxMessageBytes, WebSocketClient.Listener listener) {
+		if (this.closed.get()) {
+			throw new IllegalStateException("Client is closed");
+		}
+		AtomicBoolean finished = new AtomicBoolean();
+		AtomicReference<WebSocketClient.@Nullable Connection> current = new AtomicReference<>();
+		CompletableFuture<WebSocketClient.Connection> result = SpringAiOpenAiBoundedWebSocket.connect(this.okHttpClient,
+				toRequestWithStainlessHeaders(request, this.okHttpClient, options.getTimeout()), options,
+				maxMessageBytes, new WebSocketClient.Listener() {
+					@Override
+					public void onMessage(String text) {
+						listener.onMessage(text);
+					}
+
+					@Override
+					public void onClosed(int code) {
+						finished.set(true);
+						WebSocketClient.Connection connection = current.get();
+						if (connection != null) {
+							SpringAiOpenAiHttpClient.this.webSockets.remove(connection);
+						}
+						listener.onClosed(code);
+					}
+
+					@Override
+					public void onFailure(Throwable error) {
+						finished.set(true);
+						WebSocketClient.Connection connection = current.get();
+						if (connection != null) {
+							SpringAiOpenAiHttpClient.this.webSockets.remove(connection);
+						}
+						listener.onFailure(error);
+					}
+				});
+		this.pendingWebSockets.add(result);
+		if (this.closed.get()) {
+			result.cancel(true);
+		}
+		result.whenComplete((connection, error) -> {
+			this.pendingWebSockets.remove(result);
+			if (error == null && connection != null) {
+				current.set(connection);
+				this.webSockets.add(connection);
+				if (this.closed.get() || finished.get()) {
+					this.webSockets.remove(connection);
+					connection.close();
+				}
+			}
+		});
+		return result;
+	}
+
 	@Override
 	public void close() {
+		this.closed.set(true);
+		for (CompletableFuture<WebSocketClient.Connection> pending : this.pendingWebSockets) {
+			pending.cancel(true);
+		}
+		this.pendingWebSockets.clear();
+		for (WebSocketClient.Connection connection : this.webSockets) {
+			connection.close();
+		}
+		this.webSockets.clear();
 		if (this.ownsDispatcherExecutor) {
 			this.okHttpClient.dispatcher().executorService().shutdown();
 		}
@@ -184,10 +267,11 @@ public final class SpringAiOpenAiHttpClient implements HttpClient {
 		}
 
 		OkHttpClient client = clientBuilder.build();
-		return client.newCall(toRequestWithStainlessHeaders(request, client));
+		return client.newCall(toRequestWithStainlessHeaders(request, client, null));
 	}
 
-	private static Request toRequestWithStainlessHeaders(HttpRequest request, OkHttpClient client) {
+	private static Request toRequestWithStainlessHeaders(HttpRequest request, OkHttpClient client,
+			@Nullable Timeout timeout) {
 		RequestBody body = toOkHttpRequestBody(request.body());
 		if (body == null && requiresBody(request.method())) {
 			body = RequestBody.create("", null);
@@ -202,13 +286,13 @@ public final class SpringAiOpenAiHttpClient implements HttpClient {
 			}
 		}
 
-		if (!headers.names().contains("X-Stainless-Read-Timeout") && client.readTimeoutMillis() != 0) {
-			builder.addHeader("X-Stainless-Read-Timeout",
-					Long.toString(Duration.ofMillis(client.readTimeoutMillis()).getSeconds()));
+		Duration readTimeout = (timeout != null) ? timeout.read() : Duration.ofMillis(client.readTimeoutMillis());
+		Duration requestTimeout = (timeout != null) ? timeout.request() : Duration.ofMillis(client.callTimeoutMillis());
+		if (!headers.names().contains("X-Stainless-Read-Timeout") && !readTimeout.isZero()) {
+			builder.addHeader("X-Stainless-Read-Timeout", Long.toString(readTimeout.getSeconds()));
 		}
-		if (!headers.names().contains("X-Stainless-Timeout") && client.callTimeoutMillis() != 0) {
-			builder.addHeader("X-Stainless-Timeout",
-					Long.toString(Duration.ofMillis(client.callTimeoutMillis()).getSeconds()));
+		if (!headers.names().contains("X-Stainless-Timeout") && !requestTimeout.isZero()) {
+			builder.addHeader("X-Stainless-Timeout", Long.toString(requestTimeout.getSeconds()));
 		}
 
 		return builder.build();
