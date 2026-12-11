@@ -668,11 +668,17 @@ public class GoogleGenAiChatModel implements ChatModel, DisposableBean {
 				observation.start();
 			}
 
-			var request = createGeminiRequest(prompt);
-
+			ResponseStream<GenerateContentResponse> responseStream = null;
 			try {
-				ResponseStream<GenerateContentResponse> responseStream = this.genAiClient.models
-					.generateContentStream(request.modelName, request.contents, request.config);
+				var request = createGeminiRequest(prompt);
+
+				try {
+					responseStream = this.genAiClient.models.generateContentStream(request.modelName, request.contents,
+							request.config);
+				}
+				catch (Exception e) {
+					throw new RuntimeException("Failed to generate content", e);
+				}
 
 				// One indexer per candidate, so that the parts of a candidate keep a
 				// single
@@ -710,10 +716,23 @@ public class GoogleGenAiChatModel implements ChatModel, DisposableBean {
 				return aggregatedFlux.doOnError(observation::error)
 					.doFinally(s -> observation.stop())
 					.contextWrite(ctx -> ctx.put(ObservationThreadLocalAccessor.KEY, observation));
-
 			}
-			catch (Exception e) {
-				throw new RuntimeException("Failed to generate content", e);
+			catch (Throwable e) {
+				if (responseStream != null) {
+					try {
+						responseStream.close();
+					}
+					catch (Throwable closeFailure) {
+						e.addSuppressed(closeFailure);
+					}
+				}
+				try {
+					observation.error(e);
+				}
+				finally {
+					observation.stop();
+				}
+				throw e;
 			}
 
 		});
