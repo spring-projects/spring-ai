@@ -32,6 +32,12 @@ public final class SpringAIVectorStoreTypes {
 
 	public static final String CHROMA = "chroma";
 
+	/**
+	 * IBM Db2 vector store type.
+	 * @since 2.1.1
+	 */
+	public static final String DB2 = "db2";
+
 	public static final String ELASTICSEARCH = "elasticsearch";
 
 	public static final String GEMFIRE = "gemfire";
