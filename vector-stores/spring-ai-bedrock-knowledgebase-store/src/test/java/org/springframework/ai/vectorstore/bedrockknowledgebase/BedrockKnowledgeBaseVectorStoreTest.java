@@ -477,8 +477,8 @@ class BedrockKnowledgeBaseVectorStoreTest {
 			var secondPage = createRetrieveResponse(createResult("Best match", 0.125, null));
 			when(client.retrieve(any(RetrieveRequest.class))).thenReturn(firstPage, secondPage);
 
-			List<Document> results = store.similaritySearch(
-					SearchRequest.builder().query("test").topK(2).similarityThreshold(0.5).build());
+			List<Document> results = store
+				.similaritySearch(SearchRequest.builder().query("test").topK(2).similarityThreshold(0.5).build());
 
 			assertThat(results).extracting(Document::getText).containsExactly("Best match", "Good match");
 			assertThat(results).extracting(Document::getScore).containsExactly(0.875, 0.625);
