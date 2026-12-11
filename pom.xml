@@ -270,7 +270,7 @@
 		<spring-boot.version>4.2.0</spring-boot.version>
 
 		<!-- MCP SDK -->
-		<mcp.sdk.version>2.2.0</mcp.sdk.version>
+		<mcp.sdk.version>2.2.1</mcp.sdk.version>
 
 		<!-- AI model SDKs -->
 		<anthropic-sdk.version>3.18.0</anthropic-sdk.version>
