@@ -75,7 +75,7 @@ class OpenAiChatModelFunctionCallingIT {
 	@Test
 	void functionCallTest() {
 		functionCallTest(OpenAiChatOptions.builder()
-			.model("gpt-4o")
+			.model("gpt-5.4-mini")
 			.toolCallbacks(List.of(FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
 				.description("Get the weather in location")
 				.inputType(MockWeatherService.Request.class)
@@ -110,7 +110,7 @@ class OpenAiChatModelFunctionCallingIT {
 		};
 
 		functionCallTest(OpenAiChatOptions.builder()
-			.model("gpt-4o")
+			.model("gpt-5.4-mini")
 			.toolCallbacks(List.of(FunctionToolCallback.builder("getCurrentWeather", biFunction)
 				.description("Get the weather in location")
 				.inputType(MockWeatherService.Request.class)
