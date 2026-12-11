@@ -783,10 +783,30 @@ public final class JdbcSessionRepository implements SessionRepository {
 			return this;
 		}
 
+		/**
+		 * The data source set with {@link #dataSource(DataSource)}, for an integration
+		 * that checks the builder before it is built.
+		 * @return the data source, or {@code null} when none is set and the repository
+		 * uses the one of the {@link #jdbcTemplate(JdbcTemplate) JdbcTemplate}
+		 */
+		public @Nullable DataSource getDataSource() {
+			return this.dataSource;
+		}
+
 		/** A configured {@link JdbcTemplate}, instead of one on the data source. */
 		public Builder jdbcTemplate(JdbcTemplate jdbcTemplate) {
 			this.jdbcTemplate = jdbcTemplate;
 			return this;
+		}
+
+		/**
+		 * The {@link JdbcTemplate} set with {@link #jdbcTemplate(JdbcTemplate)}, for an
+		 * integration that checks the builder before it is built.
+		 * @return the template, or {@code null} when none is set and the repository
+		 * creates one on the data source
+		 */
+		public @Nullable JdbcTemplate getJdbcTemplate() {
+			return this.jdbcTemplate;
 		}
 
 		/**
@@ -802,6 +822,17 @@ public final class JdbcSessionRepository implements SessionRepository {
 		public Builder transactionManager(PlatformTransactionManager transactionManager) {
 			this.transactionManager = transactionManager;
 			return this;
+		}
+
+		/**
+		 * The transaction manager set with
+		 * {@link #transactionManager(PlatformTransactionManager)}, for an integration
+		 * that checks the builder before it is built.
+		 * @return the transaction manager, or {@code null} when none is set and the
+		 * repository creates one on the data source
+		 */
+		public @Nullable PlatformTransactionManager getTransactionManager() {
+			return this.transactionManager;
 		}
 
 		/**
