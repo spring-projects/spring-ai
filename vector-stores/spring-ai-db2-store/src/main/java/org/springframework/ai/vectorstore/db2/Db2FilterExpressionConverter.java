@@ -93,10 +93,9 @@ final class Db2FilterExpressionConverter extends AbstractFilterExpressionConvert
 	}
 
 	private void appendKey(Key key, boolean numeric, StringBuilder context) {
-		StringBuilder path = new StringBuilder("strict $.");
-		emitJsonValue(key.key(), path);
+		String path = key.key().replace(".", "\\.").replace("*", "\\*").replace("[", "\\[").replace("]", "\\]");
 		context.append("JSON_VALUE(metadata, ");
-		appendString(path.toString(), context);
+		appendString("strict $." + path, context);
 		context.append(numeric ? " RETURNING DECFLOAT(34)" : " RETURNING VARCHAR(32672)");
 		context.append(" NULL ON EMPTY NULL ON ERROR)");
 	}

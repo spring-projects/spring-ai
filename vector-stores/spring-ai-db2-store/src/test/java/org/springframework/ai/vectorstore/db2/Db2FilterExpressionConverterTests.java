@@ -31,15 +31,15 @@ class Db2FilterExpressionConverterTests {
 		var builder = new FilterExpressionBuilder();
 
 		assertThat(this.converter.convertExpression(builder.gte("year", 2020).build())).isEqualTo(
-				"JSON_VALUE(metadata, 'strict $.\"year\"' RETURNING DECFLOAT(34) NULL ON EMPTY NULL ON ERROR) >= 2020");
+				"JSON_VALUE(metadata, 'strict $.year' RETURNING DECFLOAT(34) NULL ON EMPTY NULL ON ERROR) >= 2020");
 	}
 
 	@Test
-	void escapesSqlLiteralsAndQuotesMetadataKeys() {
+	void escapesSqlLiteralsAndJsonPathMetacharacters() {
 		var builder = new FilterExpressionBuilder();
 
 		assertThat(this.converter.convertExpression(builder.eq("author's.name", "O'Brien").build()))
-			.isEqualTo("JSON_VALUE(metadata, 'strict $.\"author''s.name\"' RETURNING VARCHAR(32672)"
+			.isEqualTo("JSON_VALUE(metadata, 'strict $.author''s\\.name' RETURNING VARCHAR(32672)"
 					+ " NULL ON EMPTY NULL ON ERROR) = 'O''Brien'");
 	}
 

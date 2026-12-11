@@ -29,6 +29,7 @@ import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.EmbeddedDocument;
 import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
@@ -69,7 +70,8 @@ class Db2VectorStoreIT {
 	@Test
 	void addsSearchesAndDeletesDocuments() {
 		Document news = new Document("news", "News", Map.of("category", "news", "year", 2026));
-		Document guide = new Document("guide", "Guide", Map.of("category", "guide", "year", 2024));
+		Document guide = new Document("guide", "Guide",
+				Map.of("category", "guide", "year", 2024, "author's.name", "O'Brien"));
 		List<Document> documents = List.of(news, guide);
 		given(this.embeddingModel.embed(eq(documents), any(), any()))
 			.willReturn(List.of(new float[] { 1, 0, 0 }, new float[] { 0, 1, 0 }));
@@ -86,7 +88,7 @@ class Db2VectorStoreIT {
 			.containsExactly("guide");
 
 		this.store.delete(List.of("news"));
-		this.store.delete("category == 'guide'");
+		this.store.delete(new FilterExpressionBuilder().eq("author's.name", "O'Brien").build());
 
 		assertThat(this.store.similaritySearch(SearchRequest.builder().query("news").build())).isEmpty();
 	}
