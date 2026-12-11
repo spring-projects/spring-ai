@@ -16,6 +16,7 @@
 
 package org.springframework.ai.vectorstore.redis;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -54,7 +55,8 @@ class RedisVectorStoreDistanceMetricIT {
 	static RedisStackContainer redisContainer = new RedisStackContainer(
 			RedisStackContainer.DEFAULT_IMAGE_NAME.withTag(RedisStackContainer.DEFAULT_TAG))
 		.waitingFor(new WaitAllStrategy().withStrategy(Wait.forLogMessage(".*Ready to accept connections.*\\s", 1))
-			.withStrategy(Wait.forListeningPort()));
+			.withStrategy(Wait.forListeningPort())
+			.withStartupTimeout(Duration.ofSeconds(60)));
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
 		.withConfiguration(AutoConfigurations.of(DataRedisAutoConfiguration.class))

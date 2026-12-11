@@ -42,7 +42,8 @@ class RedisChatMemoryRepositoryAutoConfigurationIT {
 			RedisStackContainer.DEFAULT_IMAGE_NAME.withTag(RedisStackContainer.DEFAULT_TAG))
 		.withExposedPorts(6379)
 		.waitingFor(new WaitAllStrategy().withStrategy(Wait.forLogMessage(".*Ready to accept connections.*\\s", 1))
-			.withStrategy(Wait.forListeningPort()));
+			.withStrategy(Wait.forListeningPort())
+			.withStartupTimeout(Duration.ofSeconds(60)));
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
 		.withConfiguration(AutoConfigurations.of(RedisChatMemoryRepositoryAutoConfiguration.class,

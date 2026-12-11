@@ -16,6 +16,7 @@
 
 package org.springframework.ai.chat.memory.repository.redis;
 
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -59,7 +60,8 @@ class RedisChatMemoryMessageTypesIT {
 	@Container
 	static RedisContainer redisContainer = new RedisContainer("redis/redis-stack:latest")
 		.waitingFor(new WaitAllStrategy().withStrategy(Wait.forLogMessage(".*Ready to accept connections.*\\s", 1))
-			.withStrategy(Wait.forListeningPort()));
+			.withStrategy(Wait.forListeningPort())
+			.withStartupTimeout(Duration.ofSeconds(60)));
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
 		.withUserConfiguration(TestApplication.class);

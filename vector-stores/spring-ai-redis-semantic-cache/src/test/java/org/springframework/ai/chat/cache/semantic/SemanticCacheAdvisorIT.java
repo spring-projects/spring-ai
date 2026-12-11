@@ -86,7 +86,8 @@ class SemanticCacheAdvisorIT {
 	static RedisStackContainer redisContainer = new RedisStackContainer("redis/redis-stack:latest")
 		.withExposedPorts(6379)
 		.waitingFor(new WaitAllStrategy().withStrategy(Wait.forLogMessage(".*Ready to accept connections.*\\s", 1))
-			.withStrategy(Wait.forListeningPort()));
+			.withStrategy(Wait.forListeningPort())
+			.withStartupTimeout(Duration.ofSeconds(60)));
 
 	@Autowired
 	OpenAiChatModel openAiChatModel;
