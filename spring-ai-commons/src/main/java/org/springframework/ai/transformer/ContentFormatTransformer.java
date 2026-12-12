@@ -93,17 +93,13 @@ public class ContentFormatTransformer implements DocumentTransformer {
 		List<String> updatedInterfaceExcludeKeys = new ArrayList<>(docFormatter.getExcludedInferenceMetadataKeys());
 		updatedInterfaceExcludeKeys.addAll(toUpdateFormatter.getExcludedInferenceMetadataKeys());
 
-		DefaultContentFormatter.Builder builder = DefaultContentFormatter.builder()
+		DefaultContentFormatter formatter = DefaultContentFormatter.builder()
+			.from(this.disableTemplateRewrite ? docFormatter : toUpdateFormatter)
 			.withExcludedEmbedMetadataKeys(updatedEmbedExcludeKeys)
 			.withExcludedInferenceMetadataKeys(updatedInterfaceExcludeKeys)
-			.withMetadataTemplate(docFormatter.getMetadataTemplate())
-			.withMetadataSeparator(docFormatter.getMetadataSeparator());
+			.build();
 
-		if (!this.disableTemplateRewrite) {
-			builder.withTextTemplate(docFormatter.getTextTemplate());
-		}
-
-		document.setContentFormatter(builder.build());
+		document.setContentFormatter(formatter);
 	}
 
 	private void overrideFormatter(Document document) {
