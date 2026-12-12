@@ -79,7 +79,9 @@ public class DeepSeekStreamFunctionCallingHelper {
 	}
 
 	private ChatCompletionMessage merge(@Nullable ChatCompletionMessage previous, ChatCompletionMessage current) {
-		String content = concat((previous != null) ? previous.content() : null, current.content());
+		// The streamed content is always plain text: only requests carry the multimodal
+		// list of content chunks.
+		String content = concat(text(previous), text(current));
 		Role role = current.role();
 		String name = (current.name() != null ? current.name() : (previous != null ? previous.name() : null));
 		String toolCallId = (current.toolCallId() != null ? current.toolCallId()
@@ -120,6 +122,14 @@ public class DeepSeekStreamFunctionCallingHelper {
 			}
 		}
 		return new ChatCompletionMessage(content, role, name, toolCallId, toolCalls, prefix, reasoningContent);
+	}
+
+	/**
+	 * Returns the plain text content of a streamed message, or {@code null} when it has
+	 * none.
+	 */
+	private static @Nullable String text(@Nullable ChatCompletionMessage message) {
+		return (message != null && message.content() instanceof String text) ? text : null;
 	}
 
 	/**

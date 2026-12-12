@@ -203,7 +203,7 @@ class DeepSeekChatModelMessagePartsTests {
 		ChatCompletionMessage param = assistantParam(assistant);
 
 		// A tool-call turn without text has an empty text, sent as an empty content
-		assertThat(param.content()).isEmpty();
+		assertThat(param.content()).isEqualTo("");
 		assertThat(param.reasoningContent()).isEqualTo("Need the weather.");
 		assertThat(param.toolCalls()).hasSize(1);
 		assertThat(param.toolCalls().get(0).id()).isEqualTo("call_1");
@@ -382,7 +382,7 @@ class DeepSeekChatModelMessagePartsTests {
 		ChatCompletionMessage param = assistantParam(output(aggregatedRef.get()));
 
 		assertThat(param.reasoningContent()).isEqualTo("Need the weather.");
-		assertThat(param.content()).isEmpty();
+		assertThat(param.content()).isEqualTo("");
 		assertThat(param.toolCalls()).hasSize(1);
 		assertThat(param.toolCalls().get(0).function().arguments()).isEqualTo("{\"city\":\"Seoul\"}");
 	}
