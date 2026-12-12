@@ -17,6 +17,8 @@
 package org.springframework.ai.util.json.schema;
 
 import java.lang.reflect.Type;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -76,6 +78,70 @@ public final class JsonSchemaUtils {
 	}
 
 	private JsonSchemaUtils() {
+	}
+
+	/**
+	 * Resolve local references in a parameter schema before embedding it under
+	 * {@code properties}. A self-referencing parameter keeps its definitions together so
+	 * every reference remains scoped to that parameter.
+	 * @param rootSchema the enclosing tool input schema
+	 * @param parameterName the parameter's property name
+	 * @param parameterSchema the schema generated for the parameter
+	 * @param required whether the parameter is required
+	 * @since 2.1.1
+	 */
+	public static void resolveParameterReferences(ObjectNode rootSchema, String parameterName,
+			ObjectNode parameterSchema, boolean required) {
+		if (parameterSchema.has("$id")) {
+			return;
+		}
+		List<ObjectNode> references = new ArrayList<>();
+		collectLocalReferences(parameterSchema, references);
+		if (references.stream().noneMatch(node -> "#".equals(node.path("$ref").asString()))) {
+			hoistDefsToRoot(rootSchema, parameterSchema);
+			return;
+		}
+
+		String token = parameterName.replace("~", "~0").replace("/", "~1");
+		String parameterRef = "#/properties/" + URLEncoder.encode(token, StandardCharsets.UTF_8).replace("+", "%20");
+		String selfKey = "self";
+		if (!required && parameterSchema.path("$defs").has(selfKey)) {
+			selfKey = uniqueDefsKey((ObjectNode) parameterSchema.get("$defs"), selfKey, Set.of());
+		}
+		String typeRef = required ? parameterRef : parameterRef + "/$defs/" + selfKey;
+		for (ObjectNode node : references) {
+			String ref = node.path("$ref").asString();
+			node.put("$ref", "#".equals(ref) ? typeRef : parameterRef + ref.substring(1));
+		}
+		if (!required) {
+			// Strict tool schemas can make the parameter nullable. Recursive children
+			// must still refer to the original type.
+			ObjectNode type = parameterSchema.objectNode().setAll(parameterSchema);
+			type.remove("$defs");
+			parameterSchema.withObjectProperty("$defs").set(selfKey, type);
+		}
+	}
+
+	private static void collectLocalReferences(JsonNode node, List<ObjectNode> references) {
+		if (!(node instanceof ObjectNode schema) || schema.has("$id")) {
+			return;
+		}
+		String ref = schema.path("$ref").asString("");
+		if ("#".equals(ref) || ref.startsWith("#/")) {
+			references.add(schema);
+		}
+		// Only descend into schema-valued keywords. Examples and defaults can contain
+		// literal objects with a "$ref" property.
+		schema.properties().forEach(entry -> {
+			switch (entry.getKey()) {
+				case "$defs", "properties", "patternProperties", "dependentSchemas", "prefixItems", "allOf", "anyOf",
+						"oneOf" ->
+					entry.getValue().forEach(child -> collectLocalReferences(child, references));
+				case "items", "contains", "unevaluatedItems", "additionalProperties", "unevaluatedProperties",
+						"propertyNames", "if", "then", "else", "not", "contentSchema" ->
+					collectLocalReferences(entry.getValue(), references);
+			}
+		});
 	}
 
 	/**

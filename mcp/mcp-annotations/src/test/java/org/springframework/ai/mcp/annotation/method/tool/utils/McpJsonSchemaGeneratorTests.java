@@ -34,6 +34,19 @@ class McpJsonSchemaGeneratorTests {
 
 	private static final JsonHelper jsonHelper = new JsonHelper();
 
+	@Test
+	void generateSchemaForMethodWithDirectlyRecursiveParameter() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("filterMethod", RecursiveFilter.class, String.class);
+
+		String schema = McpJsonSchemaGenerator.generateForMethodInput(method);
+		JsonNode schemaNode = jsonHelper.fromJson(schema, JsonNode.class);
+
+		JsonNode filter = schemaNode.at("/properties/filter");
+		String childRef = filter.at("/properties/filters/items/$ref").asString();
+		assertThat(childRef).startsWith("#/");
+		assertThat(schemaNode.at(childRef.substring(1))).isEqualTo(filter);
+	}
+
 	// gh-5888: when a method parameter type transitively contains a recursive type,
 	// victools emits $defs nested inside the parameter sub-schema while $ref values
 	// remain root-relative ("#/$defs/<Name>"). Inlining the sub-schema under
@@ -152,6 +165,9 @@ class McpJsonSchemaGeneratorTests {
 	}
 
 	static class TestMethods {
+
+		public void filterMethod(RecursiveFilter filter, String query) {
+		}
 
 		public void searchBooksMethod(SearchRequest request) {
 		}
