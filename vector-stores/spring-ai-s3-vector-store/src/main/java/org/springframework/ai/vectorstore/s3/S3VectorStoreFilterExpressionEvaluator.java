@@ -16,6 +16,7 @@
 
 package org.springframework.ai.vectorstore.s3;
 
+import java.math.BigDecimal;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
@@ -127,7 +128,7 @@ final class S3VectorStoreFilterExpressionEvaluator {
 			return 1;
 		}
 		if (metaVal instanceof Number n1 && filterVal instanceof Number n2) {
-			return Double.compare(n1.doubleValue(), n2.doubleValue());
+			return compareNumbers(n1, n2);
 		}
 		if (Objects.equals(metaVal, filterVal)) {
 			return 0;
@@ -145,6 +146,27 @@ final class S3VectorStoreFilterExpressionEvaluator {
 		}
 		throw new IllegalArgumentException("Cannot compare values of types %s and %s"
 			.formatted(metaVal.getClass().getName(), filterVal.getClass().getName()));
+	}
+
+	private static int compareNumbers(Number left, Number right) {
+		BigDecimal leftDecimal = toBigDecimal(left);
+		BigDecimal rightDecimal = toBigDecimal(right);
+		if (leftDecimal == null || rightDecimal == null) {
+			return Double.compare(left.doubleValue(), right.doubleValue());
+		}
+		return leftDecimal.compareTo(rightDecimal);
+	}
+
+	private static @Nullable BigDecimal toBigDecimal(Number number) {
+		if (number instanceof BigDecimal bigDecimal) {
+			return bigDecimal;
+		}
+		try {
+			return new BigDecimal(number.toString());
+		}
+		catch (NumberFormatException ex) {
+			return null;
+		}
 	}
 
 	private List<?> asList(Object value, Filter.Expression expression) {
