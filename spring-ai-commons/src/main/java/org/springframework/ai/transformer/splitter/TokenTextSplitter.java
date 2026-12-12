@@ -189,7 +189,7 @@ public class TokenTextSplitter extends TextSplitter {
 
 		// If text is smaller than chunk size, return as a single chunk
 		if (tokens.size() <= chunkSize) {
-			String processedText = this.keepSeparator ? text.trim() : text.replace(System.lineSeparator(), " ").trim();
+			String processedText = this.keepSeparator ? text.trim() : replaceLineSeparatorsWithSpace(text).trim();
 
 			if (processedText.length() > this.minChunkLengthToEmbed) {
 				return List.of(processedText);
@@ -237,7 +237,7 @@ public class TokenTextSplitter extends TextSplitter {
 
 			// Format according to keepSeparator setting
 			String formattedChunk = this.keepSeparator ? finalChunkText.trim()
-					: finalChunkText.replace(System.lineSeparator(), " ").trim();
+					: replaceLineSeparatorsWithSpace(finalChunkText).trim();
 
 			// Add chunk if it meets minimum length
 			if (formattedChunk.length() > this.minChunkLengthToEmbed) {
@@ -250,8 +250,8 @@ public class TokenTextSplitter extends TextSplitter {
 
 		// Handle the remaining tokens
 		if (position < tokens.size()) {
-			String remaining_text = decodeTokens(tokens.subList(position, tokens.size()))
-				.replace(System.lineSeparator(), " ")
+			String remaining_text = replaceLineSeparatorsWithSpace(
+					decodeTokens(tokens.subList(position, tokens.size())))
 				.trim();
 			if (remaining_text.length() > this.minChunkLengthToEmbed) {
 				chunks.add(remaining_text);
@@ -259,6 +259,18 @@ public class TokenTextSplitter extends TextSplitter {
 		}
 
 		return chunks;
+	}
+
+	/**
+	 * Replaces every line ending in the text with a space. The line endings are the ones
+	 * present in the text, not the one of the machine running the code: a document
+	 * authored on Windows and split on Linux must lose its carriage returns just the
+	 * same.
+	 * @param text the text to normalise
+	 * @return the text with every line ending replaced by a single space
+	 */
+	private static String replaceLineSeparatorsWithSpace(String text) {
+		return text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ');
 	}
 
 	private String optimizeChunkBoundary(String chunkText) {
