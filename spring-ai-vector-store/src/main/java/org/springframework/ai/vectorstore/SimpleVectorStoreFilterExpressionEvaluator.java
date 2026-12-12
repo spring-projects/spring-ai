@@ -44,10 +44,11 @@ import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
  * </ul>
  *
  * <p>
- * <b>Type handling:</b> Numbers are promoted to {@code double} so that mixed
- * {@code Integer}/{@code Long}/{@code Double} metadata values compare correctly.
- * {@link Date} filter values are normalised to their ISO-8601 UTC string representation
- * (matching the format used to store dates in metadata).
+ * <b>Type handling:</b> Integral numbers ({@code Byte}, {@code Short}, {@code Integer}
+ * and {@code Long}) are compared as {@code long} to preserve their precision. Other
+ * numeric comparisons use {@code double} to support mixed numeric types. {@link Date}
+ * filter values are normalised to their ISO-8601 UTC string representation (matching the
+ * format used to store dates in metadata).
  *
  * <p>
  * <b>Missing-key semantics:</b> A metadata key that is absent is treated as {@code null}.
@@ -172,8 +173,8 @@ final class SimpleVectorStoreFilterExpressionEvaluator {
 	}
 
 	/**
-	 * Compares two values. Numbers are promoted to {@code double} to allow cross-type
-	 * numeric comparison (e.g. {@code Integer} vs {@code Double}). All other
+	 * Compares two values. Integral numbers are compared as {@code long}; other numeric
+	 * comparisons use {@code double} (e.g. {@code Integer} vs {@code Double}). All other
 	 * {@link Comparable} types are compared directly.
 	 *
 	 * <p>
@@ -195,6 +196,9 @@ final class SimpleVectorStoreFilterExpressionEvaluator {
 			return 1;
 		}
 		if (metaVal instanceof Number n1 && filterVal instanceof Number n2) {
+			if (isIntegral(n1) && isIntegral(n2)) {
+				return Long.compare(n1.longValue(), n2.longValue());
+			}
 			return Double.compare(n1.doubleValue(), n2.doubleValue());
 		}
 		if (Objects.equals(metaVal, filterVal)) {
@@ -211,6 +215,10 @@ final class SimpleVectorStoreFilterExpressionEvaluator {
 		}
 		throw new IllegalArgumentException("Cannot compare values of types %s and %s"
 			.formatted(metaVal.getClass().getName(), filterVal.getClass().getName()));
+	}
+
+	private boolean isIntegral(Number number) {
+		return number instanceof Byte || number instanceof Short || number instanceof Integer || number instanceof Long;
 	}
 
 	private List<?> asList(Object value, Filter.Expression expression) {
