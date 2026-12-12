@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
@@ -579,7 +580,28 @@ public class SyncMcpToolMethodCallbackTests {
 		assertThat(((TextContent) result.content().get(0)).text()).isEqualTo("Date: 2026-04-22");
 	}
 
+	@Test
+	public void testOptionalParameterAbsent() throws Exception {
+		TestToolProvider provider = new TestToolProvider();
+		Method method = TestToolProvider.class.getMethod("optionalTool", Optional.class);
+		SyncMcpToolMethodCallback callback = new SyncMcpToolMethodCallback(ReturnMode.TEXT, method, provider);
+
+		McpSyncServerExchange exchange = mock(McpSyncServerExchange.class);
+		CallToolRequest request = CallToolRequest.builder("optional-tool").arguments(Map.of()).build();
+
+		CallToolResult result = callback.apply(exchange, request);
+
+		assertThat(result.isError()).isFalse();
+		assertThat(result.content()).hasSize(1);
+		assertThat(((TextContent) result.content().get(0)).text()).isEqualTo("Optional: empty");
+	}
+
 	private static class TestToolProvider {
+
+		@McpTool(name = "optional-tool", description = "A tool with an optional parameter")
+		public String optionalTool(Optional<String> value) {
+			return "Optional: " + value.orElse("empty");
+		}
 
 		@McpTool(name = "simple-tool", description = "A simple tool")
 		public String simpleTool(String input) {

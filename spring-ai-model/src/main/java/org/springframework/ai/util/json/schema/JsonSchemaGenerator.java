@@ -162,7 +162,8 @@ public final class JsonSchemaGenerator {
 			if (isMethodParameterRequired(method, i)) {
 				required.add(parameterName);
 			}
-			ObjectNode parameterNode = generateSchema(subtypeSchemaGenerator, parameterType);
+			ObjectNode parameterNode = generateSchema(subtypeSchemaGenerator,
+					JsonSchemaUtils.unwrapOptional(parameterType));
 			// victools generates self-contained schemas where $defs and the $ref
 			// pointers into them are rooted at the sub-schema. Inlining the
 			// sub-schema under properties.<paramName> re-parents existing
@@ -223,6 +224,7 @@ public final class JsonSchemaGenerator {
 	 * <li>{@code @JsonProperty(required = ...)}</li>
 	 * <li>{@code @Schema(required = ...)}</li>
 	 * <li>{@code @Nullable}</li>
+	 * <li>a {@link java.util.Optional} parameter type, which is never required</li>
 	 * </ul>
 	 * <p>
 	 *
@@ -231,6 +233,13 @@ public final class JsonSchemaGenerator {
 	 */
 	private static boolean isMethodParameterRequired(Method method, int index) {
 		Parameter parameter = method.getParameters()[index];
+
+		// An Optional parameter is absent when the caller omits it, which passes
+		// Optional.empty() rather than null, so it is never required. This also wins
+		// over the required() default of the annotations below.
+		if (JsonSchemaUtils.isOptional(parameter.getParameterizedType())) {
+			return false;
+		}
 
 		var toolParamAnnotation = parameter.getAnnotation(ToolParam.class);
 		if (toolParamAnnotation != null) {
