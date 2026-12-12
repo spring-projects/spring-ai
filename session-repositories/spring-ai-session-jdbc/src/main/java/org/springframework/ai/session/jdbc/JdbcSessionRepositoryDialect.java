@@ -105,13 +105,15 @@ public interface JdbcSessionRepositoryDialect {
 		}
 		catch (Exception ex) {
 			throw new IllegalStateException("Could not determine the database product name to select a "
-					+ "JdbcSessionRepositoryDialect; set one explicitly via JdbcSessionRepository.builder().dialect(...)",
+					+ "JdbcSessionRepositoryDialect; set one explicitly via JdbcSessionRepository.builder().dialect(...)"
+					+ " or, with the Spring Boot auto-configuration, a JdbcSessionRepositoryBuilderCustomizer bean",
 					ex);
 		}
 		if (productName == null || productName.isBlank()) {
 			throw new IllegalStateException(
 					"Database product name is null or blank; set a JdbcSessionRepositoryDialect "
-							+ "explicitly via JdbcSessionRepository.builder().dialect(...)");
+							+ "explicitly via JdbcSessionRepository.builder().dialect(...)"
+							+ " or, with the Spring Boot auto-configuration, a JdbcSessionRepositoryBuilderCustomizer bean");
 		}
 		return switch (productName) {
 			case "PostgreSQL" -> new PostgresJdbcSessionRepositoryDialect();
@@ -122,7 +124,8 @@ public interface JdbcSessionRepositoryDialect {
 			default -> throw new IllegalStateException("No JdbcSessionRepositoryDialect for database '" + productName
 					+ "'; supported: PostgreSQL, H2, HSQLDB, MySQL, MariaDB, Microsoft SQL Server. "
 					+ "Implement JdbcSessionRepositoryDialect and set it "
-					+ "via JdbcSessionRepository.builder().dialect(...)");
+					+ "via JdbcSessionRepository.builder().dialect(...)"
+					+ " or, with the Spring Boot auto-configuration, a JdbcSessionRepositoryBuilderCustomizer bean");
 		};
 	}
 

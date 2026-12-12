@@ -25,6 +25,8 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -87,7 +89,25 @@ class JdbcSessionRepositoryBuilderTests {
 
 		assertThatIllegalStateException().isThrownBy(() -> JdbcSessionRepository.builder().dataSource(oracle).build())
 			.withMessageContaining("Oracle")
-			.withMessageContaining("dialect(");
+			.withMessageContaining("dialect(")
+			.withMessageContaining("JdbcSessionRepositoryBuilderCustomizer");
+	}
+
+	@Test
+	void settingsAreReadableBeforeTheBuild() {
+		JdbcSessionRepository.Builder builder = JdbcSessionRepository.builder();
+		assertThat(builder.getDataSource()).isNull();
+		assertThat(builder.getJdbcTemplate()).isNull();
+		assertThat(builder.getTransactionManager()).isNull();
+
+		DataSource dataSource = mock(DataSource.class);
+		JdbcTemplate template = new JdbcTemplate(dataSource);
+		PlatformTransactionManager manager = new DataSourceTransactionManager(dataSource);
+		builder.dataSource(dataSource).jdbcTemplate(template).transactionManager(manager);
+
+		assertThat(builder.getDataSource()).isSameAs(dataSource);
+		assertThat(builder.getJdbcTemplate()).isSameAs(template);
+		assertThat(builder.getTransactionManager()).isSameAs(manager);
 	}
 
 	private static DataSource dataSourceReporting(String productName) throws SQLException {

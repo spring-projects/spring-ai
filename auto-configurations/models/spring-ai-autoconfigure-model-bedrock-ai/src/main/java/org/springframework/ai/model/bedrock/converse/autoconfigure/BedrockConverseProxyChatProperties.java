@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailStreamProcessingMode;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailTrace;
 
 import org.springframework.ai.bedrock.converse.BedrockChatOptions;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -63,6 +65,29 @@ public class BedrockConverseProxyChatProperties {
 	private @Nullable Double topP;
 
 	private @Nullable BedrockCacheProperties cacheOptions;
+
+	/**
+	 * The ID or the ARN of the guardrail to apply. A guardrail is applied only when both
+	 * the ID and the version are set.
+	 */
+	private @Nullable String guardrailId;
+
+	/**
+	 * The version of the guardrail, such as 1 or DRAFT.
+	 */
+	private @Nullable String guardrailVersion;
+
+	/**
+	 * Whether Bedrock returns the trace of the guardrail: enabled, enabled_full or
+	 * disabled (default).
+	 */
+	private @Nullable GuardrailTrace guardrailTrace;
+
+	/**
+	 * Whether the guardrail checks a streamed response synchronously (sync, default) or
+	 * asynchronously (async).
+	 */
+	private @Nullable GuardrailStreamProcessingMode guardrailStreamProcessingMode;
 
 	private Options options = new Options();
 
@@ -166,6 +191,39 @@ public class BedrockConverseProxyChatProperties {
 		this.cacheOptions = cacheOptions;
 	}
 
+	public @Nullable String getGuardrailId() {
+		return this.guardrailId;
+	}
+
+	public void setGuardrailId(@Nullable String guardrailId) {
+		this.guardrailId = guardrailId;
+	}
+
+	public @Nullable String getGuardrailVersion() {
+		return this.guardrailVersion;
+	}
+
+	public void setGuardrailVersion(@Nullable String guardrailVersion) {
+		this.guardrailVersion = guardrailVersion;
+	}
+
+	public @Nullable GuardrailTrace getGuardrailTrace() {
+		return this.guardrailTrace;
+	}
+
+	public void setGuardrailTrace(@Nullable GuardrailTrace guardrailTrace) {
+		this.guardrailTrace = guardrailTrace;
+	}
+
+	public @Nullable GuardrailStreamProcessingMode getGuardrailStreamProcessingMode() {
+		return this.guardrailStreamProcessingMode;
+	}
+
+	public void setGuardrailStreamProcessingMode(
+			@Nullable GuardrailStreamProcessingMode guardrailStreamProcessingMode) {
+		this.guardrailStreamProcessingMode = guardrailStreamProcessingMode;
+	}
+
 	@DeprecatedConfigurationProperty(replacement = "spring.ai.bedrock.converse.chat")
 	@Deprecated(since = "2.0.0", forRemoval = true)
 	public Options getOptions() {
@@ -188,6 +246,10 @@ public class BedrockConverseProxyChatProperties {
 			.topK(this.topK)
 			.topP(this.topP)
 			.cacheOptions(this.cacheOptions != null ? this.cacheOptions.toOptions() : null)
+			.guardrailId(this.guardrailId)
+			.guardrailVersion(this.guardrailVersion)
+			.guardrailTrace(this.guardrailTrace)
+			.guardrailStreamProcessingMode(this.guardrailStreamProcessingMode)
 			.build();
 	}
 

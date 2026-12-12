@@ -6,7 +6,7 @@ spring:
       api-key: ${OPENAI_API_KEY}
       chat:
         options:
-          model: gpt-4o-mini
+          model: gpt-5.4-mini
       embedding:
         options:
           model: text-embedding-ada-002

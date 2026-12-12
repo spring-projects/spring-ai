@@ -17,6 +17,7 @@
 package org.springframework.ai.mistralai.api;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -40,6 +41,7 @@ import org.springframework.ai.mistralai.api.MistralAiApi.ChatCompletionMessage.I
 import org.springframework.ai.mistralai.api.MistralAiApi.ChatCompletionMessage.ReferenceChunk;
 import org.springframework.ai.mistralai.api.MistralAiApi.ChatCompletionMessage.Role;
 import org.springframework.ai.mistralai.api.MistralAiApi.ChatCompletionMessage.TextChunk;
+import org.springframework.ai.mistralai.api.MistralAiApi.ChatCompletionMessage.ThinkChunk;
 import org.springframework.ai.mistralai.api.MistralAiApi.ChatCompletionMessage.ToolCall;
 import org.springframework.ai.mistralai.api.MistralAiApi.ChatCompletionRequest;
 import org.springframework.ai.mistralai.api.MistralAiApi.ChatCompletionRequest.ToolChoice;
@@ -62,6 +64,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @EnabledIfEnvironmentVariable(named = "MISTRAL_AI_API_KEY", matches = ".+")
 class MistralAiApiIT {
+
+	/**
+	 * Model for the citation test. {@code mistral-large-latest} points to Mistral Large
+	 * 4, a reasoning model that answers from its own knowledge without reference chunks.
+	 */
+	private static final String CITATION_MODEL = "mistral-large-2512";
+
+	private static final int MAX_EXTRA_TOOL_ROUNDS = 3;
 
 	private final MistralAiApi mistralAiApi = MistralAiApi.builder()
 		.apiKey(System.getenv("MISTRAL_AI_API_KEY"))
@@ -178,32 +188,51 @@ class MistralAiApiIT {
 	 */
 	@Test
 	void chatCompletionEntityWithTextChunkAndReferenceChunkContent() {
-		var chatCompletionRequest = createChatCompletionRequest();
-		var responseEntity = this.mistralAiApi.chatCompletionEntity(chatCompletionRequest);
+		var functionName = "get_information";
+		var messages = new ArrayList<>(createChatCompletionMessages(functionName));
+		var chatCompletionMessage = callChatCompletion(messages, functionName);
 
+		// A model may think first and call the tool again before answering: answer
+		// every further call with the same references
+		for (int round = 0; round < MAX_EXTRA_TOOL_ROUNDS && hasToolCalls(chatCompletionMessage); round++) {
+			messages.add(chatCompletionMessage);
+			for (var toolCall : chatCompletionMessage.toolCalls()) {
+				messages.add(new ChatCompletionMessage(extractReferencesAsJsonString(), Role.TOOL,
+						toolCall.function().name(), null, toolCall.id()));
+			}
+			chatCompletionMessage = callChatCompletion(messages, functionName);
+		}
+		assertThat(hasToolCalls(chatCompletionMessage))
+			.as("the model still calls the tool after %d extra rounds", MAX_EXTRA_TOOL_ROUNDS)
+			.isFalse();
+
+		var content = chatCompletionMessage.content();
+		assertThat(content).isInstanceOf(List.class);
+		// Thinking, if any, comes before the answer
+		var answerChunks = ((List<ContentChunk>) content).stream()
+			.filter(chunk -> !(chunk instanceof ThinkChunk))
+			.toList();
+		assertThat(answerChunks).first()
+			.isInstanceOfSatisfying(TextChunk.class, text -> assertThat(text.text()).contains("Nihon Hidankyo"));
+		assertThat(answerChunks).anySatisfy(chunk -> assertThat(chunk).isInstanceOfSatisfying(ReferenceChunk.class,
+				reference -> assertThat(reference.referenceIds()).contains(0)));
+		assertThat(answerChunks).last()
+			.isInstanceOfSatisfying(TextChunk.class, text -> assertThat(text.text()).isNotEmpty());
+	}
+
+	private ChatCompletionMessage callChatCompletion(List<ChatCompletionMessage> messages, String functionName) {
+		var responseEntity = this.mistralAiApi
+			.chatCompletionEntity(createChatCompletionRequest(messages, functionName));
 		assertThat(responseEntity).isNotNull();
 		assertThat(responseEntity.getStatusCode().is2xxSuccessful()).isTrue();
 		var chatCompletion = responseEntity.getBody();
 		assertThat(chatCompletion).isNotNull();
-		var choices = chatCompletion.choices();
-		assertThat(choices).hasSize(1);
-		var chatCompletionMessage = choices.get(0).message();
-		var content = chatCompletionMessage.content();
-		assertThat(content).isInstanceOf(List.class);
-		var contentChunks = (List<ContentChunk>) content;
-		assertThat(contentChunks).hasSize(3);
-		var contentChunk1 = contentChunks.get(0);
-		assertThat(contentChunk1).isInstanceOf(TextChunk.class);
-		var textChunk1 = (TextChunk) contentChunk1;
-		assertThat(textChunk1.text()).contains("Nihon Hidankyo");
-		var contentChunk2 = contentChunks.get(1);
-		assertThat(contentChunk2).isInstanceOf(ReferenceChunk.class);
-		var referenceChunk = (ReferenceChunk) contentChunk2;
-		assertThat(referenceChunk.referenceIds()).isEqualTo(List.of(0));
-		var contentChunk3 = contentChunks.get(2);
-		assertThat(contentChunk3).isInstanceOf(TextChunk.class);
-		var textChunk2 = (TextChunk) contentChunk3;
-		assertThat(textChunk2.text()).isNotEmpty();
+		assertThat(chatCompletion.choices()).hasSize(1);
+		return chatCompletion.choices().get(0).message();
+	}
+
+	private static boolean hasToolCalls(ChatCompletionMessage message) {
+		return message.toolCalls() != null && !message.toolCalls().isEmpty();
 	}
 
 	private static String extractTextContent(ChatCompletionMessage chatCompletionMessage) {
@@ -214,9 +243,8 @@ class MistralAiApiIT {
 		return chatCompletionMessage.extractThinkingTextContent();
 	}
 
-	private static ChatCompletionRequest createChatCompletionRequest() {
-		var functionName = "get_information";
-		var chatChatCompletionMessages = createChatCompletionMessages(functionName);
+	private static ChatCompletionRequest createChatCompletionRequest(List<ChatCompletionMessage> messages,
+			String functionName) {
 		// @formatter:off
 		var parameters = Map.of(
 				"type", "object",
@@ -227,8 +255,7 @@ class MistralAiApiIT {
 		var function = new FunctionTool.Function("Get information from external source.", functionName, parameters);
 		var functionTool = new FunctionTool(FunctionTool.Type.FUNCTION, function);
 
-		return new ChatCompletionRequest(chatChatCompletionMessages, MistralAiApi.ChatModel.MISTRAL_LARGE.getValue(),
-				List.of(functionTool), ToolChoice.AUTO);
+		return new ChatCompletionRequest(messages, CITATION_MODEL, List.of(functionTool), ToolChoice.AUTO);
 	}
 
 	private static List<ChatCompletionMessage> createChatCompletionMessages(String functionName) {

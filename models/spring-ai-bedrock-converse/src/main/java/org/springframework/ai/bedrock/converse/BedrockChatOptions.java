@@ -22,6 +22,8 @@ import java.util.Map;
 import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailStreamProcessingMode;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailTrace;
 
 import org.springframework.ai.bedrock.converse.api.BedrockCacheOptions;
 import org.springframework.ai.chat.prompt.ChatOptions;
@@ -64,12 +66,22 @@ public class BedrockChatOptions implements ToolCallingChatOptions, StructuredOut
 
 	private final @Nullable String outputSchema;
 
+	private final @Nullable String guardrailId;
+
+	private final @Nullable String guardrailVersion;
+
+	private final @Nullable GuardrailTrace guardrailTrace;
+
+	private final @Nullable GuardrailStreamProcessingMode guardrailStreamProcessingMode;
+
 	protected BedrockChatOptions(@Nullable String model, @Nullable Double frequencyPenalty, @Nullable Integer maxTokens,
 			@Nullable Double presencePenalty, @Nullable Map<String, Object> requestParameters,
 			@Nullable List<String> stopSequences, @Nullable Double temperature, @Nullable Integer topK,
 			@Nullable Double topP, @Nullable List<ToolCallback> toolCallbacks,
 			@Nullable Map<String, Object> toolContext, @Nullable BedrockCacheOptions cacheOptions,
-			@Nullable String outputSchema) {
+			@Nullable String outputSchema, @Nullable String guardrailId, @Nullable String guardrailVersion,
+			@Nullable GuardrailTrace guardrailTrace,
+			@Nullable GuardrailStreamProcessingMode guardrailStreamProcessingMode) {
 		this.model = model;
 		this.frequencyPenalty = frequencyPenalty;
 		this.maxTokens = maxTokens;
@@ -83,6 +95,10 @@ public class BedrockChatOptions implements ToolCallingChatOptions, StructuredOut
 		this.toolContext = toolContext != null ? Map.copyOf(toolContext) : null;
 		this.cacheOptions = cacheOptions;
 		this.outputSchema = outputSchema;
+		this.guardrailId = guardrailId;
+		this.guardrailVersion = guardrailVersion;
+		this.guardrailTrace = guardrailTrace;
+		this.guardrailStreamProcessingMode = guardrailStreamProcessingMode;
 	}
 
 	public static Builder builder() {
@@ -161,6 +177,45 @@ public class BedrockChatOptions implements ToolCallingChatOptions, StructuredOut
 		return this.outputSchema;
 	}
 
+	/**
+	 * The ID or the ARN of the Amazon Bedrock guardrail to apply. A guardrail is applied
+	 * only when both the identifier and the {@linkplain #getGuardrailVersion() version}
+	 * are set.
+	 * @since 2.1.1
+	 */
+	public @Nullable String getGuardrailId() {
+		return this.guardrailId;
+	}
+
+	/**
+	 * The version of the guardrail, such as {@code 1} or {@code DRAFT}.
+	 * @since 2.1.1
+	 * @see #getGuardrailId()
+	 */
+	public @Nullable String getGuardrailVersion() {
+		return this.guardrailVersion;
+	}
+
+	/**
+	 * Whether Bedrock returns the trace of the guardrail; {@code disabled} when not set.
+	 * The trace is added to the response metadata under
+	 * {@link org.springframework.ai.bedrock.converse.api.ConverseApiUtils#GUARDRAIL_TRACE_METADATA_KEY}.
+	 * @since 2.1.1
+	 */
+	public @Nullable GuardrailTrace getGuardrailTrace() {
+		return this.guardrailTrace;
+	}
+
+	/**
+	 * Whether the guardrail checks a streamed response synchronously, before each chunk
+	 * is sent, or asynchronously, while the chunks are sent. Used only for streaming;
+	 * {@code sync} when not set.
+	 * @since 2.1.1
+	 */
+	public @Nullable GuardrailStreamProcessingMode getGuardrailStreamProcessingMode() {
+		return this.guardrailStreamProcessingMode;
+	}
+
 	@Override
 	public Builder mutate() {
 		return BedrockChatOptions.builder()
@@ -179,7 +234,11 @@ public class BedrockChatOptions implements ToolCallingChatOptions, StructuredOut
 			// Bedrock Specific
 			.requestParameters(this.requestParameters)
 			.cacheOptions(this.cacheOptions)
-			.outputSchema(this.outputSchema);
+			.outputSchema(this.outputSchema)
+			.guardrailId(this.guardrailId)
+			.guardrailVersion(this.guardrailVersion)
+			.guardrailTrace(this.guardrailTrace)
+			.guardrailStreamProcessingMode(this.guardrailStreamProcessingMode);
 	}
 
 	@Override
@@ -199,14 +258,19 @@ public class BedrockChatOptions implements ToolCallingChatOptions, StructuredOut
 				&& Objects.equals(this.topP, that.topP) && Objects.equals(this.toolCallbacks, that.toolCallbacks)
 				&& Objects.equals(this.toolContext, that.toolContext)
 				&& Objects.equals(this.cacheOptions, that.cacheOptions)
-				&& Objects.equals(this.outputSchema, that.outputSchema);
+				&& Objects.equals(this.outputSchema, that.outputSchema)
+				&& Objects.equals(this.guardrailId, that.guardrailId)
+				&& Objects.equals(this.guardrailVersion, that.guardrailVersion)
+				&& Objects.equals(this.guardrailTrace, that.guardrailTrace)
+				&& Objects.equals(this.guardrailStreamProcessingMode, that.guardrailStreamProcessingMode);
 	}
 
 	@Override
 	public int hashCode() {
 		return Objects.hash(this.model, this.frequencyPenalty, this.maxTokens, this.presencePenalty,
 				this.requestParameters, this.stopSequences, this.temperature, this.topK, this.topP, this.toolCallbacks,
-				this.toolContext, this.cacheOptions, this.outputSchema);
+				this.toolContext, this.cacheOptions, this.outputSchema, this.guardrailId, this.guardrailVersion,
+				this.guardrailTrace, this.guardrailStreamProcessingMode);
 	}
 
 	// public Builder class exposed to users. Avoids having to deal with noisy generic
@@ -231,6 +295,14 @@ public class BedrockChatOptions implements ToolCallingChatOptions, StructuredOut
 
 		private @Nullable String outputSchema;
 
+		private @Nullable String guardrailId;
+
+		private @Nullable String guardrailVersion;
+
+		private @Nullable GuardrailTrace guardrailTrace;
+
+		private @Nullable GuardrailStreamProcessingMode guardrailStreamProcessingMode;
+
 		/**
 		 * @see BedrockChatOptions#getRequestParameters()
 		 * @since 2.1.0
@@ -242,6 +314,42 @@ public class BedrockChatOptions implements ToolCallingChatOptions, StructuredOut
 
 		public B cacheOptions(@Nullable BedrockCacheOptions cacheOptions) {
 			this.cacheOptions = cacheOptions;
+			return self();
+		}
+
+		/**
+		 * @see BedrockChatOptions#getGuardrailId()
+		 * @since 2.1.1
+		 */
+		public B guardrailId(@Nullable String guardrailId) {
+			this.guardrailId = guardrailId;
+			return self();
+		}
+
+		/**
+		 * @see BedrockChatOptions#getGuardrailVersion()
+		 * @since 2.1.1
+		 */
+		public B guardrailVersion(@Nullable String guardrailVersion) {
+			this.guardrailVersion = guardrailVersion;
+			return self();
+		}
+
+		/**
+		 * @see BedrockChatOptions#getGuardrailTrace()
+		 * @since 2.1.1
+		 */
+		public B guardrailTrace(@Nullable GuardrailTrace guardrailTrace) {
+			this.guardrailTrace = guardrailTrace;
+			return self();
+		}
+
+		/**
+		 * @see BedrockChatOptions#getGuardrailStreamProcessingMode()
+		 * @since 2.1.1
+		 */
+		public B guardrailStreamProcessingMode(@Nullable GuardrailStreamProcessingMode guardrailStreamProcessingMode) {
+			this.guardrailStreamProcessingMode = guardrailStreamProcessingMode;
 			return self();
 		}
 
@@ -264,6 +372,18 @@ public class BedrockChatOptions implements ToolCallingChatOptions, StructuredOut
 				if (that.outputSchema != null) {
 					this.outputSchema = that.outputSchema;
 				}
+				if (that.guardrailId != null) {
+					this.guardrailId = that.guardrailId;
+				}
+				if (that.guardrailVersion != null) {
+					this.guardrailVersion = that.guardrailVersion;
+				}
+				if (that.guardrailTrace != null) {
+					this.guardrailTrace = that.guardrailTrace;
+				}
+				if (that.guardrailStreamProcessingMode != null) {
+					this.guardrailStreamProcessingMode = that.guardrailStreamProcessingMode;
+				}
 			}
 			return self();
 		}
@@ -278,7 +398,8 @@ public class BedrockChatOptions implements ToolCallingChatOptions, StructuredOut
 		public BedrockChatOptions build() {
 			return new BedrockChatOptions(this.model, this.frequencyPenalty, this.maxTokens, this.presencePenalty,
 					this.requestParameters, this.stopSequences, this.temperature, this.topK, this.topP,
-					this.toolCallbacks, this.toolContext, this.cacheOptions, this.outputSchema);
+					this.toolCallbacks, this.toolContext, this.cacheOptions, this.outputSchema, this.guardrailId,
+					this.guardrailVersion, this.guardrailTrace, this.guardrailStreamProcessingMode);
 		}
 
 	}
