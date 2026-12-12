@@ -129,6 +129,18 @@ Set the agent attributes once with `.defaultAdvisors(a -> a.param(SESSION_METADA
 | `"chat_memory_event_filter"`
 | A per-request `EventFilter` merged over the advisor's.
 
+| `SessionMemoryAdvisor.REQUEST_EVENT_METADATA_CONTEXT_KEY`
+| `"chat_memory_request_event_metadata"`
+| A `Map<String, Object>` stored on the event created in `before()`, which can contain a user message or tool results.
+When the key is absent the event is stored with no application metadata.
+Only this map is stored, not the rest of the advisor context.
+
+| `SessionMemoryAdvisor.RESPONSE_EVENT_METADATA_CONTEXT_KEY`
+| `"chat_memory_response_event_metadata"`
+| A `Map<String, Object>` stored on each event created in `after()`, which contains an assistant message, possibly with tool calls.
+When the key is absent those events are stored with no application metadata.
+Only this map is stored, not the rest of the advisor context.
+
 | `SessionMemoryAdvisor.REQUEST_EVENT_ID_CONTEXT_KEY`
 | `"chat_memory_request_event_id"`
 | Set by the advisor: the id of the event that stored the request's trailing user or tool message; absent when none was stored.
@@ -138,6 +150,22 @@ Read it from the forwarded request or from `call().chatClientResponse().context(
 | `"chat_memory_response_event_ids"`
 | Set by the advisor on the response: the ids of the events that stored the reply's assistant messages, a `List<String>`, empty when none was stored.
 |===
+
+Associate application data with the events of one call. Request metadata is stored on the event created in `before()`; response metadata is stored on each event created in `after()`:
+
+[source,java]
+----
+String answer = chatClient.prompt()
+    .user("Hello")
+    .advisors(a -> a
+        .param(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, sessionId)
+        .param(SessionMemoryAdvisor.REQUEST_EVENT_METADATA_CONTEXT_KEY,
+            Map.of("clientMessageId", "message-123"))
+        .param(SessionMemoryAdvisor.RESPONSE_EVENT_METADATA_CONTEXT_KEY,
+            Map.of("requestId", "request-456")))
+    .call()
+    .content();
+----
 
 [[session-chat-client-filter]]
 == Per-request filter
