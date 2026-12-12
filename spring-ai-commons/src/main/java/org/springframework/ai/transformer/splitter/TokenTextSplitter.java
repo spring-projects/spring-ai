@@ -236,8 +236,7 @@ public class TokenTextSplitter extends TextSplitter {
 			position = reachedEnd ? tokens.size() : position + advance;
 
 			// Format according to keepSeparator setting
-			String formattedChunk = this.keepSeparator ? finalChunkText.trim()
-					: finalChunkText.replace(System.lineSeparator(), " ").trim();
+			String formattedChunk = formatChunk(finalChunkText);
 
 			// Add chunk if it meets minimum length
 			if (formattedChunk.length() > this.minChunkLengthToEmbed) {
@@ -250,15 +249,17 @@ public class TokenTextSplitter extends TextSplitter {
 
 		// Handle the remaining tokens
 		if (position < tokens.size()) {
-			String remaining_text = decodeTokens(tokens.subList(position, tokens.size()))
-				.replace(System.lineSeparator(), " ")
-				.trim();
-			if (remaining_text.length() > this.minChunkLengthToEmbed) {
-				chunks.add(remaining_text);
+			String remainingText = formatChunk(decodeTokens(tokens.subList(position, tokens.size())));
+			if (remainingText.length() > this.minChunkLengthToEmbed) {
+				chunks.add(remainingText);
 			}
 		}
 
 		return chunks;
+	}
+
+	private String formatChunk(String text) {
+		return this.keepSeparator ? text.trim() : text.replace(System.lineSeparator(), " ").trim();
 	}
 
 	private String optimizeChunkBoundary(String chunkText) {
