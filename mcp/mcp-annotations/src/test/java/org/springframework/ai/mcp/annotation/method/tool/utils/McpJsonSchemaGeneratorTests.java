@@ -19,9 +19,16 @@ package org.springframework.ai.mcp.annotation.method.tool.utils;
 import java.lang.reflect.Method;
 import java.util.List;
 
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
+import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.util.JsonHelper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -151,9 +158,33 @@ class McpJsonSchemaGeneratorTests {
 		assertThat(schemaNode.has("properties")).isTrue();
 	}
 
+	// gh-7486: Jakarta Bean Validation annotations must contribute to the generated
+	// schema, exactly as they do for @Tool methods.
+	@Test
+	void generateSchemaForMethodWithJakartaValidationAnnotations() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("validatedRequestMethod", ValidatedRequest.class);
+
+		String schema = McpJsonSchemaGenerator.generateForMethodInput(method);
+		JsonNode schemaNode = jsonHelper.fromJson(schema, JsonNode.class);
+		JsonNode properties = schemaNode.at("/properties/request/properties");
+
+		assertThat(schemaNode.at("/properties/request/description").asString()).isEqualTo("the request");
+		assertThat(properties.at("/title/minLength").asInt()).isEqualTo(1);
+		assertThat(properties.at("/title/maxLength").asInt()).isEqualTo(100);
+		assertThat(properties.at("/quantity/minimum").asInt()).isEqualTo(1);
+		assertThat(properties.at("/quantity/maximum").asInt()).isEqualTo(10);
+		assertThat(properties.at("/code/pattern").asString()).isEqualTo("^[A-Z]{3}$");
+		assertThat(properties.at("/email/format").asString()).isEqualTo("email");
+		assertThat(properties.at("/tags/minItems").asInt()).isEqualTo(2);
+		assertThat(properties.at("/tags/maxItems").asInt()).isEqualTo(4);
+	}
+
 	static class TestMethods {
 
 		public void searchBooksMethod(SearchRequest request) {
+		}
+
+		public void validatedRequestMethod(@McpToolParam(description = "the request") ValidatedRequest request) {
 		}
 
 		public void sameOuterTwoParamsMethod(SearchRequest a, SearchRequest b) {
@@ -171,6 +202,11 @@ class McpJsonSchemaGeneratorTests {
 	}
 
 	record SearchRequest(List<RecursiveFilter> filters, int limit) {
+	}
+
+	record ValidatedRequest(@NotBlank @Size(min = 1, max = 100) String title, @Min(1) @Max(10) Integer quantity,
+			@Pattern(regexp = "^[A-Z]{3}$") String code, @Email String email,
+			@Size(min = 2, max = 4) List<String> tags) {
 	}
 
 	static class OuterA {

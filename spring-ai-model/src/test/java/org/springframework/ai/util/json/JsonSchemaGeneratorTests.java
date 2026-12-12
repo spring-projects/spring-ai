@@ -37,6 +37,12 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -116,6 +122,43 @@ class JsonSchemaGeneratorTests {
 				""";
 
 		assertThat(schema).isEqualToIgnoringWhitespace(expectedJsonSchema);
+	}
+
+	@Test
+	void generateSchemaForMethodWithJakartaValidationAnnotations() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("validatedRequestMethod", ValidatedRequest.class);
+
+		String schema = JsonSchemaGenerator.generateForMethodInput(method);
+		JsonNode properties = jsonHelper.fromJson(schema, JsonNode.class).at("/properties/request/properties");
+
+		assertThat(properties.at("/title/minLength").asInt()).isEqualTo(1);
+		assertThat(properties.at("/title/maxLength").asInt()).isEqualTo(100);
+		assertThat(properties.at("/quantity/minimum").asInt()).isEqualTo(1);
+		assertThat(properties.at("/quantity/maximum").asInt()).isEqualTo(10);
+		assertThat(properties.at("/code/pattern").asString()).isEqualTo("^[A-Z]{3}$");
+		assertThat(properties.at("/email/format").asString()).isEqualTo("email");
+		assertThat(properties.at("/tags/minItems").asInt()).isEqualTo(2);
+		assertThat(properties.at("/tags/maxItems").asInt()).isEqualTo(4);
+	}
+
+	@Test
+	void generateSchemaForTypeWithJakartaValidationAnnotations() {
+		JsonNode schemaNode = jsonHelper.fromJson(JsonSchemaGenerator.generateForType(ValidatedRequest.class),
+				JsonNode.class);
+
+		assertThat(schemaNode.at("/properties/title/minLength").asInt()).isEqualTo(1);
+		assertThat(schemaNode.at("/properties/quantity/maximum").asInt()).isEqualTo(10);
+		assertThat(schemaNode.at("/properties/email/format").asString()).isEqualTo("email");
+	}
+
+	@Test
+	void generateSchemaForMethodKeepsSchemaAnnotationOverJakartaValidation() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("precedenceRequestMethod", PrecedenceRequest.class);
+
+		JsonNode properties = jsonHelper.fromJson(JsonSchemaGenerator.generateForMethodInput(method), JsonNode.class)
+			.at("/properties/request/properties");
+
+		assertThat(properties.at("/value/minLength").asInt()).isEqualTo(5);
 	}
 
 	@Test
@@ -1032,6 +1075,20 @@ class JsonSchemaGeneratorTests {
 		public void peerReferenceMethod(PeerA.SearchRequest a, PeerB.SearchRequest b) {
 		}
 
+		public void validatedRequestMethod(ValidatedRequest request) {
+		}
+
+		public void precedenceRequestMethod(PrecedenceRequest request) {
+		}
+
+	}
+
+	record ValidatedRequest(@NotBlank @Size(min = 1, max = 100) String title, @Min(1) @Max(10) Integer quantity,
+			@Pattern(regexp = "^[A-Z]{3}$") String code, @Email String email,
+			@Size(min = 2, max = 4) List<String> tags) {
+	}
+
+	record PrecedenceRequest(@Schema(minLength = 5) @Size(min = 1) String value) {
 	}
 
 	record RecursiveFilter(String field, String operator, List<RecursiveFilter> filters) {
