@@ -214,6 +214,23 @@ public class TokenTextSplitterTest {
 	}
 
 	@Test
+	public void testKeepSeparatorAppliesToRemainingTextAfterChunkLimit() {
+		String newline = System.lineSeparator();
+		var doc = new Document("one two three four" + newline + "five six");
+		for (boolean keepSeparator : List.of(true, false)) {
+			var splitter = TokenTextSplitter.builder()
+				.withChunkSize(2)
+				.withMaxNumChunks(1)
+				.withMinChunkLengthToEmbed(0)
+				.withKeepSeparator(keepSeparator)
+				.build();
+
+			assertThat(splitter.apply(List.of(doc))).extracting(Document::getText)
+				.containsExactly("one two", "three four" + (keepSeparator ? newline : " ") + "five six");
+		}
+	}
+
+	@Test
 	public void testDroppedChunksCountTowardMaxNumChunks() {
 		var tokenTextSplitter = TokenTextSplitter.builder()
 			.withChunkSize(2)
