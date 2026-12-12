@@ -34,6 +34,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import org.springframework.ai.chat.client.ChatClientMessageAggregator;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.BaseAdvisor;
@@ -56,15 +57,18 @@ import org.springframework.util.StringUtils;
  * Advisor that validates the structured JSON output of a chat client response against a
  * JSON schema derived from the configured output type or a pre-supplied schema string.
  * <p>
- * When validation fails, the advisor appends the validation error to the user message and
- * re-invokes the model, repeating up to {@code maxRepeatAttempts} times.
+ * For blocking calls, when validation fails, the advisor appends the validation error to the
+ * user message and re-invokes the model, repeating up to {@code maxRepeatAttempts} times.
  * <p>
  * A response that is not the model's output is returned as it is, without validation or
  * another attempt: a tool call, and the refusal of a guardrail (see
  * {@link GuardrailRefusal}). A response that a safety filter or a refusal of the model
  * stopped is validated, and returned without another attempt when it is not valid.
  * <p>
- * Streaming responses are not supported.
+ * For streaming calls, chunks are emitted as they arrive. When the stream completes, the
+ * advisor validates the aggregated output and signals an {@link IllegalStateException}
+ * if validation fails. Tool calls, guardrail refusals, and filtered responses complete
+ * normally. Streaming calls are never repeated by this advisor.
  *
  * @author Christian Tzolov
  * @author Jewoo Shin
@@ -253,8 +257,22 @@ public final class StructuredOutputValidationAdvisor implements CallAdvisor, Str
 	public Flux<ChatClientResponse> adviseStream(ChatClientRequest chatClientRequest,
 			StreamAdvisorChain streamAdvisorChain) {
 
-		return Flux.error(new UnsupportedOperationException(
-				"The Structured Output Validation Advisor does not support streaming."));
+		Assert.notNull(streamAdvisorChain, "streamAdvisorChain must not be null");
+		Assert.notNull(chatClientRequest, "chatClientRequest must not be null");
+
+		return Flux.defer(() -> new ChatClientMessageAggregator()
+			.aggregateChatClientResponse(streamAdvisorChain.nextStream(chatClientRequest), response -> {
+				ChatResponse chatResponse = response.chatResponse();
+				if (GuardrailRefusal.isRefusal(chatResponse) || isContentFiltered(chatResponse)
+						|| (chatResponse != null && chatResponse.hasToolCalls())) {
+					return;
+				}
+				SchemaValidation validation = validateOutputSchema(response, 0);
+				if (!validation.success()) {
+					throw new IllegalStateException("Output JSON validation failed because of: "
+							+ validation.errorMessage());
+				}
+			}));
 	}
 
 	/**
