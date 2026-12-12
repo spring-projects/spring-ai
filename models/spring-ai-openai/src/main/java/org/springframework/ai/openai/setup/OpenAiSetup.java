@@ -17,9 +17,12 @@
 package org.springframework.ai.openai.setup;
 
 import java.net.Proxy;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -51,6 +54,7 @@ import org.springframework.ai.openai.http.okhttp.SpringAiOpenAiHttpClient;
  * @author Julien Dubois
  * @author Thomas Vitale
  * @author Jewoo Shin
+ * @author Victor Colin Amador
  */
 public final class OpenAiSetup {
 
@@ -60,6 +64,9 @@ public final class OpenAiSetup {
 	static final String GITHUB_MODELS_URL = "https://models.github.ai/inference";
 	static final String GITHUB_TOKEN = "GITHUB_TOKEN";
 	static final String DEFAULT_USER_AGENT = "spring-ai-openai";
+
+	private static final List<String> MICROSOFT_FOUNDRY_OR_AZURE_OPENAI_HOST_SUFFIXES = List.of(".openai.azure.com",
+			".cognitiveservices.azure.com", ".services.ai.azure.com");
 
 	/**
 	 * Placeholder API key used internally when no-auth mode is requested (empty apiKey /
@@ -286,9 +293,7 @@ public final class OpenAiSetup {
 			return ModelProvider.GITHUB_MODELS; // Forced by the user
 		}
 		if (baseUrl != null) {
-			if (baseUrl.endsWith("openai.azure.com") || baseUrl.endsWith("openai.azure.com/")
-					|| baseUrl.endsWith("cognitiveservices.azure.com")
-					|| baseUrl.endsWith("cognitiveservices.azure.com/")) {
+			if (isMicrosoftFoundryOrAzureOpenAiUrl(baseUrl)) {
 				return ModelProvider.MICROSOFT_FOUNDRY;
 			}
 			else if (baseUrl.startsWith(GITHUB_MODELS_URL)) {
@@ -299,6 +304,43 @@ public final class OpenAiSetup {
 			return ModelProvider.MICROSOFT_FOUNDRY;
 		}
 		return ModelProvider.OPEN_AI;
+	}
+
+	/**
+	 * Determine whether the given base URL points to a Microsoft Foundry or Azure OpenAI
+	 * endpoint, based on its host name only. The URL matches when its host ends with
+	 * {@code .openai.azure.com}, {@code .cognitiveservices.azure.com} or
+	 * {@code .services.ai.azure.com}, ignoring case and regardless of its path. A
+	 * {@code null}, blank or invalid URL, or one without a host, does not match.
+	 * <p>
+	 * Gateways, proxies and custom domains are not recognized, so they need
+	 * {@link ModelProvider#MICROSOFT_FOUNDRY} to be selected explicitly.
+	 * @param baseUrl the base URL to check
+	 * @return {@code true} if the host of the base URL is a Microsoft Foundry or Azure
+	 * OpenAI host
+	 * @since 2.1.1
+	 */
+	public static boolean isMicrosoftFoundryOrAzureOpenAiUrl(@Nullable String baseUrl) {
+		if (baseUrl == null || baseUrl.isBlank()) {
+			return false;
+		}
+		String host;
+		try {
+			host = new URI(baseUrl.trim()).getHost();
+		}
+		catch (URISyntaxException ex) {
+			return false;
+		}
+		if (host == null) {
+			return false;
+		}
+		String lowerCaseHost = host.toLowerCase(Locale.ROOT);
+		for (String suffix : MICROSOFT_FOUNDRY_OR_AZURE_OPENAI_HOST_SUFFIXES) {
+			if (lowerCaseHost.endsWith(suffix)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	static String calculateBaseUrl(@Nullable String baseUrl, ModelProvider modelProvider, @Nullable String modelName,

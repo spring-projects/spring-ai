@@ -13,6 +13,12 @@ Use the OpenAI page for the model type you need:
 * xref:integrations/models/openai/image.adoc[OpenAI Image Generation]
 * xref:integrations/models/openai/transcription.adoc[OpenAI Transcription]
 
+== Endpoints
+
+Spring AI recognizes Microsoft Foundry or Azure OpenAI endpoints from the host of the base URL: hosts ending with `.openai.azure.com`, `.cognitiveservices.azure.com` or `.services.ai.azure.com` are recognized regardless of the path, for example `https://<resource>.openai.azure.com/openai/v1`.
+For these endpoints, Spring AI uses the API key when one is set, and Microsoft Entra ID otherwise, which requires `com.azure:azure-identity`.
+For other base URLs, such as API gateways, proxies or custom domains, set `spring.ai.openai.microsoft-foundry=true`.
+
 == Custom Microsoft Entra Credentials
 
 Use `AzureOpenAiCredentials` to authenticate with a custom Azure `TokenCredential`, such as a user-assigned managed identity:
