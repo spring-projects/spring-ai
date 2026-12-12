@@ -18,6 +18,7 @@ package org.springframework.ai.model.google.genai.autoconfigure.transcription;
 
 import java.util.List;
 
+import com.google.genai.types.AudioTranscriptionConfigMode;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.google.genai.transcription.GoogleGenAiAudioTranscriptionOptions;
@@ -69,6 +70,12 @@ public class GoogleGenAiTranscriptionProperties {
 	 * Seed used for deterministic sampling.
 	 */
 	private @Nullable Integer seed;
+
+	/**
+	 * Transcription mode applied through the AudioTranscriptionConfig (e.g. SMART for
+	 * smart transcription).
+	 */
+	private AudioTranscriptionConfigMode.@Nullable Known transcriptionMode;
 
 	public @Nullable String getModel() {
 		return this.model;
@@ -126,6 +133,14 @@ public class GoogleGenAiTranscriptionProperties {
 		this.seed = seed;
 	}
 
+	public AudioTranscriptionConfigMode.@Nullable Known getTranscriptionMode() {
+		return this.transcriptionMode;
+	}
+
+	public void setTranscriptionMode(AudioTranscriptionConfigMode.@Nullable Known transcriptionMode) {
+		this.transcriptionMode = transcriptionMode;
+	}
+
 	public GoogleGenAiAudioTranscriptionOptions toOptions() {
 		return GoogleGenAiAudioTranscriptionOptions.builder()
 			.model(this.model)
@@ -135,6 +150,7 @@ public class GoogleGenAiTranscriptionProperties {
 			.maxOutputTokens(this.maxOutputTokens)
 			.stopSequences(this.stopSequences)
 			.seed(this.seed)
+			.transcriptionMode(this.transcriptionMode)
 			.build();
 	}
 

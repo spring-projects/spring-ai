@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 
 import com.google.genai.Client;
 import com.google.genai.Models;
+import com.google.genai.types.AudioTranscriptionConfigMode;
 import com.google.genai.types.Candidate;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
@@ -179,6 +180,25 @@ class GoogleGenAiTranscriptionRequestBuildingTests {
 		assertThat(config.maxOutputTokens()).contains(2048);
 		assertThat(config.stopSequences()).contains(java.util.List.of("\n\n"));
 		assertThat(config.seed()).contains(42);
+	}
+
+	@Test
+	void smartTranscriptionModeIsPassedInGenerateContentConfig() {
+		given(this.mockModels.generateContent(anyString(), any(Content.class), any(GenerateContentConfig.class)))
+			.willReturn(buildResponse("text", "model", 1, 1, 2));
+
+		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder()
+			.transcriptionMode(AudioTranscriptionConfigMode.Known.SMART)
+			.build();
+
+		this.transcriptionModel.call(new AudioTranscriptionPrompt(audioResource("sample.wav"), options));
+
+		ArgumentCaptor<GenerateContentConfig> configCaptor = ArgumentCaptor.forClass(GenerateContentConfig.class);
+		verify(this.mockModels).generateContent(anyString(), any(Content.class), configCaptor.capture());
+
+		assertThat(configCaptor.getValue().audioTranscriptionConfig()).isPresent();
+		assertThat(configCaptor.getValue().audioTranscriptionConfig().get().mode()).hasValueSatisfying(
+				mode -> assertThat(mode.toString()).isEqualTo(AudioTranscriptionConfigMode.Known.SMART.toString()));
 	}
 
 	@Test

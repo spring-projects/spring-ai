@@ -18,6 +18,7 @@ package org.springframework.ai.google.genai.transcription;
 
 import java.util.List;
 
+import com.google.genai.types.AudioTranscriptionConfigMode;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.audio.transcription.AudioTranscriptionOptions;
@@ -39,6 +40,7 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 		assertThat(options.getModel()).isEqualTo(GoogleGenAiAudioTranscriptionOptions.DEFAULT_MODEL_NAME);
 		assertThat(options.getPrompt()).isNull();
 		assertThat(options.getTemperature()).isNull();
+		assertThat(options.getTranscriptionMode()).isNull();
 	}
 
 	@Test
@@ -52,6 +54,7 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 			.maxOutputTokens(2048)
 			.stopSequences(List.of("\n\n"))
 			.seed(42)
+			.transcriptionMode(AudioTranscriptionConfigMode.Known.SMART)
 			.build();
 
 		assertThat(options.getModel()).isEqualTo("gemini-3.5-transcribe");
@@ -62,6 +65,7 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 		assertThat(options.getMaxOutputTokens()).isEqualTo(2048);
 		assertThat(options.getStopSequences()).containsExactly("\n\n");
 		assertThat(options.getSeed()).isEqualTo(42);
+		assertThat(options.getTranscriptionMode()).isEqualTo(AudioTranscriptionConfigMode.Known.SMART);
 	}
 
 	@Test

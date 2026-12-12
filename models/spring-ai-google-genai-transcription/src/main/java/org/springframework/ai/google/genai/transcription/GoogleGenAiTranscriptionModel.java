@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import com.google.genai.Client;
+import com.google.genai.types.AudioTranscriptionConfig;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
@@ -195,7 +196,8 @@ public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 			GoogleGenAiAudioTranscriptionOptions options) {
 		if (Objects.isNull(options.getTemperature()) && Objects.isNull(options.getTopP())
 				&& Objects.isNull(options.getTopK()) && Objects.isNull(options.getMaxOutputTokens())
-				&& Objects.isNull(options.getStopSequences()) && Objects.isNull(options.getSeed())) {
+				&& Objects.isNull(options.getStopSequences()) && Objects.isNull(options.getSeed())
+				&& Objects.isNull(options.getTranscriptionMode())) {
 			return null;
 		}
 		final GenerateContentConfig.Builder builder = GenerateContentConfig.builder();
@@ -216,6 +218,10 @@ public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 		}
 		if (Objects.nonNull(options.getSeed())) {
 			builder.seed(options.getSeed());
+		}
+		if (Objects.nonNull(options.getTranscriptionMode())) {
+			builder.audioTranscriptionConfig(
+					AudioTranscriptionConfig.builder().mode(options.getTranscriptionMode()).build());
 		}
 		return builder.build();
 	}

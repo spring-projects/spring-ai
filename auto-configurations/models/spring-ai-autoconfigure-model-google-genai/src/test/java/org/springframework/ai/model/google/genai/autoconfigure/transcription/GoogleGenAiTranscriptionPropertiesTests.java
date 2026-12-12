@@ -18,6 +18,7 @@ package org.springframework.ai.model.google.genai.autoconfigure.transcription;
 
 import java.util.List;
 
+import com.google.genai.types.AudioTranscriptionConfigMode;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.google.genai.transcription.GoogleGenAiAudioTranscriptionOptions;
@@ -75,7 +76,8 @@ class GoogleGenAiTranscriptionPropertiesTests {
 					"spring.ai.google.genai.transcription.top-p=0.9", "spring.ai.google.genai.transcription.top-k=40",
 					"spring.ai.google.genai.transcription.max-output-tokens=1024",
 					"spring.ai.google.genai.transcription.stop-sequences=END,STOP",
-					"spring.ai.google.genai.transcription.seed=42")
+					"spring.ai.google.genai.transcription.seed=42",
+					"spring.ai.google.genai.transcription.transcription-mode=SMART")
 			.run(context -> {
 				GoogleGenAiTranscriptionProperties props = context.getBean(GoogleGenAiTranscriptionProperties.class);
 				GoogleGenAiAudioTranscriptionOptions options = props.toOptions();
@@ -86,6 +88,7 @@ class GoogleGenAiTranscriptionPropertiesTests {
 				assertThat(options.getMaxOutputTokens()).isEqualTo(1024);
 				assertThat(options.getStopSequences()).containsExactly("END", "STOP");
 				assertThat(options.getSeed()).isEqualTo(42);
+				assertThat(options.getTranscriptionMode()).isEqualTo(AudioTranscriptionConfigMode.Known.SMART);
 			});
 	}
 
@@ -101,6 +104,7 @@ class GoogleGenAiTranscriptionPropertiesTests {
 			assertThat(options.getMaxOutputTokens()).isNull();
 			assertThat(options.getStopSequences()).isNull();
 			assertThat(options.getSeed()).isNull();
+			assertThat(options.getTranscriptionMode()).isNull();
 		});
 	}
 
@@ -129,6 +133,7 @@ class GoogleGenAiTranscriptionPropertiesTests {
 		props.setMaxOutputTokens(1024);
 		props.setStopSequences(List.of("END", "STOP"));
 		props.setSeed(42);
+		props.setTranscriptionMode(AudioTranscriptionConfigMode.Known.SMART);
 
 		assertThat(props.getModel()).isEqualTo("model");
 		assertThat(props.getTemperature()).isEqualTo(0.3f);
@@ -137,6 +142,7 @@ class GoogleGenAiTranscriptionPropertiesTests {
 		assertThat(props.getMaxOutputTokens()).isEqualTo(1024);
 		assertThat(props.getStopSequences()).containsExactly("END", "STOP");
 		assertThat(props.getSeed()).isEqualTo(42);
+		assertThat(props.getTranscriptionMode()).isEqualTo(AudioTranscriptionConfigMode.Known.SMART);
 	}
 
 	@Configuration

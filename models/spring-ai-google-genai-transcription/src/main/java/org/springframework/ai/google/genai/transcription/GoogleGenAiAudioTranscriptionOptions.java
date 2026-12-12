@@ -19,6 +19,7 @@ package org.springframework.ai.google.genai.transcription;
 import java.util.List;
 import java.util.Objects;
 
+import com.google.genai.types.AudioTranscriptionConfigMode;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.audio.transcription.AudioTranscriptionOptions;
@@ -84,9 +85,17 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	 */
 	private final @Nullable Integer seed;
 
+	/**
+	 * Transcription mode applied through the {@code AudioTranscriptionConfig} (e.g.
+	 * {@link AudioTranscriptionConfigMode.Known#SMART} for smart transcription, which
+	 * formats the transcript with punctuation and speaker detection).
+	 */
+	private final AudioTranscriptionConfigMode.@Nullable Known transcriptionMode;
+
 	protected GoogleGenAiAudioTranscriptionOptions(@Nullable String model, @Nullable String prompt,
 			@Nullable Float temperature, @Nullable Float topP, @Nullable Float topK, @Nullable Integer maxOutputTokens,
-			@Nullable List<String> stopSequences, @Nullable Integer seed) {
+			@Nullable List<String> stopSequences, @Nullable Integer seed,
+			AudioTranscriptionConfigMode.@Nullable Known transcriptionMode) {
 		this.model = model;
 		this.prompt = prompt;
 		this.temperature = temperature;
@@ -95,6 +104,7 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		this.maxOutputTokens = maxOutputTokens;
 		this.stopSequences = stopSequences != null ? List.copyOf(stopSequences) : null;
 		this.seed = seed;
+		this.transcriptionMode = transcriptionMode;
 	}
 
 	public static Builder builder() {
@@ -134,6 +144,10 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		return this.seed;
 	}
 
+	public AudioTranscriptionConfigMode.@Nullable Known getTranscriptionMode() {
+		return this.transcriptionMode;
+	}
+
 	@Override
 	public boolean equals(@Nullable Object o) {
 		if (o == null || getClass() != o.getClass()) {
@@ -143,13 +157,14 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		return Objects.equals(this.model, that.model) && Objects.equals(this.prompt, that.prompt)
 				&& Objects.equals(this.temperature, that.temperature) && Objects.equals(this.topP, that.topP)
 				&& Objects.equals(this.topK, that.topK) && Objects.equals(this.maxOutputTokens, that.maxOutputTokens)
-				&& Objects.equals(this.stopSequences, that.stopSequences) && Objects.equals(this.seed, that.seed);
+				&& Objects.equals(this.stopSequences, that.stopSequences) && Objects.equals(this.seed, that.seed)
+				&& Objects.equals(this.transcriptionMode, that.transcriptionMode);
 	}
 
 	@Override
 	public int hashCode() {
 		return Objects.hash(this.model, this.prompt, this.temperature, this.topP, this.topK, this.maxOutputTokens,
-				this.stopSequences, this.seed);
+				this.stopSequences, this.seed, this.transcriptionMode);
 	}
 
 	public static final class Builder {
@@ -170,6 +185,8 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 
 		private @Nullable Integer seed;
 
+		private AudioTranscriptionConfigMode.@Nullable Known transcriptionMode;
+
 		private Builder() {
 		}
 
@@ -187,6 +204,7 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			this.maxOutputTokens = options.getMaxOutputTokens();
 			this.stopSequences = options.getStopSequences();
 			this.seed = options.getSeed();
+			this.transcriptionMode = options.getTranscriptionMode();
 			return this;
 		}
 
@@ -226,6 +244,9 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 				}
 				if (googleOptions.getSeed() != null) {
 					this.seed = googleOptions.getSeed();
+				}
+				if (googleOptions.getTranscriptionMode() != null) {
+					this.transcriptionMode = googleOptions.getTranscriptionMode();
 				}
 			}
 			else if (options.getModel() != null) {
@@ -274,9 +295,21 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			return this;
 		}
 
+		/**
+		 * Sets the transcription mode applied through the
+		 * {@code AudioTranscriptionConfig}. Use
+		 * {@link AudioTranscriptionConfigMode.Known#SMART} to enable smart transcription.
+		 * @param transcriptionMode the transcription mode
+		 * @return this builder
+		 */
+		public Builder transcriptionMode(AudioTranscriptionConfigMode.@Nullable Known transcriptionMode) {
+			this.transcriptionMode = transcriptionMode;
+			return this;
+		}
+
 		public GoogleGenAiAudioTranscriptionOptions build() {
 			return new GoogleGenAiAudioTranscriptionOptions(this.model, this.prompt, this.temperature, this.topP,
-					this.topK, this.maxOutputTokens, this.stopSequences, this.seed);
+					this.topK, this.maxOutputTokens, this.stopSequences, this.seed, this.transcriptionMode);
 		}
 
 	}

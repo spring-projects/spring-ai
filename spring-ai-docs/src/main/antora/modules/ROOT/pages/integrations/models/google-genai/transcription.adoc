@@ -113,7 +113,25 @@ The prefix `spring.ai.google.genai.transcription` is the property prefix that le
 | spring.ai.google.genai.transcription.max-output-tokens | The maximum number of tokens to generate in the transcription. | -
 | spring.ai.google.genai.transcription.stop-sequences | Sequences where the model stops generating the transcription. | -
 | spring.ai.google.genai.transcription.seed | Seed used for deterministic sampling. | -
+| spring.ai.google.genai.transcription.transcription-mode | Transcription mode applied through the `AudioTranscriptionConfig` (e.g. `SMART` for smart transcription). | -
 |====
+
+== Smart Transcription
+
+Gemini transcription models support a smart transcription mode, enabled through the `AudioTranscriptionConfig` of the Google Gen AI SDK.
+Smart transcription goes beyond verbatim transcription by formatting the transcript (for example with punctuation and speaker detection).
+
+[source,java]
+----
+GoogleGenAiAudioTranscriptionOptions transcriptionOptions = GoogleGenAiAudioTranscriptionOptions.builder()
+    .transcriptionMode(AudioTranscriptionConfigMode.Known.SMART)
+    .build();
+
+AudioTranscriptionPrompt transcriptionRequest = new AudioTranscriptionPrompt(audioFile, transcriptionOptions);
+AudioTranscriptionResponse response = transcriptionModel.call(transcriptionRequest);
+----
+
+It can also be enabled globally through the `spring.ai.google.genai.transcription.transcription-mode=SMART` property.
 
 == Model Selection
 
