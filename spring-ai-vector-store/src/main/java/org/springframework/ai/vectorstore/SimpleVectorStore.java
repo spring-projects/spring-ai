@@ -27,6 +27,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -255,10 +256,28 @@ public class SimpleVectorStore extends AbstractObservationVectorStore {
 	@Override
 	public VectorStoreObservationContext.Builder createObservationContextBuilder(String operationName) {
 
-		return VectorStoreObservationContext.builder(VectorStoreProvider.SIMPLE.value(), operationName)
-			.dimensions(this.embeddingModel.dimensions())
+		VectorStoreObservationContext.Builder builder = VectorStoreObservationContext
+			.builder(VectorStoreProvider.SIMPLE.value(), operationName)
 			.collectionName("in-memory-map")
 			.similarityMetric(VectorStoreSimilarityMetric.COSINE.value());
+		int vectorDimensions = vectorDimensions();
+		if (vectorDimensions > 0) {
+			builder.dimensions(vectorDimensions);
+		}
+		return builder;
+	}
+
+	/**
+	 * The size of the stored vectors, or -1 when the store is empty.
+	 * <p>
+	 * The embedding model is not asked: unless it knows its dimensions up front, it calls
+	 * the remote endpoint to find them, and an operation that embeds nothing, such as a
+	 * delete, must not depend on that call.
+	 * @return the size of a stored vector, or -1
+	 */
+	private int vectorDimensions() {
+		Iterator<SimpleVectorStoreContent> contents = this.store.values().iterator();
+		return contents.hasNext() ? contents.next().getEmbedding().length : -1;
 	}
 
 	public static final class EmbeddingMath {
