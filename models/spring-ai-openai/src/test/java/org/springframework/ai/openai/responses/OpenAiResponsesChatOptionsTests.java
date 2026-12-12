@@ -40,8 +40,7 @@ class OpenAiResponsesChatOptionsTests {
 
 	@Test
 	void modelFallsBackToTheDefaultWhenUnset() {
-		assertThat(OpenAiResponsesChatOptions.builder().build().getModel())
-			.isEqualTo(OpenAiResponsesChatOptions.DEFAULT_CHAT_MODEL);
+		assertThat(OpenAiResponsesChatOptions.builder().build().getModel()).isEqualTo("gpt-5.4-mini");
 	}
 
 	/**

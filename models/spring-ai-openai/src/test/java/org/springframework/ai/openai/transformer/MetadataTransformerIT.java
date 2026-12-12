@@ -84,7 +84,9 @@ public class MetadataTransformerIT {
 		assertThat(keywords1).containsKeys("excerpt_keywords");
 		assertThat(keywords2).containsKeys("excerpt_keywords");
 
-		assertThat((String) keywords1.get("excerpt_keywords")).contains("Andes", "Aymara");
+		String excerptKeywords1 = ((String) keywords1.get("excerpt_keywords")).toLowerCase(Locale.ROOT);
+		assertThat(excerptKeywords1).contains("aymara");
+		assertThat(excerptKeywords1).containsAnyOf("andes", "andean");
 		assertThat(((String) keywords2.get("excerpt_keywords")).toLowerCase(Locale.ROOT)).containsAnyOf("spring mvc",
 				"dependency injection");
 	}

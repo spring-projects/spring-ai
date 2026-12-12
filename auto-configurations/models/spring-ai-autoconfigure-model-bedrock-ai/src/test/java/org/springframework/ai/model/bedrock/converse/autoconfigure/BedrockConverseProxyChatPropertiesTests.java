@@ -19,7 +19,10 @@ package org.springframework.ai.model.bedrock.converse.autoconfigure;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailStreamProcessingMode;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailTrace;
 
+import org.springframework.ai.bedrock.converse.BedrockChatOptions;
 import org.springframework.ai.bedrock.converse.BedrockProxyChatModel;
 import org.springframework.ai.bedrock.converse.api.BedrockCacheStrategy;
 import org.springframework.ai.bedrock.converse.api.BedrockCacheTtl;
@@ -136,6 +139,26 @@ public class BedrockConverseProxyChatPropertiesTests {
 				assertThat(options.getCacheOptions().getStrategy()).isEqualTo(BedrockCacheStrategy.SYSTEM_ONLY);
 				assertThat(options.getCacheOptions().getTtl()).isEqualTo(BedrockCacheTtl.ONE_HOUR);
 				assertThat(options.getCacheOptions().isCacheToolResults()).isTrue();
+			});
+	}
+
+	@Test
+	public void guardrailOptionsTest() {
+
+		new ApplicationContextRunner()
+			.withPropertyValues("spring.ai.bedrock.converse.chat.guardrail-id=my-guardrail",
+					"spring.ai.bedrock.converse.chat.guardrail-version=DRAFT",
+					"spring.ai.bedrock.converse.chat.guardrail-trace=enabled_full",
+					"spring.ai.bedrock.converse.chat.guardrail-stream-processing-mode=async")
+			.withConfiguration(AutoConfigurations.of(BedrockConverseProxyChatAutoConfiguration.class,
+					ToolCallingAutoConfiguration.class))
+			.run(context -> {
+				BedrockChatOptions options = context.getBean(BedrockConverseProxyChatProperties.class).toOptions();
+
+				assertThat(options.getGuardrailId()).isEqualTo("my-guardrail");
+				assertThat(options.getGuardrailVersion()).isEqualTo("DRAFT");
+				assertThat(options.getGuardrailTrace()).isEqualTo(GuardrailTrace.ENABLED_FULL);
+				assertThat(options.getGuardrailStreamProcessingMode()).isEqualTo(GuardrailStreamProcessingMode.ASYNC);
 			});
 	}
 
