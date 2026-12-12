@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
 
+import com.google.genai.errors.ApiException;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
@@ -51,7 +52,9 @@ import org.springframework.ai.audio.tts.observation.TextToSpeechModelObservation
 import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.model.ModelOptionsUtils;
 import org.springframework.ai.observation.conventions.AiProvider;
+import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.ai.retry.RetryUtils;
+import org.springframework.ai.retry.TransientAiException;
 import org.springframework.core.retry.RetryTemplate;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
@@ -135,8 +138,14 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 				final Content content = Content.fromParts(Part.fromText(buildInputText(text, options)));
 				final GenerateContentConfig config = createGenerateContentConfig(options);
 
-				final GenerateContentResponse response = RetryUtils.execute(this.retryTemplate,
-						() -> this.connectionDetails.getGenAiClient().models.generateContent(model, content, config));
+				final GenerateContentResponse response = RetryUtils.execute(this.retryTemplate, () -> {
+					try {
+						return this.connectionDetails.getGenAiClient().models.generateContent(model, content, config);
+					}
+					catch (ApiException ex) {
+						throw toAiException(ex);
+					}
+				});
 
 				final byte[] pcmAudio = extractAudio(response);
 				final byte[] audioContent = (options
@@ -170,6 +179,19 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 	@Override
 	public Flux<TextToSpeechResponse> stream(TextToSpeechPrompt prompt) {
 		return Flux.just(call(prompt));
+	}
+
+	/**
+	 * Map a Google GenAI API error to the exception this module's retry template acts on,
+	 * so that {@code spring.ai.retry.*} applies to the Gemini API: a timeout, a rate
+	 * limit or a server error may succeed later, any other error may not, in particular
+	 * an invalid request or a rejected API key. The message keeps the HTTP status code
+	 * and status name of the error, and the error itself stays the cause.
+	 */
+	private static RuntimeException toAiException(ApiException ex) {
+		String message = "Failed to synthesize the speech: " + ex.code() + " " + ex.status() + " " + ex.message();
+		boolean transientError = ex.code() == 408 || ex.code() == 429 || ex.code() >= 500;
+		return transientError ? new TransientAiException(message, ex) : new NonTransientAiException(message, ex);
 	}
 
 	private static byte[] extractAudio(GenerateContentResponse response) {

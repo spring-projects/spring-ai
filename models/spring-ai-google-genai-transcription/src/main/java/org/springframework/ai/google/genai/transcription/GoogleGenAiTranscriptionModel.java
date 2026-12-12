@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import com.google.genai.Client;
+import com.google.genai.errors.ApiException;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
@@ -43,7 +44,9 @@ import org.springframework.ai.audio.transcription.observation.TranscriptionModel
 import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.observation.conventions.AiProvider;
+import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.ai.retry.RetryUtils;
+import org.springframework.ai.retry.TransientAiException;
 import org.springframework.core.io.Resource;
 import org.springframework.core.retry.RetryTemplate;
 import org.springframework.util.Assert;
@@ -139,8 +142,14 @@ public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 
 				final GenerateContentConfig config = buildGenerateContentConfig(options);
 
-				final GenerateContentResponse generateContentResponse = RetryUtils.execute(this.retryTemplate,
-						() -> this.genAiClient.models.generateContent(options.getModel(), content, config));
+				final GenerateContentResponse generateContentResponse = RetryUtils.execute(this.retryTemplate, () -> {
+					try {
+						return this.genAiClient.models.generateContent(options.getModel(), content, config);
+					}
+					catch (ApiException ex) {
+						throw toAiException(ex);
+					}
+				});
 
 				final AudioTranscriptionResponse response = new AudioTranscriptionResponse(new AudioTranscription(
 						Optional.ofNullable(generateContentResponse).map(GenerateContentResponse::text).orElse("")),
@@ -167,6 +176,19 @@ public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 	}
 
 	// Private methods
+
+	/**
+	 * Map a Google GenAI API error to the exception this module's retry template acts on,
+	 * so that {@code spring.ai.retry.*} applies to the Gemini API: a timeout, a rate
+	 * limit or a server error may succeed later, any other error may not, in particular
+	 * an invalid request or a rejected API key. The message keeps the HTTP status code
+	 * and status name of the error, and the error itself stays the cause.
+	 */
+	private static RuntimeException toAiException(ApiException ex) {
+		String message = "Failed to transcribe the audio: " + ex.code() + " " + ex.status() + " " + ex.message();
+		boolean transientError = ex.code() == 408 || ex.code() == 429 || ex.code() >= 500;
+		return transientError ? new TransientAiException(message, ex) : new NonTransientAiException(message, ex);
+	}
 
 	private static @Nullable Usage toUsage(GenerateContentResponse response) {
 		return response.usageMetadata()

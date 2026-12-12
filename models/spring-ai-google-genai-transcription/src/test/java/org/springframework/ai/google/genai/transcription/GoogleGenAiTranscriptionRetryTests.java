@@ -21,6 +21,8 @@ import java.nio.charset.StandardCharsets;
 
 import com.google.genai.Client;
 import com.google.genai.Models;
+import com.google.genai.errors.ClientException;
+import com.google.genai.errors.ServerException;
 import com.google.genai.types.Candidate;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
@@ -35,6 +37,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.ai.audio.transcription.AudioTranscriptionPrompt;
 import org.springframework.ai.audio.transcription.AudioTranscriptionResponse;
+import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.ai.retry.RetryUtils;
 import org.springframework.ai.retry.TransientAiException;
 import org.springframework.core.io.ByteArrayResource;
@@ -127,6 +130,61 @@ class GoogleGenAiTranscriptionRetryTests {
 
 		assertThatThrownBy(() -> this.transcriptionModel.call(new AudioTranscriptionPrompt(audioResource())))
 			.isInstanceOf(RuntimeException.class);
+
+		verify(this.mockModels, times(1)).generateContent(anyString(), any(Content.class),
+				nullable(GenerateContentConfig.class));
+	}
+
+	@Test
+	void sdkServerErrorIsRetried() {
+		GenerateContentResponse mockResponse = GenerateContentResponse.builder()
+			.candidates(Candidate.builder()
+				.content(Content.builder().role("model").parts(Part.fromText("hello world")).build())
+				.build())
+			.build();
+
+		given(this.mockModels.generateContent(anyString(), any(Content.class), nullable(GenerateContentConfig.class)))
+			.willThrow(new ServerException(503, "UNAVAILABLE", "The model is overloaded"))
+			.willReturn(mockResponse);
+
+		AudioTranscriptionResponse response = this.transcriptionModel
+			.call(new AudioTranscriptionPrompt(audioResource()));
+
+		assertThat(response.getResult().getOutput()).isEqualTo("hello world");
+		assertThat(this.retryListener.onSuccessRetryCount).isEqualTo(1);
+		verify(this.mockModels, times(2)).generateContent(anyString(), any(Content.class),
+				nullable(GenerateContentConfig.class));
+	}
+
+	@Test
+	void sdkRateLimitErrorIsRetried() {
+		GenerateContentResponse mockResponse = GenerateContentResponse.builder()
+			.candidates(Candidate.builder()
+				.content(Content.builder().role("model").parts(Part.fromText("hello world")).build())
+				.build())
+			.build();
+
+		given(this.mockModels.generateContent(anyString(), any(Content.class), nullable(GenerateContentConfig.class)))
+			.willThrow(new ClientException(429, "RESOURCE_EXHAUSTED", "Too many requests"))
+			.willReturn(mockResponse);
+
+		AudioTranscriptionResponse response = this.transcriptionModel
+			.call(new AudioTranscriptionPrompt(audioResource()));
+
+		assertThat(response.getResult().getOutput()).isEqualTo("hello world");
+		verify(this.mockModels, times(2)).generateContent(anyString(), any(Content.class),
+				nullable(GenerateContentConfig.class));
+	}
+
+	@Test
+	void sdkClientErrorIsNotRetried() {
+		given(this.mockModels.generateContent(anyString(), any(Content.class), nullable(GenerateContentConfig.class)))
+			.willThrow(new ClientException(400, "INVALID_ARGUMENT", "The audio is not supported"));
+
+		assertThatThrownBy(() -> this.transcriptionModel.call(new AudioTranscriptionPrompt(audioResource())))
+			.isInstanceOf(NonTransientAiException.class)
+			.hasMessageContaining("400")
+			.hasCauseInstanceOf(ClientException.class);
 
 		verify(this.mockModels, times(1)).generateContent(anyString(), any(Content.class),
 				nullable(GenerateContentConfig.class));
