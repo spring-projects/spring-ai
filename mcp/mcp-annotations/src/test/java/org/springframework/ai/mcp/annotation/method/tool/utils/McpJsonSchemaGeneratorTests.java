@@ -18,10 +18,12 @@ package org.springframework.ai.mcp.annotation.method.tool.utils;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
+import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.util.JsonHelper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -127,6 +129,22 @@ class McpJsonSchemaGeneratorTests {
 	}
 
 	@Test
+	void generateSchemaForMethodWithOptionalParametersUsesWrappedTypeAndIsNotRequired() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("optionalParamsMethod", Optional.class, Optional.class,
+				Optional.class);
+
+		String schema = McpJsonSchemaGenerator.generateForMethodInput(method);
+		JsonNode schemaNode = jsonHelper.fromJson(schema, JsonNode.class);
+
+		assertThat(schemaNode.at("/properties/text/type").asString()).isEqualTo("string");
+		assertThat(schemaNode.at("/properties/text/description").asString()).isEqualTo("optional text");
+		assertThat(schemaNode.at("/properties/count/type").asString()).isEqualTo("integer");
+		assertThat(schemaNode.at("/properties/request/type").asString()).isEqualTo("object");
+		assertThat(schemaNode.at("/properties/request/properties").has("limit")).isTrue();
+		assertThat(schemaNode.get("required")).isEmpty();
+	}
+
+	@Test
 	void generateForMethodInputThrowsWhenMethodIsNull() {
 		assertThatThrownBy(() -> McpJsonSchemaGenerator.generateForMethodInput(null))
 			.isInstanceOf(IllegalArgumentException.class)
@@ -163,6 +181,10 @@ class McpJsonSchemaGeneratorTests {
 		}
 
 		public void peerReferenceMethod(PeerA.SearchRequest a, PeerB.SearchRequest b) {
+		}
+
+		public void optionalParamsMethod(@McpToolParam(description = "optional text") Optional<String> text,
+				Optional<Integer> count, Optional<SearchRequest> request) {
 		}
 
 	}

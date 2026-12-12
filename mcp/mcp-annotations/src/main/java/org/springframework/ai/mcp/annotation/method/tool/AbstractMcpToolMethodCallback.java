@@ -22,6 +22,7 @@ import java.lang.reflect.Type;
 import java.lang.reflect.UndeclaredThrowableException;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import io.modelcontextprotocol.common.McpTransportContext;
@@ -137,6 +138,9 @@ public abstract class AbstractMcpToolMethodCallback<T, RC extends McpRequestCont
 			}
 
 			Object rawArgument = toolInputArguments.get(parameter.getName());
+			if (rawArgument == null && parameter.getType() == Optional.class) {
+				return Optional.empty();
+			}
 			return buildTypedArgument(rawArgument, parameter.getParameterizedType());
 		}).toArray();
 	}

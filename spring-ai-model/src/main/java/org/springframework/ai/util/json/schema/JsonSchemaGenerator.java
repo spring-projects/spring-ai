@@ -22,6 +22,7 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -47,6 +48,7 @@ import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.ai.util.JacksonUtils;
 import org.springframework.core.KotlinDetector;
 import org.springframework.core.Nullness;
+import org.springframework.core.ResolvableType;
 import org.springframework.util.Assert;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.StringUtils;
@@ -162,7 +164,7 @@ public final class JsonSchemaGenerator {
 			if (isMethodParameterRequired(method, i)) {
 				required.add(parameterName);
 			}
-			ObjectNode parameterNode = generateSchema(subtypeSchemaGenerator, parameterType);
+			ObjectNode parameterNode = generateSchema(subtypeSchemaGenerator, unwrapOptional(parameterType));
 			// victools generates self-contained schemas where $defs and the $ref
 			// pointers into them are rooted at the sub-schema. Inlining the
 			// sub-schema under properties.<paramName> re-parents existing
@@ -227,10 +229,14 @@ public final class JsonSchemaGenerator {
 	 * <p>
 	 *
 	 * If none of these annotations are present, the default behavior is to consider the *
-	 * property as required.
+	 * property as required. An {@code Optional} parameter is never required.
 	 */
 	private static boolean isMethodParameterRequired(Method method, int index) {
 		Parameter parameter = method.getParameters()[index];
+
+		if (parameter.getType() == Optional.class) {
+			return false;
+		}
 
 		var toolParamAnnotation = parameter.getAnnotation(ToolParam.class);
 		if (toolParamAnnotation != null) {
@@ -254,6 +260,17 @@ public final class JsonSchemaGenerator {
 		}
 
 		return PROPERTY_REQUIRED_BY_DEFAULT;
+	}
+
+	/**
+	 * An {@code Optional<T>} parameter is described by the schema of {@code T}.
+	 */
+	private static Type unwrapOptional(Type type) {
+		ResolvableType resolvableType = ResolvableType.forType(type);
+		if (resolvableType.toClass() != Optional.class) {
+			return type;
+		}
+		return resolvableType.hasGenerics() ? resolvableType.getGeneric(0).getType() : Object.class;
 	}
 
 	/**

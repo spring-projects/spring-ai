@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
@@ -59,6 +60,7 @@ import org.springframework.ai.util.json.schema.JsonSchemaGenerator.SchemaOption;
 import org.springframework.ai.util.json.schema.JsonSchemaUtils;
 import org.springframework.core.KotlinDetector;
 import org.springframework.core.Nullness;
+import org.springframework.core.ResolvableType;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.ConcurrentReferenceHashMap;
 
@@ -191,7 +193,7 @@ public final class McpJsonSchemaGenerator {
 			if (isMethodParameterRequired(method, i)) {
 				required.add(parameterName);
 			}
-			ObjectNode parameterNode = SUBTYPE_SCHEMA_GENERATOR.generateSchema(parameterType);
+			ObjectNode parameterNode = SUBTYPE_SCHEMA_GENERATOR.generateSchema(unwrapOptional(parameterType));
 			// victools generates self-contained schemas where $defs and the $ref
 			// pointers into them are rooted at the sub-schema. Inlining the
 			// sub-schema under properties.<paramName> re-parents existing
@@ -299,6 +301,10 @@ public final class McpJsonSchemaGenerator {
 	private static boolean isMethodParameterRequired(Method method, int index) {
 		Parameter parameter = method.getParameters()[index];
 
+		if (parameter.getType() == Optional.class) {
+			return false;
+		}
+
 		var toolParamAnnotation = parameter.getAnnotation(McpToolParam.class);
 		if (toolParamAnnotation != null) {
 			return toolParamAnnotation.required();
@@ -320,6 +326,17 @@ public final class McpJsonSchemaGenerator {
 		}
 
 		return PROPERTY_REQUIRED_BY_DEFAULT;
+	}
+
+	/**
+	 * An {@code Optional<T>} parameter is described by the schema of {@code T}.
+	 */
+	private static Type unwrapOptional(Type type) {
+		ResolvableType resolvableType = ResolvableType.forType(type);
+		if (resolvableType.toClass() != Optional.class) {
+			return type;
+		}
+		return resolvableType.hasGenerics() ? resolvableType.getGeneric(0).getType() : Object.class;
 	}
 
 	private static @Nullable String getMethodParameterDescription(Method method, int index) {
