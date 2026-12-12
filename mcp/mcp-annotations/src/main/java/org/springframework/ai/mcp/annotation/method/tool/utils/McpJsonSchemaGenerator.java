@@ -42,9 +42,11 @@ import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.util.Assert;
 import io.modelcontextprotocol.util.Utils;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import org.springframework.ai.mcp.annotation.McpMeta;
@@ -212,6 +214,7 @@ public final class McpJsonSchemaGenerator {
 				}
 				parameterNode.put(X_MCP_HEADER, parameterName);
 			}
+			applyParameterSchemaConstraints(parameter, parameterNode);
 			properties.set(parameterName, parameterNode);
 		}
 
@@ -294,6 +297,113 @@ public final class McpJsonSchemaGenerator {
 		}
 		String name = type.asString();
 		return "string".equals(name) || "integer".equals(name) || "boolean".equals(name);
+	}
+
+	/**
+	 * Applies value constraints from a parameter-level {@code @Schema} or
+	 * {@code @ArraySchema}. victools only sees those annotations on types and fields, so
+	 * the same rules on a method parameter are otherwise dropped. Description and
+	 * requiredness are applied separately.
+	 */
+	private static void applyParameterSchemaConstraints(Parameter parameter, ObjectNode parameterNode) {
+		Schema schemaAnnotation = parameter.getAnnotation(Schema.class);
+		if (schemaAnnotation != null) {
+			applySchemaConstraints(schemaAnnotation, parameterNode);
+		}
+		ArraySchema arraySchema = parameter.getAnnotation(ArraySchema.class);
+		if (arraySchema == null) {
+			return;
+		}
+		if (arraySchema.minItems() != Integer.MAX_VALUE) {
+			parameterNode.put("minItems", arraySchema.minItems());
+		}
+		if (arraySchema.maxItems() != Integer.MIN_VALUE) {
+			parameterNode.put("maxItems", arraySchema.maxItems());
+		}
+		if (arraySchema.uniqueItems()) {
+			parameterNode.put("uniqueItems", true);
+		}
+		JsonNode itemsNode = parameterNode.get("items");
+		if (itemsNode instanceof ObjectNode itemsObject) {
+			applySchemaConstraints(arraySchema.schema(), itemsObject);
+			applySchemaConstraints(arraySchema.items(), itemsObject);
+		}
+	}
+
+	private static void applySchemaConstraints(Schema schemaAnnotation, ObjectNode node) {
+		if (schemaAnnotation == null) {
+			return;
+		}
+		if (Utils.hasText(schemaAnnotation.minimum())) {
+			putNumericConstraint(node, "minimum", schemaAnnotation.minimum(), schemaAnnotation.exclusiveMinimum(),
+					"exclusiveMinimum");
+		}
+		if (Utils.hasText(schemaAnnotation.maximum())) {
+			putNumericConstraint(node, "maximum", schemaAnnotation.maximum(), schemaAnnotation.exclusiveMaximum(),
+					"exclusiveMaximum");
+		}
+		if (schemaAnnotation.minLength() > 0) {
+			node.put("minLength", schemaAnnotation.minLength());
+		}
+		if (schemaAnnotation.maxLength() < Integer.MAX_VALUE) {
+			node.put("maxLength", schemaAnnotation.maxLength());
+		}
+		if (Utils.hasText(schemaAnnotation.pattern())) {
+			node.put("pattern", schemaAnnotation.pattern());
+		}
+		if (Utils.hasText(schemaAnnotation.format())) {
+			node.put("format", schemaAnnotation.format());
+		}
+		if (schemaAnnotation.allowableValues().length > 0) {
+			var enumArray = node.putArray("enum");
+			for (String value : schemaAnnotation.allowableValues()) {
+				enumArray.add(value);
+			}
+		}
+		if (Utils.hasText(schemaAnnotation.defaultValue())) {
+			node.put("default", schemaAnnotation.defaultValue());
+		}
+		if (schemaAnnotation.multipleOf() > 0) {
+			node.put("multipleOf", schemaAnnotation.multipleOf());
+		}
+		if (schemaAnnotation.nullable()) {
+			makeNullable(node);
+		}
+	}
+
+	private static void putNumericConstraint(ObjectNode node, String inclusiveKeyword, String value, boolean exclusive,
+			String exclusiveKeyword) {
+		try {
+			double parsed = Double.parseDouble(value);
+			if (exclusive) {
+				node.put(exclusiveKeyword, parsed);
+			}
+			else {
+				node.put(inclusiveKeyword, parsed);
+			}
+		}
+		catch (NumberFormatException ignored) {
+			// Ignore a non-numeric bound rather than emitting an invalid schema keyword.
+		}
+	}
+
+	private static void makeNullable(ObjectNode node) {
+		JsonNode typeNode = node.get("type");
+		if (typeNode == null || typeNode.isNull()) {
+			return;
+		}
+		if (typeNode.isArray()) {
+			for (JsonNode candidate : typeNode) {
+				if ("null".equals(candidate.asString())) {
+					return;
+				}
+			}
+			((ArrayNode) typeNode).add("null");
+			return;
+		}
+		var types = node.putArray("type");
+		types.add(typeNode.asString());
+		types.add("null");
 	}
 
 	private static boolean isMethodParameterRequired(Method method, int index) {

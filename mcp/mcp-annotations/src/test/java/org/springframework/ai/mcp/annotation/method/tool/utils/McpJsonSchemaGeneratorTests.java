@@ -19,6 +19,8 @@ package org.springframework.ai.mcp.annotation.method.tool.utils;
 import java.lang.reflect.Method;
 import java.util.List;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -151,7 +153,52 @@ class McpJsonSchemaGeneratorTests {
 		assertThat(schemaNode.has("properties")).isTrue();
 	}
 
+	@Test
+	void generateSchemaForMethodIncludesParameterSchemaConstraints() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("constrainedParameterMethod", String.class, String.class,
+				List.class, int.class, String.class, String.class);
+		String schema = McpJsonSchemaGenerator.generateForMethodInput(method);
+		JsonNode properties = jsonHelper.fromJson(schema, JsonNode.class).get("properties");
+
+		JsonNode title = properties.get("title");
+		assertThat(title.get("type").asString()).isEqualTo("string");
+		assertThat(title.get("maxLength").asInt()).isEqualTo(60);
+		assertThat(title.get("description").asString()).isEqualTo("Page title");
+
+		JsonNode email = properties.get("email");
+		assertThat(email.get("format").asString()).isEqualTo("email");
+
+		JsonNode keywords = properties.get("keywords");
+		assertThat(keywords.get("type").asString()).isEqualTo("array");
+		assertThat(keywords.get("maxItems").asInt()).isEqualTo(10);
+		assertThat(keywords.get("items").get("minLength").asInt()).isEqualTo(1);
+
+		JsonNode chance = properties.get("chance");
+		assertThat(chance.get("exclusiveMinimum").asDouble()).isEqualTo(1.0);
+		assertThat(chance.has("minimum")).isFalse();
+
+		JsonNode note = properties.get("note");
+		assertThat(note.get("type").isArray()).isTrue();
+		assertThat(note.get("type").get(0).asString()).isEqualTo("string");
+		assertThat(note.get("type").get(1).asString()).isEqualTo("null");
+
+		JsonNode status = properties.get("status");
+		assertThat(status.get("default").asString()).isEqualTo("draft");
+		assertThat(status.get("enum")).hasSize(2);
+		assertThat(status.get("enum").get(0).asString()).isEqualTo("draft");
+		assertThat(status.get("enum").get(1).asString()).isEqualTo("published");
+	}
+
 	static class TestMethods {
+
+		public void constrainedParameterMethod(
+				@org.springframework.ai.mcp.annotation.McpToolParam(description = "Page title") @Schema(
+						maxLength = 60) String title,
+				@Schema(format = "email") String email,
+				@ArraySchema(maxItems = 10, schema = @Schema(minLength = 1)) List<String> keywords,
+				@Schema(minimum = "1", exclusiveMinimum = true) int chance, @Schema(nullable = true) String note,
+				@Schema(defaultValue = "draft", allowableValues = { "draft", "published" }) String status) {
+		}
 
 		public void searchBooksMethod(SearchRequest request) {
 		}
