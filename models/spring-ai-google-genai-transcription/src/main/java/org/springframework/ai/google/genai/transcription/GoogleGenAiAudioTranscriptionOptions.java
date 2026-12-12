@@ -19,6 +19,7 @@ package org.springframework.ai.google.genai.transcription;
 import java.util.List;
 import java.util.Objects;
 
+import com.google.genai.types.AudioTranscriptionConfigMode;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.audio.transcription.AudioTranscriptionOptions;
@@ -38,12 +39,6 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	public static final String DEFAULT_MODEL_NAME = "gemini-3.5-transcribe";
 
 	/**
-	 * The Gemini live transcription model name, used with the Gemini Live API for
-	 * real-time (streaming) speech-to-text.
-	 */
-	public static final String LIVE_MODEL_NAME = "gemini-3.5-transcribe-live";
-
-	/**
 	 * The default instruction sent alongside the audio.
 	 */
 	public static final String DEFAULT_TRANSCRIPTION_PROMPT = "Transcribe the audio.";
@@ -58,12 +53,6 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	 * hints). Overrides {@link #DEFAULT_TRANSCRIPTION_PROMPT} when set.
 	 */
 	private final @Nullable String prompt;
-
-	/**
-	 * BCP-47 language code of the audio (e.g. {@code en-US}). Used as a hint in the
-	 * transcription instruction.
-	 */
-	private final @Nullable String language;
 
 	/**
 	 * Sampling temperature to use for the transcription request.
@@ -82,11 +71,6 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	private final @Nullable Float topK;
 
 	/**
-	 * Number of transcription candidates to generate.
-	 */
-	private final @Nullable Integer candidateCount;
-
-	/**
 	 * The maximum number of tokens to generate in the transcription.
 	 */
 	private final @Nullable Integer maxOutputTokens;
@@ -97,43 +81,30 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 	private final @Nullable List<String> stopSequences;
 
 	/**
-	 * The MIME type of the transcription response (e.g. {@code text/plain}).
-	 */
-	private final @Nullable String responseMimeType;
-
-	/**
-	 * Penalty applied to tokens based on their presence in the generated transcription.
-	 */
-	private final @Nullable Float presencePenalty;
-
-	/**
-	 * Penalty applied to tokens based on their frequency in the generated transcription.
-	 */
-	private final @Nullable Float frequencyPenalty;
-
-	/**
 	 * Seed used for deterministic sampling.
 	 */
 	private final @Nullable Integer seed;
 
+	/**
+	 * Transcription mode applied through the {@code AudioTranscriptionConfig} (e.g.
+	 * {@link AudioTranscriptionConfigMode.Known#SMART} for smart transcription, which
+	 * formats the transcript with punctuation and speaker detection).
+	 */
+	private final AudioTranscriptionConfigMode.@Nullable Known transcriptionMode;
+
 	protected GoogleGenAiAudioTranscriptionOptions(@Nullable String model, @Nullable String prompt,
-			@Nullable String language, @Nullable Float temperature, @Nullable Float topP, @Nullable Float topK,
-			@Nullable Integer candidateCount, @Nullable Integer maxOutputTokens, @Nullable List<String> stopSequences,
-			@Nullable String responseMimeType, @Nullable Float presencePenalty, @Nullable Float frequencyPenalty,
-			@Nullable Integer seed) {
+			@Nullable Float temperature, @Nullable Float topP, @Nullable Float topK, @Nullable Integer maxOutputTokens,
+			@Nullable List<String> stopSequences, @Nullable Integer seed,
+			AudioTranscriptionConfigMode.@Nullable Known transcriptionMode) {
 		this.model = model;
 		this.prompt = prompt;
-		this.language = language;
 		this.temperature = temperature;
 		this.topP = topP;
 		this.topK = topK;
-		this.candidateCount = candidateCount;
 		this.maxOutputTokens = maxOutputTokens;
 		this.stopSequences = stopSequences != null ? List.copyOf(stopSequences) : null;
-		this.responseMimeType = responseMimeType;
-		this.presencePenalty = presencePenalty;
-		this.frequencyPenalty = frequencyPenalty;
 		this.seed = seed;
+		this.transcriptionMode = transcriptionMode;
 	}
 
 	public static Builder builder() {
@@ -149,10 +120,6 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		return this.prompt;
 	}
 
-	public @Nullable String getLanguage() {
-		return this.language;
-	}
-
 	public @Nullable Float getTemperature() {
 		return this.temperature;
 	}
@@ -165,10 +132,6 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		return this.topK;
 	}
 
-	public @Nullable Integer getCandidateCount() {
-		return this.candidateCount;
-	}
-
 	public @Nullable Integer getMaxOutputTokens() {
 		return this.maxOutputTokens;
 	}
@@ -177,20 +140,12 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		return this.stopSequences;
 	}
 
-	public @Nullable String getResponseMimeType() {
-		return this.responseMimeType;
-	}
-
-	public @Nullable Float getPresencePenalty() {
-		return this.presencePenalty;
-	}
-
-	public @Nullable Float getFrequencyPenalty() {
-		return this.frequencyPenalty;
-	}
-
 	public @Nullable Integer getSeed() {
 		return this.seed;
+	}
+
+	public AudioTranscriptionConfigMode.@Nullable Known getTranscriptionMode() {
+		return this.transcriptionMode;
 	}
 
 	@Override
@@ -200,21 +155,16 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		}
 		final GoogleGenAiAudioTranscriptionOptions that = (GoogleGenAiAudioTranscriptionOptions) o;
 		return Objects.equals(this.model, that.model) && Objects.equals(this.prompt, that.prompt)
-				&& Objects.equals(this.language, that.language) && Objects.equals(this.temperature, that.temperature)
-				&& Objects.equals(this.topP, that.topP) && Objects.equals(this.topK, that.topK)
-				&& Objects.equals(this.candidateCount, that.candidateCount)
-				&& Objects.equals(this.maxOutputTokens, that.maxOutputTokens)
-				&& Objects.equals(this.stopSequences, that.stopSequences)
-				&& Objects.equals(this.responseMimeType, that.responseMimeType)
-				&& Objects.equals(this.presencePenalty, that.presencePenalty)
-				&& Objects.equals(this.frequencyPenalty, that.frequencyPenalty) && Objects.equals(this.seed, that.seed);
+				&& Objects.equals(this.temperature, that.temperature) && Objects.equals(this.topP, that.topP)
+				&& Objects.equals(this.topK, that.topK) && Objects.equals(this.maxOutputTokens, that.maxOutputTokens)
+				&& Objects.equals(this.stopSequences, that.stopSequences) && Objects.equals(this.seed, that.seed)
+				&& Objects.equals(this.transcriptionMode, that.transcriptionMode);
 	}
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(this.model, this.prompt, this.language, this.temperature, this.topP, this.topK,
-				this.candidateCount, this.maxOutputTokens, this.stopSequences, this.responseMimeType,
-				this.presencePenalty, this.frequencyPenalty, this.seed);
+		return Objects.hash(this.model, this.prompt, this.temperature, this.topP, this.topK, this.maxOutputTokens,
+				this.stopSequences, this.seed, this.transcriptionMode);
 	}
 
 	public static final class Builder {
@@ -223,27 +173,19 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 
 		private @Nullable String prompt;
 
-		private @Nullable String language;
-
 		private @Nullable Float temperature;
 
 		private @Nullable Float topP;
 
 		private @Nullable Float topK;
 
-		private @Nullable Integer candidateCount;
-
 		private @Nullable Integer maxOutputTokens;
 
 		private @Nullable List<String> stopSequences;
 
-		private @Nullable String responseMimeType;
-
-		private @Nullable Float presencePenalty;
-
-		private @Nullable Float frequencyPenalty;
-
 		private @Nullable Integer seed;
+
+		private AudioTranscriptionConfigMode.@Nullable Known transcriptionMode;
 
 		private Builder() {
 		}
@@ -256,17 +198,13 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 		public Builder from(GoogleGenAiAudioTranscriptionOptions options) {
 			this.model = options.getModel();
 			this.prompt = options.getPrompt();
-			this.language = options.getLanguage();
 			this.temperature = options.getTemperature();
 			this.topP = options.getTopP();
 			this.topK = options.getTopK();
-			this.candidateCount = options.getCandidateCount();
 			this.maxOutputTokens = options.getMaxOutputTokens();
 			this.stopSequences = options.getStopSequences();
-			this.responseMimeType = options.getResponseMimeType();
-			this.presencePenalty = options.getPresencePenalty();
-			this.frequencyPenalty = options.getFrequencyPenalty();
 			this.seed = options.getSeed();
+			this.transcriptionMode = options.getTranscriptionMode();
 			return this;
 		}
 
@@ -289,9 +227,6 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 				if (googleOptions.getPrompt() != null) {
 					this.prompt = googleOptions.getPrompt();
 				}
-				if (googleOptions.getLanguage() != null) {
-					this.language = googleOptions.getLanguage();
-				}
 				if (googleOptions.getTemperature() != null) {
 					this.temperature = googleOptions.getTemperature();
 				}
@@ -301,26 +236,17 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 				if (googleOptions.getTopK() != null) {
 					this.topK = googleOptions.getTopK();
 				}
-				if (googleOptions.getCandidateCount() != null) {
-					this.candidateCount = googleOptions.getCandidateCount();
-				}
 				if (googleOptions.getMaxOutputTokens() != null) {
 					this.maxOutputTokens = googleOptions.getMaxOutputTokens();
 				}
 				if (googleOptions.getStopSequences() != null) {
 					this.stopSequences = googleOptions.getStopSequences();
 				}
-				if (googleOptions.getResponseMimeType() != null) {
-					this.responseMimeType = googleOptions.getResponseMimeType();
-				}
-				if (googleOptions.getPresencePenalty() != null) {
-					this.presencePenalty = googleOptions.getPresencePenalty();
-				}
-				if (googleOptions.getFrequencyPenalty() != null) {
-					this.frequencyPenalty = googleOptions.getFrequencyPenalty();
-				}
 				if (googleOptions.getSeed() != null) {
 					this.seed = googleOptions.getSeed();
+				}
+				if (googleOptions.getTranscriptionMode() != null) {
+					this.transcriptionMode = googleOptions.getTranscriptionMode();
 				}
 			}
 			else if (options.getModel() != null) {
@@ -339,11 +265,6 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			return this;
 		}
 
-		public Builder language(@Nullable String language) {
-			this.language = language;
-			return this;
-		}
-
 		public Builder temperature(@Nullable Float temperature) {
 			this.temperature = temperature;
 			return this;
@@ -359,11 +280,6 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			return this;
 		}
 
-		public Builder candidateCount(@Nullable Integer candidateCount) {
-			this.candidateCount = candidateCount;
-			return this;
-		}
-
 		public Builder maxOutputTokens(@Nullable Integer maxOutputTokens) {
 			this.maxOutputTokens = maxOutputTokens;
 			return this;
@@ -374,30 +290,26 @@ public class GoogleGenAiAudioTranscriptionOptions implements AudioTranscriptionO
 			return this;
 		}
 
-		public Builder responseMimeType(@Nullable String responseMimeType) {
-			this.responseMimeType = responseMimeType;
-			return this;
-		}
-
-		public Builder presencePenalty(@Nullable Float presencePenalty) {
-			this.presencePenalty = presencePenalty;
-			return this;
-		}
-
-		public Builder frequencyPenalty(@Nullable Float frequencyPenalty) {
-			this.frequencyPenalty = frequencyPenalty;
-			return this;
-		}
-
 		public Builder seed(@Nullable Integer seed) {
 			this.seed = seed;
 			return this;
 		}
 
+		/**
+		 * Sets the transcription mode applied through the
+		 * {@code AudioTranscriptionConfig}. Use
+		 * {@link AudioTranscriptionConfigMode.Known#SMART} to enable smart transcription.
+		 * @param transcriptionMode the transcription mode
+		 * @return this builder
+		 */
+		public Builder transcriptionMode(AudioTranscriptionConfigMode.@Nullable Known transcriptionMode) {
+			this.transcriptionMode = transcriptionMode;
+			return this;
+		}
+
 		public GoogleGenAiAudioTranscriptionOptions build() {
-			return new GoogleGenAiAudioTranscriptionOptions(this.model, this.prompt, this.language, this.temperature,
-					this.topP, this.topK, this.candidateCount, this.maxOutputTokens, this.stopSequences,
-					this.responseMimeType, this.presencePenalty, this.frequencyPenalty, this.seed);
+			return new GoogleGenAiAudioTranscriptionOptions(this.model, this.prompt, this.temperature, this.topP,
+					this.topK, this.maxOutputTokens, this.stopSequences, this.seed, this.transcriptionMode);
 		}
 
 	}

@@ -18,6 +18,7 @@ package org.springframework.ai.google.genai.transcription;
 
 import java.util.List;
 
+import com.google.genai.types.AudioTranscriptionConfigMode;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.audio.transcription.AudioTranscriptionOptions;
@@ -38,8 +39,8 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder().build();
 		assertThat(options.getModel()).isEqualTo(GoogleGenAiAudioTranscriptionOptions.DEFAULT_MODEL_NAME);
 		assertThat(options.getPrompt()).isNull();
-		assertThat(options.getLanguage()).isNull();
 		assertThat(options.getTemperature()).isNull();
+		assertThat(options.getTranscriptionMode()).isNull();
 	}
 
 	@Test
@@ -47,32 +48,24 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("gemini-3.5-transcribe")
 			.prompt("Transcribe this interview verbatim.")
-			.language("en-US")
 			.temperature(0.1f)
 			.topP(0.9f)
 			.topK(40f)
-			.candidateCount(1)
 			.maxOutputTokens(2048)
 			.stopSequences(List.of("\n\n"))
-			.responseMimeType("text/plain")
-			.presencePenalty(0.1f)
-			.frequencyPenalty(0.2f)
 			.seed(42)
+			.transcriptionMode(AudioTranscriptionConfigMode.Known.SMART)
 			.build();
 
 		assertThat(options.getModel()).isEqualTo("gemini-3.5-transcribe");
 		assertThat(options.getPrompt()).isEqualTo("Transcribe this interview verbatim.");
-		assertThat(options.getLanguage()).isEqualTo("en-US");
 		assertThat(options.getTemperature()).isEqualTo(0.1f);
 		assertThat(options.getTopP()).isEqualTo(0.9f);
 		assertThat(options.getTopK()).isEqualTo(40f);
-		assertThat(options.getCandidateCount()).isEqualTo(1);
 		assertThat(options.getMaxOutputTokens()).isEqualTo(2048);
 		assertThat(options.getStopSequences()).containsExactly("\n\n");
-		assertThat(options.getResponseMimeType()).isEqualTo("text/plain");
-		assertThat(options.getPresencePenalty()).isEqualTo(0.1f);
-		assertThat(options.getFrequencyPenalty()).isEqualTo(0.2f);
 		assertThat(options.getSeed()).isEqualTo(42);
+		assertThat(options.getTranscriptionMode()).isEqualTo(AudioTranscriptionConfigMode.Known.SMART);
 	}
 
 	@Test
@@ -80,7 +73,6 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 		GoogleGenAiAudioTranscriptionOptions source = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("gemini-3.5-transcribe")
 			.prompt("Transcribe.")
-			.language("fr-FR")
 			.temperature(0.5f)
 			.build();
 
@@ -94,15 +86,15 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 	void equalsAndHashCode() {
 		GoogleGenAiAudioTranscriptionOptions first = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("model-a")
-			.language("en-US")
+			.temperature(0.1f)
 			.build();
 		GoogleGenAiAudioTranscriptionOptions second = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("model-a")
-			.language("en-US")
+			.temperature(0.1f)
 			.build();
 		GoogleGenAiAudioTranscriptionOptions different = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("model-b")
-			.language("en-US")
+			.temperature(0.1f)
 			.build();
 
 		assertThat(first).isEqualTo(second);
@@ -116,7 +108,7 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 	void mergeWithNullRuntimeOptionsKeepsDefaults() {
 		GoogleGenAiAudioTranscriptionOptions defaults = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("model-a")
-			.language("en-US")
+			.temperature(0.1f)
 			.build();
 
 		GoogleGenAiAudioTranscriptionOptions merged = GoogleGenAiAudioTranscriptionOptions.builder()
@@ -132,7 +124,6 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 		GoogleGenAiAudioTranscriptionOptions defaults = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model("model-a")
 			.prompt("Default prompt.")
-			.language("en-US")
 			.temperature(0.2f)
 			.topP(0.9f)
 			.seed(42)
@@ -151,7 +142,6 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 
 		assertThat(merged.getModel()).isEqualTo("model-b");
 		assertThat(merged.getPrompt()).isEqualTo("Default prompt.");
-		assertThat(merged.getLanguage()).isEqualTo("en-US");
 		assertThat(merged.getTemperature()).isEqualTo(0.8f);
 		assertThat(merged.getTopP()).isEqualTo(0.9f);
 		assertThat(merged.getSeed()).isEqualTo(42);
@@ -165,13 +155,11 @@ class GoogleGenAiAudioTranscriptionOptionsTests {
 
 		GoogleGenAiAudioTranscriptionOptions merged = GoogleGenAiAudioTranscriptionOptions.builder()
 			.prompt("Keep me.")
-			.language("de-DE")
 			.merge(foreign)
 			.build();
 
 		assertThat(merged.getModel()).isEqualTo("foreign-model");
 		assertThat(merged.getPrompt()).isEqualTo("Keep me.");
-		assertThat(merged.getLanguage()).isEqualTo("de-DE");
 	}
 
 	@Test

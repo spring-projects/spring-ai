@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 
 import com.google.genai.Client;
 import com.google.genai.Models;
+import com.google.genai.types.AudioTranscriptionConfigMode;
 import com.google.genai.types.Candidate;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
@@ -139,26 +140,6 @@ class GoogleGenAiTranscriptionRequestBuildingTests {
 	}
 
 	@Test
-	void customPromptAndLanguageAreIncludedInInstruction() {
-		given(this.mockModels.generateContent(anyString(), any(Content.class), nullable(GenerateContentConfig.class)))
-			.willReturn(buildResponse("text", "model", 1, 1, 2));
-
-		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder()
-			.prompt("Transcribe this podcast.")
-			.language("fr-FR")
-			.build();
-
-		this.transcriptionModel.call(new AudioTranscriptionPrompt(audioResource("sample.wav"), options));
-
-		ArgumentCaptor<Content> contentCaptor = ArgumentCaptor.forClass(Content.class);
-		verify(this.mockModels).generateContent(anyString(), contentCaptor.capture(),
-				nullable(GenerateContentConfig.class));
-
-		assertThat(contentCaptor.getValue().parts().get().get(1).text())
-			.contains("Transcribe this podcast. The audio language is fr-FR.");
-	}
-
-	@Test
 	void temperatureIsPassedInGenerateContentConfig() {
 		given(this.mockModels.generateContent(anyString(), any(Content.class), any(GenerateContentConfig.class)))
 			.willReturn(buildResponse("text", "model", 1, 1, 2));
@@ -183,12 +164,8 @@ class GoogleGenAiTranscriptionRequestBuildingTests {
 		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder()
 			.topP(0.9f)
 			.topK(40f)
-			.candidateCount(1)
 			.maxOutputTokens(2048)
 			.stopSequences(java.util.List.of("\n\n"))
-			.responseMimeType("text/plain")
-			.presencePenalty(0.1f)
-			.frequencyPenalty(0.2f)
 			.seed(42)
 			.build();
 
@@ -200,13 +177,28 @@ class GoogleGenAiTranscriptionRequestBuildingTests {
 		GenerateContentConfig config = configCaptor.getValue();
 		assertThat(config.topP()).contains(0.9f);
 		assertThat(config.topK()).contains(40f);
-		assertThat(config.candidateCount()).contains(1);
 		assertThat(config.maxOutputTokens()).contains(2048);
 		assertThat(config.stopSequences()).contains(java.util.List.of("\n\n"));
-		assertThat(config.responseMimeType()).contains("text/plain");
-		assertThat(config.presencePenalty()).contains(0.1f);
-		assertThat(config.frequencyPenalty()).contains(0.2f);
 		assertThat(config.seed()).contains(42);
+	}
+
+	@Test
+	void smartTranscriptionModeIsPassedInGenerateContentConfig() {
+		given(this.mockModels.generateContent(anyString(), any(Content.class), any(GenerateContentConfig.class)))
+			.willReturn(buildResponse("text", "model", 1, 1, 2));
+
+		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder()
+			.transcriptionMode(AudioTranscriptionConfigMode.Known.SMART)
+			.build();
+
+		this.transcriptionModel.call(new AudioTranscriptionPrompt(audioResource("sample.wav"), options));
+
+		ArgumentCaptor<GenerateContentConfig> configCaptor = ArgumentCaptor.forClass(GenerateContentConfig.class);
+		verify(this.mockModels).generateContent(anyString(), any(Content.class), configCaptor.capture());
+
+		assertThat(configCaptor.getValue().audioTranscriptionConfig()).isPresent();
+		assertThat(configCaptor.getValue().audioTranscriptionConfig().get().mode()).hasValueSatisfying(
+				mode -> assertThat(mode.toString()).isEqualTo(AudioTranscriptionConfigMode.Known.SMART.toString()));
 	}
 
 	@Test

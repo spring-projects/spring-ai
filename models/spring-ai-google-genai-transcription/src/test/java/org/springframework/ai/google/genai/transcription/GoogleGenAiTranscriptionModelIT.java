@@ -65,7 +65,6 @@ class GoogleGenAiTranscriptionModelIT {
 		GoogleGenAiAudioTranscriptionOptions options = GoogleGenAiAudioTranscriptionOptions.builder()
 			.model(GoogleGenAiAudioTranscriptionOptions.DEFAULT_MODEL_NAME)
 			.prompt("Transcribe the audio verbatim.")
-			.language("en-US")
 			.temperature(0.0f)
 			.build();
 
