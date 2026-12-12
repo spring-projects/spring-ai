@@ -1,0 +1,21 @@
+name: apply
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create fix branch
+        run: |
+          git checkout -b fix/token-text-splitter-line-separators
+          tar xzf $(ls *fix.tar.gz | head -1)
+          rm -f *fix.tar.gz
+          git config user.name "Soham Kulkarni"
+          git config user.email "sohamkulkarni1340@gmail.com"
+          git add spring-ai-commons/src/main/java/org/springframework/ai/transformer/splitter/TokenTextSplitter.java
+          git add spring-ai-commons/src/test/java/org/springframework/ai/transformer/splitter/TokenTextSplitterLineSeparatorTests.java
+          git commit -s -m "Use the text's line endings in TokenTextSplitter when keepSeparator is false"
+          git push origin fix/token-text-splitter-line-separators
