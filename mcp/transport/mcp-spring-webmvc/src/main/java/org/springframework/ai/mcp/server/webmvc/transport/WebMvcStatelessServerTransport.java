@@ -26,7 +26,6 @@ import io.modelcontextprotocol.server.McpStatelessServerHandler;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
 import io.modelcontextprotocol.server.transport.ServerTransportSecurityException;
 import io.modelcontextprotocol.server.transport.ServerTransportSecurityValidator;
-import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpStatelessServerTransport;
 import io.modelcontextprotocol.util.Assert;
@@ -144,10 +143,8 @@ public final class WebMvcStatelessServerTransport implements McpStatelessServerT
 
 		var handler = this.mcpHandler;
 		if (handler == null) {
-			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-					.message("MCP handler not configured")
-					.build());
+			return ErrorResponses.jsonRpcError(this.jsonMapper, HttpStatus.INTERNAL_SERVER_ERROR,
+					McpSchema.ErrorCodes.INTERNAL_ERROR, "MCP handler not configured");
 		}
 
 		try {
@@ -166,10 +163,9 @@ public final class WebMvcStatelessServerTransport implements McpStatelessServerT
 					if (logger.isErrorEnabled()) {
 						logger.error("Failed to handle request: " + e.getMessage());
 					}
-					return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-						.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-							.message("Failed to handle request. Check server logs for details.")
-							.build());
+					return ErrorResponses.jsonRpcError(this.jsonMapper, HttpStatus.INTERNAL_SERVER_ERROR,
+							McpSchema.ErrorCodes.INTERNAL_ERROR,
+							"Failed to handle request. Check server logs for details.");
 				}
 			}
 			else if (message instanceof McpSchema.JSONRPCNotification jsonrpcNotification) {
@@ -183,34 +179,29 @@ public final class WebMvcStatelessServerTransport implements McpStatelessServerT
 					if (logger.isErrorEnabled()) {
 						logger.error("Failed to handle notification: " + e.getMessage());
 					}
-					return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-						.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-							.message("Failed to handle notification. Check server logs for details.")
-							.build());
+					return ErrorResponses.jsonRpcError(this.jsonMapper, HttpStatus.INTERNAL_SERVER_ERROR,
+							McpSchema.ErrorCodes.INTERNAL_ERROR,
+							"Failed to handle notification. Check server logs for details.");
 				}
 			}
 			else {
-				return ServerResponse.badRequest()
-					.body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
-						.message("The server accepts either requests or notifications")
-						.build());
+				return ErrorResponses.jsonRpcError(this.jsonMapper, HttpStatus.BAD_REQUEST,
+						McpSchema.ErrorCodes.INVALID_REQUEST, "The server accepts either requests or notifications");
 			}
 		}
 		catch (IllegalArgumentException | IOException e) {
 			if (logger.isErrorEnabled()) {
 				logger.error("Failed to deserialize message: " + e.getMessage());
 			}
-			return ServerResponse.badRequest()
-				.body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Invalid message format").build());
+			return ErrorResponses.jsonRpcError(this.jsonMapper, HttpStatus.BAD_REQUEST,
+					McpSchema.ErrorCodes.INVALID_REQUEST, "Invalid message format");
 		}
 		catch (Exception e) {
 			if (logger.isErrorEnabled()) {
 				logger.error("Unexpected error handling message: " + e.getMessage());
 			}
-			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-					.message("Internal server error. Check server logs for details.")
-					.build());
+			return ErrorResponses.jsonRpcError(this.jsonMapper, HttpStatus.INTERNAL_SERVER_ERROR,
+					McpSchema.ErrorCodes.INTERNAL_ERROR, "Internal server error. Check server logs for details.");
 		}
 	}
 

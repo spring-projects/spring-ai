@@ -69,7 +69,12 @@ class WebMvcSseServerTransportProviderTests {
 			.isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR)
 			.expectBody(String.class)
 			.value(body -> assertThat(body).contains("Internal server error. Check server logs for details.")
-				.doesNotContain(sensitiveDetail));
+				.doesNotContain(sensitiveDetail)
+				.doesNotContain("stackTrace")
+				.doesNotContain("localizedMessage")
+				.doesNotContain("suppressed")
+				.contains("\"jsonrpc\":\"2.0\"")
+				.contains("\"code\":-32603"));
 	}
 
 }

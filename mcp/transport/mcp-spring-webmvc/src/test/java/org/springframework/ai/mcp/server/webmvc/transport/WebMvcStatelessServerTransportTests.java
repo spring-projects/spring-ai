@@ -78,7 +78,13 @@ class WebMvcStatelessServerTransportTests {
 			.expectStatus()
 			.isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR)
 			.expectBody(String.class)
-			.value(response -> assertThat(response).contains(expectedMessage).doesNotContain(SENSITIVE_DETAIL));
+			.value(response -> assertThat(response).contains(expectedMessage)
+				.doesNotContain(SENSITIVE_DETAIL)
+				.doesNotContain("stackTrace")
+				.doesNotContain("localizedMessage")
+				.doesNotContain("suppressed")
+				.contains("\"jsonrpc\":\"2.0\"")
+				.contains("\"code\":-32603"));
 	}
 
 }
