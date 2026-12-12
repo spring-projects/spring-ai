@@ -325,7 +325,8 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 
 			ToolCallLimits.Breach limitBreach = this.toolCallLimits.check(toolName, toolCallCount, totalToolCallCount);
 			if (limitBreach != null) {
-				toolResponses.add(new ToolResponseMessage.ToolResponse(toolCall.id(), toolName, limitBreach.message()));
+				toolResponses.add(new ToolResponseMessage.ToolResponse(toolCall.id(), toolName,
+						this.toolCallLimits.messageFor(limitBreach, toolContext)));
 
 				if (this.toolCallLimits.onLimitExceeded() == ToolCallLimitBehavior.THROW) {
 					ToolResponseMessage partialToolResponseMessage = ToolResponseMessage.builder()
@@ -521,6 +522,8 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 
 		private ToolCallLimitBehavior onLimitExceeded = ToolCallLimitBehavior.THROW;
 
+		private ToolCallLimits.BreachMessage breachMessage = ToolCallLimits.BreachMessage.DEFAULT;
+
 		private boolean resolutionFallbackEnabled = DEFAULT_RESOLUTION_FALLBACK_ENABLED;
 
 		private ToolCallConfirmationPolicy toolCallConfirmationPolicy = ToolCallConfirmationPolicy.fromToolMetadata();
@@ -626,6 +629,20 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 		}
 
 		/**
+		 * Customizes the tool response text used when a call is refused because a
+		 * configured limit was exceeded. The handler also receives the call's
+		 * {@link ToolContext}, so the application can record that a breach happened.
+		 * Defaults to {@link ToolCallLimits.Breach#message()}.
+		 * @param breachMessage the handler; must not be {@code null}
+		 * @since 2.1.1
+		 */
+		public Builder breachMessage(ToolCallLimits.BreachMessage breachMessage) {
+			Assert.notNull(breachMessage, "breachMessage cannot be null");
+			this.breachMessage = breachMessage;
+			return this;
+		}
+
+		/**
 		 * Whether a call to a tool that is not part of the request's tool callbacks may
 		 * still be executed by resolving it through the {@link ToolCallbackResolver}.
 		 * Defaults to {@code false}, so that the tools attached to a request bound what
@@ -657,7 +674,7 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 
 		public DefaultToolCallingManager build() {
 			ToolCallLimits toolCallLimits = new ToolCallLimits(this.defaultMaxCallsPerTool, this.maxCallsPerTool,
-					this.toolsExcludedFromLimit, this.maxTotalToolCalls, this.onLimitExceeded);
+					this.toolsExcludedFromLimit, this.maxTotalToolCalls, this.onLimitExceeded, this.breachMessage);
 			return new DefaultToolCallingManager(this.observationRegistry, this.toolCallbackResolver,
 					this.toolExecutionExceptionProcessor, toolCallLimits, this.resolutionFallbackEnabled,
 					this.toolCallConfirmationPolicy);

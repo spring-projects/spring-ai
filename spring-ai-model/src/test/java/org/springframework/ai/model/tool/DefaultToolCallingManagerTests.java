@@ -20,6 +20,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
@@ -576,6 +577,47 @@ class DefaultToolCallingManagerTests {
 			assertThat(response.name()).isEqualTo("toolA");
 			assertThat(response.responseData()).contains("limit").doesNotContain("Mission accomplished!");
 		});
+	}
+
+	@Test
+	void whenBreachMessageConfiguredThenCustomTextAndToolContextAreUsed() {
+		AtomicBoolean flagged = new AtomicBoolean();
+		ToolCallback toolCallback = new TestToolCallback("toolA");
+		ToolCallbackResolver toolCallbackResolver = new StaticToolCallbackResolver(List.of(toolCallback));
+		ToolCallingManager toolCallingManager = DefaultToolCallingManager.builder()
+			.toolCallbackResolver(toolCallbackResolver)
+			.maxCallsPerTool("toolA", 1)
+			.onLimitExceeded(ToolCallLimitBehavior.RETURN_ERROR_RESPONSE)
+			.breachMessage((breach, toolContext) -> {
+				flagged.set(Boolean.TRUE.equals(toolContext.getContext().get("flag")));
+				return breach.message() + " Continue in a new turn.";
+			})
+			.build();
+
+		ToolResponseMessage priorToolResponse = ToolResponseMessage.builder()
+			.responses(List.of(new ToolResponse("priorId", "toolA", "Mission accomplished!")))
+			.build();
+		Prompt prompt = new Prompt(List.of(new UserMessage("Hello"), priorToolResponse),
+				ToolCallingChatOptions.builder().toolContext(Map.of("flag", true)).build());
+
+		ChatResponse chatResponse = ChatResponse.builder()
+			.generations(List.of(new Generation(AssistantMessage.builder()
+				.content("")
+				.properties(Map.of())
+				.toolCalls(List.of(new AssistantMessage.ToolCall("toolA", "function", "toolA", "{}")))
+				.build())))
+			.build();
+
+		ToolExecutionResult toolExecutionResult = toolCallingManager.executeToolCalls(prompt, chatResponse);
+
+		ToolResponseMessage lastMessage = (ToolResponseMessage) toolExecutionResult.conversationHistory()
+			.get(toolExecutionResult.conversationHistory().size() - 1);
+		assertThat(lastMessage.getResponses()).singleElement().satisfies(response -> {
+			assertThat(response.name()).isEqualTo("toolA");
+			assertThat(response.responseData()).contains("Continue in a new turn.");
+			assertThat(response.responseData()).contains("limit");
+		});
+		assertThat(flagged).isTrue();
 	}
 
 	@Test

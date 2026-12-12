@@ -26,15 +26,18 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.util.StringUtils;
 
 /**
  * Tool call limit configuration for {@link DefaultToolCallingManager}, and the logic to
  * evaluate it against the number of times a tool has been called.
  *
  * @author Christian Tzolov
+ * @author ningyixi
  * @since 2.0.1
  */
-final class ToolCallLimits {
+public final class ToolCallLimits {
 
 	/**
 	 * Sentinel value meaning that no limit is enforced.
@@ -51,17 +54,36 @@ final class ToolCallLimits {
 
 	private final ToolCallLimitBehavior onLimitExceeded;
 
+	private final BreachMessage breachMessage;
+
 	ToolCallLimits(int defaultMaxCallsPerTool, Map<String, Integer> maxCallsPerTool, Set<String> toolsExcludedFromLimit,
 			int maxTotalToolCalls, ToolCallLimitBehavior onLimitExceeded) {
+		this(defaultMaxCallsPerTool, maxCallsPerTool, toolsExcludedFromLimit, maxTotalToolCalls, onLimitExceeded,
+				BreachMessage.DEFAULT);
+	}
+
+	ToolCallLimits(int defaultMaxCallsPerTool, Map<String, Integer> maxCallsPerTool, Set<String> toolsExcludedFromLimit,
+			int maxTotalToolCalls, ToolCallLimitBehavior onLimitExceeded, BreachMessage breachMessage) {
 		this.defaultMaxCallsPerTool = defaultMaxCallsPerTool;
 		this.maxCallsPerTool = Map.copyOf(maxCallsPerTool);
 		this.toolsExcludedFromLimit = Set.copyOf(toolsExcludedFromLimit);
 		this.maxTotalToolCalls = maxTotalToolCalls;
 		this.onLimitExceeded = onLimitExceeded;
+		this.breachMessage = breachMessage != null ? breachMessage : BreachMessage.DEFAULT;
 	}
 
 	ToolCallLimitBehavior onLimitExceeded() {
 		return this.onLimitExceeded;
+	}
+
+	/**
+	 * Resolve the tool response text for a refused call. If the configured handler
+	 * returns a blank value, {@link Breach#message()} is used instead.
+	 * @since 2.1.1
+	 */
+	String messageFor(Breach breach, ToolContext toolContext) {
+		String message = this.breachMessage.resolve(breach, toolContext);
+		return StringUtils.hasText(message) ? message : breach.message();
 	}
 
 	/**
@@ -129,7 +151,39 @@ final class ToolCallLimits {
 		return null;
 	}
 
-	record Breach(@Nullable String toolName, int limit, String message) {
+	/**
+	 * A tool call that was refused because a configured limit was exceeded.
+	 * {@link #toolName()} is {@code null} when the total-call limit was hit.
+	 *
+	 * @param toolName the refused tool, or {@code null} for a total-limit breach
+	 * @param limit the limit that was exceeded
+	 * @param message the default text describing the breach
+	 * @since 2.1.1
+	 */
+	public record Breach(@Nullable String toolName, int limit, String message) {
+	}
+
+	/**
+	 * Produces the tool response text for a refused call.
+	 *
+	 * @since 2.1.1
+	 */
+	@FunctionalInterface
+	public interface BreachMessage {
+
+		/**
+		 * The default handler, which returns {@link Breach#message()}.
+		 */
+		BreachMessage DEFAULT = (breach, toolContext) -> breach.message();
+
+		/**
+		 * @param breach the limit that was hit
+		 * @param toolContext the call's tool context, including any values the
+		 * application placed in {@code ToolCallingChatOptions}
+		 * @return the text placed on the synthesized {@code ToolResponse}
+		 */
+		String resolve(Breach breach, ToolContext toolContext);
+
 	}
 
 }
