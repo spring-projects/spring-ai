@@ -21,7 +21,6 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions;
-import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.MultiSpeakerTurn;
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.SpeakerVoiceConfig;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -66,17 +65,13 @@ class GoogleGenAiTextToSpeechPropertiesTests {
 	void speechPropertiesBinding() {
 		this.contextRunner
 			.withPropertyValues("spring.ai.google.genai.tts.model=gemini-2.5-pro-tts",
-					"spring.ai.google.genai.tts.voice-name=Kore", "spring.ai.google.genai.tts.language-code=en",
-					"spring.ai.google.genai.tts.style-prompt=Say the following in a curious way",
-					"spring.ai.google.genai.tts.audio-encoding=PCM")
+					"spring.ai.google.genai.tts.voice-name=Kore", "spring.ai.google.genai.tts.language-code=en")
 			.run(context -> {
 				GoogleGenAiTextToSpeechProperties props = context.getBean(GoogleGenAiTextToSpeechProperties.class);
 				GoogleGenAiAudioSpeechOptions options = props.toOptions();
 				assertThat(options.getModel()).isEqualTo("gemini-2.5-pro-tts");
 				assertThat(options.getVoiceName()).isEqualTo("Kore");
 				assertThat(options.getLanguageCode()).isEqualTo("en");
-				assertThat(options.getStylePrompt()).isEqualTo("Say the following in a curious way");
-				assertThat(options.getAudioEncoding()).isEqualTo(GoogleGenAiAudioSpeechOptions.AudioEncoding.PCM);
 			});
 	}
 
@@ -101,21 +96,6 @@ class GoogleGenAiTextToSpeechPropertiesTests {
 			GoogleGenAiTextToSpeechProperties props = context.getBean(GoogleGenAiTextToSpeechProperties.class);
 			assertThat(props.toOptions().getModel()).isEqualTo(GoogleGenAiAudioSpeechOptions.DEFAULT_MODEL);
 		});
-	}
-
-	@Test
-	void multiSpeakerTurnsBinding() {
-		this.contextRunner
-			.withPropertyValues("spring.ai.google.genai.tts.multi-speaker-turns[0].speaker=Sam",
-					"spring.ai.google.genai.tts.multi-speaker-turns[0].text=How's it going?",
-					"spring.ai.google.genai.tts.multi-speaker-turns[1].speaker=Bob",
-					"spring.ai.google.genai.tts.multi-speaker-turns[1].text=Not too bad.")
-			.run(context -> {
-				GoogleGenAiTextToSpeechProperties props = context.getBean(GoogleGenAiTextToSpeechProperties.class);
-				List<MultiSpeakerTurn> turns = props.toOptions().getMultiSpeakerTurns();
-				assertThat(turns).containsExactly(new MultiSpeakerTurn("Sam", "How's it going?"),
-						new MultiSpeakerTurn("Bob", "Not too bad."));
-			});
 	}
 
 	@Configuration

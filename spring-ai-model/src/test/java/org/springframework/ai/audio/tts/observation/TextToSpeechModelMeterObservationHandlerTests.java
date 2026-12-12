@@ -78,7 +78,7 @@ class TextToSpeechModelMeterObservationHandlerTests {
 		assertThat(this.meterRegistry.get(AiObservationMetricNames.TOKEN_USAGE.value())
 			.tag(LowCardinalityKeyNames.AI_OPERATION_TYPE.asString(), AiOperationType.TEXT_TO_SPEECH.value())
 			.tag(LowCardinalityKeyNames.AI_PROVIDER.asString(), "superprovider")
-			.tag(LowCardinalityKeyNames.REQUEST_MODEL.asString(), "gemini-2.5-flash-tts")
+			.tag(LowCardinalityKeyNames.REQUEST_MODEL.asString(), "gemini-3.8-flash-tts")
 			.meters()).hasSize(3);
 		assertThat(this.meterRegistry.get(AiObservationMetricNames.TOKEN_USAGE.value())
 			.tag(AiObservationMetricAttributes.TOKEN_TYPE.value(), AiTokenType.INPUT.value())
@@ -106,7 +106,7 @@ class TextToSpeechModelMeterObservationHandlerTests {
 
 	private TextToSpeechModelObservationContext generateObservationContext() {
 		return TextToSpeechModelObservationContext.builder()
-			.prompt(generateTextToSpeechPrompt(TextToSpeechOptions.builder().model("gemini-2.5-flash-tts").build()))
+			.prompt(generateTextToSpeechPrompt(TextToSpeechOptions.builder().model("gemini-3.8-flash-tts").build()))
 			.provider("superprovider")
 			.build();
 	}

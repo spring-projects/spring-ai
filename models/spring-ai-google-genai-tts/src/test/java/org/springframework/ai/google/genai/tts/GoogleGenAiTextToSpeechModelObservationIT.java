@@ -61,7 +61,7 @@ class GoogleGenAiTextToSpeechModelObservationIT {
 	@Test
 	void observationForTextToSpeechOperation() {
 		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder()
-			.model("gemini-2.5-flash-tts")
+			.model("gemini-3.8-flash-tts")
 			.voiceName("Kore")
 			.languageCode("en-us")
 			.build();
@@ -75,12 +75,12 @@ class GoogleGenAiTextToSpeechModelObservationIT {
 			.doesNotHaveAnyRemainingCurrentObservation()
 			.hasObservationWithNameEqualTo(DefaultTextToSpeechModelObservationConvention.DEFAULT_NAME)
 			.that()
-			.hasContextualNameEqualTo("text_to_speech gemini-2.5-flash-tts")
+			.hasContextualNameEqualTo("text_to_speech gemini-3.8-flash-tts")
 			.hasLowCardinalityKeyValue(LowCardinalityKeyNames.AI_OPERATION_TYPE.asString(),
 					AiOperationType.TEXT_TO_SPEECH.value())
 			.hasLowCardinalityKeyValue(LowCardinalityKeyNames.AI_PROVIDER.asString(),
 					AiProvider.GOOGLE_GENAI_AI.value())
-			.hasLowCardinalityKeyValue(LowCardinalityKeyNames.REQUEST_MODEL.asString(), "gemini-2.5-flash-tts")
+			.hasLowCardinalityKeyValue(LowCardinalityKeyNames.REQUEST_MODEL.asString(), "gemini-3.8-flash-tts")
 			.hasBeenStarted()
 			.hasBeenStopped();
 	}
