@@ -290,7 +290,7 @@ public class SearchRequest {
 		}
 
 		public SearchRequest build() {
-			return this.searchRequest;
+			return new SearchRequest(this.searchRequest);
 		}
 
 	}
