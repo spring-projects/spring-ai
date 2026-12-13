@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.ReplicatedVoice;
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.SpeakerVoiceConfig;
+import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.TextNormalizationMode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -46,6 +47,7 @@ class GoogleGenAiAudioSpeechOptionsTests {
 			.replicatedVoice(replicatedVoice)
 			.languageCode("en")
 			.speakerVoiceConfigs(speakers)
+			.textNormalization(TextNormalizationMode.ENABLED)
 			.build();
 
 		assertThat(options.getModel()).isEqualTo("gemini-2.5-pro-tts");
@@ -54,6 +56,7 @@ class GoogleGenAiAudioSpeechOptionsTests {
 		assertThat(options.getReplicatedVoice()).isEqualTo(replicatedVoice);
 		assertThat(options.getLanguageCode()).isEqualTo("en");
 		assertThat(options.getSpeakerVoiceConfigs()).isEqualTo(speakers);
+		assertThat(options.getTextNormalization()).isEqualTo(TextNormalizationMode.ENABLED);
 		assertThat(options.getFormat()).isEqualTo("wav");
 	}
 

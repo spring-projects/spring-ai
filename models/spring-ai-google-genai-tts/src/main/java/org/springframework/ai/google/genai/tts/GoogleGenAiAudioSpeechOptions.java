@@ -19,6 +19,7 @@ package org.springframework.ai.google.genai.tts;
 import java.util.List;
 import java.util.Objects;
 
+import com.google.genai.types.TextNormalization;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.audio.tts.TextToSpeechOptions;
@@ -93,6 +94,12 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 	 */
 	private @Nullable List<SpeakerVoiceConfig> speakerVoiceConfigs;
 
+	/**
+	 * Controls text normalization before speech synthesis (maps to
+	 * {@code speechConfig.textNormalization}).
+	 */
+	private @Nullable TextNormalizationMode textNormalization;
+
 	public GoogleGenAiAudioSpeechOptions() {
 	}
 
@@ -146,6 +153,14 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 		this.speakerVoiceConfigs = speakerVoiceConfigs;
 	}
 
+	public @Nullable TextNormalizationMode getTextNormalization() {
+		return this.textNormalization;
+	}
+
+	public void setTextNormalization(@Nullable TextNormalizationMode textNormalization) {
+		this.textNormalization = textNormalization;
+	}
+
 	/**
 	 * The Gemini-TTS models do not expose a speaking-rate parameter; pacing is controlled
 	 * through natural-language instructions embedded in the text.
@@ -176,20 +191,57 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 		return Objects.equals(this.model, that.model) && Objects.equals(this.voiceName, that.voiceName)
 				&& Objects.equals(this.replicatedVoice, that.replicatedVoice)
 				&& Objects.equals(this.languageCode, that.languageCode)
-				&& Objects.equals(this.speakerVoiceConfigs, that.speakerVoiceConfigs);
+				&& Objects.equals(this.speakerVoiceConfigs, that.speakerVoiceConfigs)
+				&& this.textNormalization == that.textNormalization;
 	}
 
 	@Override
 	public int hashCode() {
 		return Objects.hash(this.model, this.voiceName, this.replicatedVoice, this.languageCode,
-				this.speakerVoiceConfigs);
+				this.speakerVoiceConfigs, this.textNormalization);
 	}
 
 	@Override
 	public String toString() {
 		return "GoogleGenAiAudioSpeechOptions{" + "model='" + this.model + '\'' + ", voiceName='" + this.voiceName
 				+ '\'' + ", replicatedVoice=" + this.replicatedVoice + ", languageCode='" + this.languageCode + '\''
-				+ ", speakerVoiceConfigs=" + this.speakerVoiceConfigs + '}';
+				+ ", speakerVoiceConfigs=" + this.speakerVoiceConfigs + ", textNormalization=" + this.textNormalization
+				+ '}';
+	}
+
+	/**
+	 * Controls text normalization before speech synthesis (maps to
+	 * {@code speechConfig.textNormalization}).
+	 *
+	 * @since 2.0.2
+	 */
+	public enum TextNormalizationMode {
+
+		/**
+		 * Unspecified text normalization mode. Defaults to {@link #AUTO}.
+		 */
+		TEXT_NORMALIZATION_UNSPECIFIED,
+
+		/**
+		 * Automatically determines whether to apply text normalization based on the model
+		 * and speech mode.
+		 */
+		AUTO,
+
+		/**
+		 * Enables text normalization for numbers, currencies, dates, and units.
+		 */
+		ENABLED,
+
+		/**
+		 * Disables text normalization for pre-normalized or phonetic inputs.
+		 */
+		DISABLED;
+
+		TextNormalization toTextNormalization() {
+			return new TextNormalization(TextNormalization.Known.valueOf(name()));
+		}
+
 	}
 
 	/**
@@ -253,6 +305,11 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 
 		public Builder speakerVoiceConfigs(@Nullable List<SpeakerVoiceConfig> speakerVoiceConfigs) {
 			this.options.setSpeakerVoiceConfigs(speakerVoiceConfigs);
+			return this;
+		}
+
+		public Builder textNormalization(@Nullable TextNormalizationMode textNormalization) {
+			this.options.setTextNormalization(textNormalization);
 			return this;
 		}
 

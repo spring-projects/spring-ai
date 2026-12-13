@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions;
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.SpeakerVoiceConfig;
+import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.TextNormalizationMode;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -60,6 +61,12 @@ public class GoogleGenAiTextToSpeechProperties {
 	 */
 	private @Nullable List<SpeakerVoiceConfig> speakerVoiceConfigs;
 
+	/**
+	 * Controls text normalization before speech synthesis (maps to
+	 * {@code speechConfig.textNormalization}).
+	 */
+	private @Nullable TextNormalizationMode textNormalization;
+
 	public @Nullable String getModel() {
 		return this.model;
 	}
@@ -92,12 +99,21 @@ public class GoogleGenAiTextToSpeechProperties {
 		this.speakerVoiceConfigs = speakerVoiceConfigs;
 	}
 
+	public @Nullable TextNormalizationMode getTextNormalization() {
+		return this.textNormalization;
+	}
+
+	public void setTextNormalization(@Nullable TextNormalizationMode textNormalization) {
+		this.textNormalization = textNormalization;
+	}
+
 	public GoogleGenAiAudioSpeechOptions toOptions() {
 		return GoogleGenAiAudioSpeechOptions.builder()
 			.model(this.model)
 			.voiceName(this.voiceName)
 			.languageCode(this.languageCode)
 			.speakerVoiceConfigs(this.speakerVoiceConfigs)
+			.textNormalization(this.textNormalization)
 			.build();
 	}
 

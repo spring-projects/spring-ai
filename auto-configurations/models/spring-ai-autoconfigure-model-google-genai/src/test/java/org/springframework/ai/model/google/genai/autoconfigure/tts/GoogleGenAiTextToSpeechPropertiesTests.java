@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions;
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.SpeakerVoiceConfig;
+import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.TextNormalizationMode;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
@@ -88,6 +89,14 @@ class GoogleGenAiTextToSpeechPropertiesTests {
 				assertThat(speakers).containsExactly(new SpeakerVoiceConfig("Sam", "Kore"),
 						new SpeakerVoiceConfig("Bob", "Charon"));
 			});
+	}
+
+	@Test
+	void textNormalizationBinding() {
+		this.contextRunner.withPropertyValues("spring.ai.google.genai.tts.text-normalization=enabled").run(context -> {
+			GoogleGenAiTextToSpeechProperties props = context.getBean(GoogleGenAiTextToSpeechProperties.class);
+			assertThat(props.toOptions().getTextNormalization()).isEqualTo(TextNormalizationMode.ENABLED);
+		});
 	}
 
 	@Test

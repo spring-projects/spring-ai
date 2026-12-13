@@ -183,6 +183,9 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 		if (StringUtils.hasText(options.getLanguageCode())) {
 			speechConfigBuilder.languageCode(options.getLanguageCode());
 		}
+		if (Objects.nonNull(options.getTextNormalization())) {
+			speechConfigBuilder.textNormalization(options.getTextNormalization().toTextNormalization());
+		}
 		if (!CollectionUtils.isEmpty(options.getSpeakerVoiceConfigs())) {
 			speechConfigBuilder.multiSpeakerVoiceConfig(MultiSpeakerVoiceConfig.builder()
 				.speakerVoiceConfigs(options.getSpeakerVoiceConfigs()
@@ -250,7 +253,9 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 					.languageCode(ModelOptionsUtils.mergeOption(googleOptions.getLanguageCode(),
 							this.defaultOptions.getLanguageCode()))
 					.speakerVoiceConfigs(ModelOptionsUtils.mergeOption(googleOptions.getSpeakerVoiceConfigs(),
-							this.defaultOptions.getSpeakerVoiceConfigs()));
+							this.defaultOptions.getSpeakerVoiceConfigs()))
+					.textNormalization(ModelOptionsUtils.mergeOption(googleOptions.getTextNormalization(),
+							this.defaultOptions.getTextNormalization()));
 			}
 
 			mergedOptions = builder.build();

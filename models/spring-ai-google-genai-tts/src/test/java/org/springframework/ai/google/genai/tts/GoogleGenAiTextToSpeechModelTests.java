@@ -35,6 +35,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.ai.audio.tts.TextToSpeechPrompt;
 import org.springframework.ai.audio.tts.TextToSpeechResponse;
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.SpeakerVoiceConfig;
+import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.TextNormalizationMode;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -215,6 +216,36 @@ class GoogleGenAiTextToSpeechModelTests {
 			.orElseThrow()
 			.voiceName()).hasValue("Leda");
 		assertThat(modelCaptor.getValue()).isEqualTo("gemini-3.8-flash-tts");
+	}
+
+	@Test
+	void textNormalizationIsMapped() {
+		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder()
+			.voiceName("Kore")
+			.textNormalization(TextNormalizationMode.ENABLED)
+			.build();
+		GoogleGenAiTextToSpeechModel model = new GoogleGenAiTextToSpeechModel(this.connectionDetails, options);
+
+		model.call(new TextToSpeechPrompt("Hello", options));
+
+		ArgumentCaptor<GenerateContentConfig> configCaptor = ArgumentCaptor.forClass(GenerateContentConfig.class);
+		verify(this.models).generateContent(anyString(), any(Content.class), configCaptor.capture());
+
+		SpeechConfig speechConfig = configCaptor.getValue().speechConfig().orElseThrow();
+		assertThat(speechConfig.textNormalization().orElseThrow().toString()).isEqualTo("ENABLED");
+	}
+
+	@Test
+	void textNormalizationIsUnsetByDefault() {
+		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder().voiceName("Kore").build();
+		GoogleGenAiTextToSpeechModel model = new GoogleGenAiTextToSpeechModel(this.connectionDetails, options);
+
+		model.call(new TextToSpeechPrompt("Hello", options));
+
+		ArgumentCaptor<GenerateContentConfig> configCaptor = ArgumentCaptor.forClass(GenerateContentConfig.class);
+		verify(this.models).generateContent(anyString(), any(Content.class), configCaptor.capture());
+
+		assertThat(configCaptor.getValue().speechConfig().orElseThrow().textNormalization()).isEmpty();
 	}
 
 	@Test

@@ -98,6 +98,7 @@ These properties map to the `speechConfig` field of a `GenerateContentConfig` re
 | spring.ai.google.genai.tts.voice-name | The name of the prebuilt voice to use for single-speaker synthesis (maps to `speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName`), for example `Kore`, `Leda`, `Callirrhoe`. Mutually exclusive with `speaker-voice-configs`. | Kore
 | spring.ai.google.genai.tts.language-code | The language code (ISO 639-1) for the speech synthesis (maps to `speechConfig.languageCode`), for example `en`. | -
 | spring.ai.google.genai.tts.speaker-voice-configs | List of speaker-to-voice mappings for multi-speaker synthesis (maps to `speechConfig.multiSpeakerVoiceConfig.speakerVoiceConfigs`). Exactly two entries must be provided, each pairing a `speaker` (matching the speaker label used in the text) with a `voice-name` (a prebuilt voice). Mutually exclusive with `voice-name`. | -
+| spring.ai.google.genai.tts.text-normalization | Controls text normalization before speech synthesis (maps to `speechConfig.textNormalization`). One of `text_normalization_unspecified`, `auto`, `enabled` or `disabled`. | -
 |====
 
 NOTE: The Google GenAI SDK also supports voice cloning through `speechConfig.voiceConfig.replicatedVoiceConfig` (a voice sample plus a recorded consent).
@@ -130,6 +131,7 @@ GoogleGenAiAudioSpeechOptions ttsOptions = GoogleGenAiAudioSpeechOptions.builder
     .model("gemini-3.8-flash-tts")
     .voiceName("Kore")
     .languageCode("en")
+    .textNormalization(GoogleGenAiAudioSpeechOptions.TextNormalizationMode.ENABLED)
     .build();
 
 TextToSpeechPrompt ttsRequest = new TextToSpeechPrompt(text, ttsOptions);
