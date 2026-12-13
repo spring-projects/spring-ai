@@ -238,6 +238,16 @@ public class SimpleVectorStore extends AbstractObservationVectorStore {
 		}
 	}
 
+	/**
+	 * Serialize the vector store content to a JSON string using the same format as
+	 * {@link #save(File)}.
+	 * @return the JSON representation of the vector store
+	 * @since 2.1.1
+	 */
+	public String toJson() {
+		return getVectorDbAsJson();
+	}
+
 	private String getVectorDbAsJson() {
 		ObjectWriter objectWriter = this.jsonMapper.writerWithDefaultPrettyPrinter();
 		try {
