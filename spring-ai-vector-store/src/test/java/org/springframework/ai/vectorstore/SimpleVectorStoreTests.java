@@ -18,6 +18,8 @@ package org.springframework.ai.vectorstore;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
@@ -161,6 +163,31 @@ class SimpleVectorStoreTests {
 	}
 
 	@Test
+	void shouldRoundTripVectorStoreAsJson() {
+		Document document = Document.builder().id("1").text("Hello, 世界!").metadata("key", "value").build();
+		this.vectorStore.add(List.of(document));
+
+		String json = this.vectorStore.toJson();
+		SimpleVectorStore restored = SimpleVectorStore.builder(this.mockEmbeddingModel).build();
+		restored.load(new ByteArrayResource(json.getBytes(StandardCharsets.UTF_8)));
+
+		assertThat(restored.store).containsOnlyKeys(document.getId());
+		SimpleVectorStoreContent content = restored.store.get(document.getId());
+		assertThat(content.getId()).isEqualTo(document.getId());
+		assertThat(content.getText()).isEqualTo(document.getText());
+		assertThat(content.getMetadata()).isEqualTo(document.getMetadata());
+		assertThat(content.getEmbedding()).containsExactly(0.1f, 0.2f, 0.3f);
+	}
+
+	@Test
+	void shouldSerializeEmptyVectorStoreAsJson() {
+		SimpleVectorStore restored = SimpleVectorStore.builder(this.mockEmbeddingModel).build();
+		restored.load(new ByteArrayResource(this.vectorStore.toJson().getBytes(StandardCharsets.UTF_8)));
+
+		assertThat(restored.store).isEmpty();
+	}
+
+	@Test
 	void shouldSaveAndLoadVectorStore() throws IOException {
 		Document doc = Document.builder()
 			.id("1")
@@ -172,6 +199,7 @@ class SimpleVectorStoreTests {
 
 		File saveFile = this.tempDir.resolve("vector-store.json").toFile();
 		this.vectorStore.save(saveFile);
+		assertThat(this.vectorStore.toJson()).isEqualTo(Files.readString(saveFile.toPath()));
 
 		SimpleVectorStore loadedStore = SimpleVectorStore.builder(this.mockEmbeddingModel).build();
 		loadedStore.load(saveFile);
