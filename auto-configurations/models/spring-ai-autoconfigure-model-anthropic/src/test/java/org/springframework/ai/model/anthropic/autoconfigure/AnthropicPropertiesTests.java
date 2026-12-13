@@ -16,8 +16,18 @@
 
 package org.springframework.ai.model.anthropic.autoconfigure;
 
+import com.anthropic.models.messages.Metadata;
+import com.anthropic.models.messages.OutputConfig;
+import com.anthropic.models.messages.ThinkingConfigAdaptive;
+import com.anthropic.models.messages.ThinkingConfigDisabled;
+import com.anthropic.models.messages.ThinkingConfigEnabled;
+import com.anthropic.models.messages.ThinkingConfigParam;
+import com.anthropic.models.messages.ToolChoice;
+import com.anthropic.models.messages.ToolChoiceAny;
+import com.anthropic.models.messages.ToolChoiceTool;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -28,6 +38,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.PropertySource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -37,6 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * @author Soby Chacko
  * @author Sebastien Deleuze
+ * @author Bach Luu
  */
 class AnthropicPropertiesTests {
 
@@ -128,6 +140,110 @@ class AnthropicPropertiesTests {
 	}
 
 	@Test
+	void thinkingProperties() {
+		contextRunner()
+			.withPropertyValues("spring.ai.anthropic.chat.thinking.type=enabled",
+					"spring.ai.anthropic.chat.thinking.budget-tokens=2048",
+					"spring.ai.anthropic.chat.thinking.display=omitted")
+			.run(context -> assertThat(context.getBean(AnthropicChatProperties.class).toOptions().getThinking())
+				.isEqualTo(ThinkingConfigParam.ofEnabled(ThinkingConfigEnabled.builder()
+					.budgetTokens(2048)
+					.display(ThinkingConfigEnabled.Display.OMITTED)
+					.build())));
+	}
+
+	@Test
+	void adaptiveThinkingProperties() {
+		contextRunner()
+			.withPropertyValues("spring.ai.anthropic.chat.thinking.type=adaptive",
+					"spring.ai.anthropic.chat.thinking.display=summarized")
+			.run(context -> assertThat(context.getBean(AnthropicChatProperties.class).toOptions().getThinking())
+				.isEqualTo(ThinkingConfigParam.ofAdaptive(
+						ThinkingConfigAdaptive.builder().display(ThinkingConfigAdaptive.Display.SUMMARIZED).build())));
+	}
+
+	@Test
+	void disabledThinkingProperties() {
+		contextRunner().withPropertyValues("spring.ai.anthropic.chat.thinking.type=disabled")
+			.run(context -> assertThat(context.getBean(AnthropicChatProperties.class).toOptions().getThinking())
+				.isEqualTo(ThinkingConfigParam.ofDisabled(ThinkingConfigDisabled.builder().build())));
+	}
+
+	@Test
+	void enabledThinkingRequiresBudgetTokens() {
+		contextRunner().withPropertyValues("spring.ai.anthropic.chat.thinking.type=enabled").run(context -> {
+			assertThat(context).hasFailed();
+			assertThat(context.getStartupFailure()).hasRootCauseMessage(
+					"spring.ai.anthropic.chat.thinking.budget-tokens must be set when the thinking type is enabled");
+		});
+	}
+
+	@Test
+	void toolChoiceProperties() {
+		contextRunner()
+			.withPropertyValues("spring.ai.anthropic.chat.tool-choice.type=tool",
+					"spring.ai.anthropic.chat.tool-choice.name=getCurrentWeather")
+			.run(context -> assertThat(context.getBean(AnthropicChatProperties.class).toOptions().getToolChoice())
+				.isEqualTo(ToolChoice.ofTool(ToolChoiceTool.builder().name("getCurrentWeather").build())));
+	}
+
+	@Test
+	void toolChoiceWithoutToolName() {
+		contextRunner().withPropertyValues("spring.ai.anthropic.chat.tool-choice.type=any")
+			.run(context -> assertThat(context.getBean(AnthropicChatProperties.class).toOptions().getToolChoice())
+				.isEqualTo(ToolChoice.ofAny(ToolChoiceAny.builder().build())));
+	}
+
+	@Test
+	void toolChoiceOfATypeToolRequiresName() {
+		contextRunner().withPropertyValues("spring.ai.anthropic.chat.tool-choice.type=tool").run(context -> {
+			assertThat(context).hasFailed();
+			assertThat(context.getStartupFailure()).hasRootCauseMessage(
+					"spring.ai.anthropic.chat.tool-choice.name must be set when the tool choice type is tool");
+		});
+	}
+
+	@Test
+	void outputConfigProperties() {
+		contextRunner().withPropertyValues("spring.ai.anthropic.chat.output-config.effort=xhigh")
+			.run(context -> assertThat(context.getBean(AnthropicChatProperties.class).toOptions().getOutputConfig())
+				.isEqualTo(OutputConfig.builder().effort(OutputConfig.Effort.XHIGH).build()));
+	}
+
+	@Test
+	void metadataProperties() {
+		contextRunner().withPropertyValues("spring.ai.anthropic.chat.metadata.user-id=user-42")
+			.run(context -> assertThat(context.getBean(AnthropicChatProperties.class).toOptions().getMetadata())
+				.isEqualTo(Metadata.builder().userId("user-42").build()));
+	}
+
+	@Test
+	void deprecatedOptionsThinkingProperties() {
+		contextRunner().withPropertyValues("spring.ai.anthropic.chat.options.thinking.type=disabled")
+			.run(context -> assertThat(context.getBean(AnthropicChatProperties.class).toOptions().getThinking())
+				.isEqualTo(ThinkingConfigParam.ofDisabled(ThinkingConfigDisabled.builder().build())));
+	}
+
+	@Test
+	void propertySourceThatCannotListItsProperties() {
+		// Spring Boot cannot rule out nested properties in such a source, such as a JNDI
+		// one, so it binds every nested object of the chat properties.
+		contextRunner().withInitializer(context -> context.getEnvironment()
+			.getPropertySources()
+			.addLast(new PropertySource<>("not-enumerable", new Object()) {
+
+				@Override
+				public @Nullable Object getProperty(String name) {
+					return null;
+				}
+
+			})).run(context -> {
+				assertThat(context).hasNotFailed();
+				assertThat(context).hasSingleBean(AnthropicChatModel.class);
+			});
+	}
+
+	@Test
 	void connectionPoolMetricsDisabledByDefault() {
 		new ApplicationContextRunner().withPropertyValues("spring.ai.anthropic.api-key=API_KEY")
 			.withUserConfiguration(MeterRegistryConfiguration.class)
@@ -186,6 +302,12 @@ class AnthropicPropertiesTests {
 		new ApplicationContextRunner().withPropertyValues("spring.ai.model.chat=none")
 			.withConfiguration(AutoConfigurations.of(AnthropicChatAutoConfiguration.class))
 			.run(context -> assertThat(context.getBeansOfType(AnthropicChatModel.class)).isEmpty());
+	}
+
+	private static ApplicationContextRunner contextRunner() {
+		return new ApplicationContextRunner().withPropertyValues("spring.ai.anthropic.api-key=API_KEY")
+			.withConfiguration(
+					AutoConfigurations.of(AnthropicChatAutoConfiguration.class, ToolCallingAutoConfiguration.class));
 	}
 
 	private static long poolGaugeCount(MeterRegistry registry) {

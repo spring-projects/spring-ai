@@ -22,8 +22,15 @@ import java.util.Map;
 
 import com.anthropic.models.messages.Metadata;
 import com.anthropic.models.messages.OutputConfig;
+import com.anthropic.models.messages.ThinkingConfigAdaptive;
+import com.anthropic.models.messages.ThinkingConfigDisabled;
+import com.anthropic.models.messages.ThinkingConfigEnabled;
 import com.anthropic.models.messages.ThinkingConfigParam;
 import com.anthropic.models.messages.ToolChoice;
+import com.anthropic.models.messages.ToolChoiceAny;
+import com.anthropic.models.messages.ToolChoiceAuto;
+import com.anthropic.models.messages.ToolChoiceNone;
+import com.anthropic.models.messages.ToolChoiceTool;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.anthropic.AnthropicChatOptions;
@@ -31,12 +38,15 @@ import org.springframework.ai.anthropic.AnthropicServiceTier;
 import org.springframework.ai.anthropic.AnthropicWebSearchTool;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.DeprecatedConfigurationProperty;
+import org.springframework.util.Assert;
+import org.springframework.util.StringUtils;
 
 /**
  * Anthropic Chat autoconfiguration properties.
  *
  * @author Soby Chacko
  * @author Sebastien Deleuze
+ * @author Bach Luu
  * @since 2.0.0
  */
 @ConfigurationProperties(AnthropicChatProperties.CONFIG_PREFIX)
@@ -48,7 +58,7 @@ public class AnthropicChatProperties {
 
 	private @Nullable Integer maxTokens;
 
-	private @Nullable Metadata metadata;
+	private @Nullable MetadataProperties metadata;
 
 	private @Nullable List<String> stopSequences;
 
@@ -58,13 +68,13 @@ public class AnthropicChatProperties {
 
 	private @Nullable Integer topK;
 
-	private @Nullable ToolChoice toolChoice;
+	private @Nullable ToolChoiceProperties toolChoice;
 
-	private @Nullable ThinkingConfigParam thinking;
+	private @Nullable ThinkingProperties thinking;
 
 	private @Nullable Boolean disableParallelToolUse;
 
-	private @Nullable OutputConfig outputConfig;
+	private @Nullable OutputConfigProperties outputConfig;
 
 	private @Nullable AnthropicWebSearchTool webSearchTool;
 
@@ -99,11 +109,11 @@ public class AnthropicChatProperties {
 		this.maxTokens = maxTokens;
 	}
 
-	public @Nullable Metadata getMetadata() {
+	public @Nullable MetadataProperties getMetadata() {
 		return this.metadata;
 	}
 
-	public void setMetadata(@Nullable Metadata metadata) {
+	public void setMetadata(@Nullable MetadataProperties metadata) {
 		this.metadata = metadata;
 	}
 
@@ -148,19 +158,19 @@ public class AnthropicChatProperties {
 		this.topK = topK;
 	}
 
-	public @Nullable ToolChoice getToolChoice() {
+	public @Nullable ToolChoiceProperties getToolChoice() {
 		return this.toolChoice;
 	}
 
-	public void setToolChoice(@Nullable ToolChoice toolChoice) {
+	public void setToolChoice(@Nullable ToolChoiceProperties toolChoice) {
 		this.toolChoice = toolChoice;
 	}
 
-	public @Nullable ThinkingConfigParam getThinking() {
+	public @Nullable ThinkingProperties getThinking() {
 		return this.thinking;
 	}
 
-	public void setThinking(@Nullable ThinkingConfigParam thinking) {
+	public void setThinking(@Nullable ThinkingProperties thinking) {
 		this.thinking = thinking;
 	}
 
@@ -172,11 +182,11 @@ public class AnthropicChatProperties {
 		this.disableParallelToolUse = disableParallelToolUse;
 	}
 
-	public @Nullable OutputConfig getOutputConfig() {
+	public @Nullable OutputConfigProperties getOutputConfig() {
 		return this.outputConfig;
 	}
 
-	public void setOutputConfig(@Nullable OutputConfig outputConfig) {
+	public void setOutputConfig(@Nullable OutputConfigProperties outputConfig) {
 		this.outputConfig = outputConfig;
 	}
 
@@ -232,15 +242,15 @@ public class AnthropicChatProperties {
 		return AnthropicChatOptions.builder()
 			.model(this.getModel())
 			.maxTokens(this.maxTokens)
-			.metadata(this.metadata)
+			.metadata(this.metadata != null ? this.metadata.toMetadata() : null)
 			.stopSequences(this.stopSequences)
 			.temperature(this.temperature)
 			.topP(this.topP)
 			.topK(this.topK)
-			.toolChoice(this.toolChoice)
-			.thinking(this.thinking)
+			.toolChoice(this.toolChoice != null ? this.toolChoice.toToolChoice() : null)
+			.thinking(this.thinking != null ? this.thinking.toThinkingConfigParam() : null)
 			.disableParallelToolUse(this.disableParallelToolUse)
-			.outputConfig(this.outputConfig)
+			.outputConfig(this.outputConfig != null ? this.outputConfig.toOutputConfig() : null)
 			.webSearchTool(this.webSearchTool)
 			.serviceTier(this.serviceTier)
 			.inferenceGeo(this.inferenceGeo)
@@ -283,11 +293,11 @@ public class AnthropicChatProperties {
 
 		@DeprecatedConfigurationProperty(replacement = "spring.ai.anthropic.chat.metadata")
 		@Deprecated(since = "2.0.0", forRemoval = true)
-		public @Nullable Metadata getMetadata() {
+		public @Nullable MetadataProperties getMetadata() {
 			return AnthropicChatProperties.this.getMetadata();
 		}
 
-		public void setMetadata(@Nullable Metadata metadata) {
+		public void setMetadata(@Nullable MetadataProperties metadata) {
 			AnthropicChatProperties.this.setMetadata(metadata);
 		}
 
@@ -333,21 +343,21 @@ public class AnthropicChatProperties {
 
 		@DeprecatedConfigurationProperty(replacement = "spring.ai.anthropic.chat.tool-choice")
 		@Deprecated(since = "2.0.0", forRemoval = true)
-		public @Nullable ToolChoice getToolChoice() {
+		public @Nullable ToolChoiceProperties getToolChoice() {
 			return AnthropicChatProperties.this.getToolChoice();
 		}
 
-		public void setToolChoice(@Nullable ToolChoice toolChoice) {
+		public void setToolChoice(@Nullable ToolChoiceProperties toolChoice) {
 			AnthropicChatProperties.this.setToolChoice(toolChoice);
 		}
 
 		@DeprecatedConfigurationProperty(replacement = "spring.ai.anthropic.chat.thinking")
 		@Deprecated(since = "2.0.0", forRemoval = true)
-		public @Nullable ThinkingConfigParam getThinking() {
+		public @Nullable ThinkingProperties getThinking() {
 			return AnthropicChatProperties.this.getThinking();
 		}
 
-		public void setThinking(@Nullable ThinkingConfigParam thinking) {
+		public void setThinking(@Nullable ThinkingProperties thinking) {
 			AnthropicChatProperties.this.setThinking(thinking);
 		}
 
@@ -363,11 +373,11 @@ public class AnthropicChatProperties {
 
 		@DeprecatedConfigurationProperty(replacement = "spring.ai.anthropic.chat.output-config")
 		@Deprecated(since = "2.0.0", forRemoval = true)
-		public @Nullable OutputConfig getOutputConfig() {
+		public @Nullable OutputConfigProperties getOutputConfig() {
 			return AnthropicChatProperties.this.getOutputConfig();
 		}
 
-		public void setOutputConfig(@Nullable OutputConfig outputConfig) {
+		public void setOutputConfig(@Nullable OutputConfigProperties outputConfig) {
 			AnthropicChatProperties.this.setOutputConfig(outputConfig);
 		}
 
@@ -419,6 +429,299 @@ public class AnthropicChatProperties {
 
 		public void setHttpHeaders(Map<String, String> httpHeaders) {
 			AnthropicChatProperties.this.setHttpHeaders(httpHeaders);
+		}
+
+	}
+
+	/**
+	 * Configuration properties for the thinking configuration of a request.
+	 *
+	 * @since 2.1.1
+	 */
+	public static class ThinkingProperties {
+
+		/**
+		 * How Claude thinks before it answers: with a thinking budget, adaptively, or not
+		 * at all. The configurations a model accepts depend on the model.
+		 */
+		private @Nullable Type type;
+
+		/**
+		 * Thinking budget in tokens when the type is enabled. Must be at least 1024 and
+		 * less than max-tokens.
+		 */
+		private @Nullable Long budgetTokens;
+
+		/**
+		 * How thinking content appears in the response when the type is enabled or
+		 * adaptive.
+		 */
+		private @Nullable Display display;
+
+		public @Nullable Type getType() {
+			return this.type;
+		}
+
+		public void setType(@Nullable Type type) {
+			this.type = type;
+		}
+
+		public @Nullable Long getBudgetTokens() {
+			return this.budgetTokens;
+		}
+
+		public void setBudgetTokens(@Nullable Long budgetTokens) {
+			this.budgetTokens = budgetTokens;
+		}
+
+		public @Nullable Display getDisplay() {
+			return this.display;
+		}
+
+		public void setDisplay(@Nullable Display display) {
+			this.display = display;
+		}
+
+		@Nullable ThinkingConfigParam toThinkingConfigParam() {
+			if (this.type == null) {
+				return null;
+			}
+			return switch (this.type) {
+				case ENABLED -> {
+					Long budget = this.budgetTokens;
+					Assert.state(budget != null,
+							"spring.ai.anthropic.chat.thinking.budget-tokens must be set when the thinking type is enabled");
+					ThinkingConfigEnabled.Builder enabled = ThinkingConfigEnabled.builder().budgetTokens(budget);
+					if (this.display != null) {
+						enabled.display(this.display == Display.SUMMARIZED ? ThinkingConfigEnabled.Display.SUMMARIZED
+								: ThinkingConfigEnabled.Display.OMITTED);
+					}
+					yield ThinkingConfigParam.ofEnabled(enabled.build());
+				}
+				case ADAPTIVE -> {
+					ThinkingConfigAdaptive.Builder adaptive = ThinkingConfigAdaptive.builder();
+					if (this.display != null) {
+						adaptive.display(this.display == Display.SUMMARIZED ? ThinkingConfigAdaptive.Display.SUMMARIZED
+								: ThinkingConfigAdaptive.Display.OMITTED);
+					}
+					yield ThinkingConfigParam.ofAdaptive(adaptive.build());
+				}
+				case DISABLED -> ThinkingConfigParam.ofDisabled(ThinkingConfigDisabled.builder().build());
+			};
+		}
+
+		/**
+		 * The types of thinking configuration.
+		 */
+		public enum Type {
+
+			/**
+			 * Think with a budget of tokens.
+			 */
+			ENABLED,
+
+			/**
+			 * Let Claude decide whether and how much to think.
+			 */
+			ADAPTIVE,
+
+			/**
+			 * Do not think.
+			 */
+			DISABLED
+
+		}
+
+		/**
+		 * How thinking content appears in the response.
+		 */
+		public enum Display {
+
+			/**
+			 * Return a summary of the thinking.
+			 */
+			SUMMARIZED,
+
+			/**
+			 * Return no thinking content.
+			 */
+			OMITTED
+
+		}
+
+	}
+
+	/**
+	 * Configuration properties for the tool choice of a request.
+	 *
+	 * @since 2.1.1
+	 */
+	public static class ToolChoiceProperties {
+
+		/**
+		 * How Claude uses the tools it is given.
+		 */
+		private @Nullable Type type;
+
+		/**
+		 * Name of the tool Claude must use when the type is tool.
+		 */
+		private @Nullable String name;
+
+		public @Nullable Type getType() {
+			return this.type;
+		}
+
+		public void setType(@Nullable Type type) {
+			this.type = type;
+		}
+
+		public @Nullable String getName() {
+			return this.name;
+		}
+
+		public void setName(@Nullable String name) {
+			this.name = name;
+		}
+
+		@Nullable ToolChoice toToolChoice() {
+			if (this.type == null) {
+				return null;
+			}
+			return switch (this.type) {
+				case AUTO -> ToolChoice.ofAuto(ToolChoiceAuto.builder().build());
+				case ANY -> ToolChoice.ofAny(ToolChoiceAny.builder().build());
+				case TOOL -> {
+					String toolName = this.name;
+					Assert.state(StringUtils.hasText(toolName),
+							"spring.ai.anthropic.chat.tool-choice.name must be set when the tool choice type is tool");
+					yield ToolChoice.ofTool(ToolChoiceTool.builder().name(toolName).build());
+				}
+				case NONE -> ToolChoice.ofNone(ToolChoiceNone.builder().build());
+			};
+		}
+
+		/**
+		 * The types of tool choice.
+		 */
+		public enum Type {
+
+			/**
+			 * Let Claude decide whether to use a tool.
+			 */
+			AUTO,
+
+			/**
+			 * Use one of the tools.
+			 */
+			ANY,
+
+			/**
+			 * Use the tool that the name names.
+			 */
+			TOOL,
+
+			/**
+			 * Use no tool.
+			 */
+			NONE
+
+		}
+
+	}
+
+	/**
+	 * Configuration properties for the output configuration of a request.
+	 *
+	 * @since 2.1.1
+	 */
+	public static class OutputConfigProperties {
+
+		/**
+		 * How much effort Claude spends on the response. The levels a model accepts
+		 * depend on the model.
+		 */
+		private @Nullable Effort effort;
+
+		public @Nullable Effort getEffort() {
+			return this.effort;
+		}
+
+		public void setEffort(@Nullable Effort effort) {
+			this.effort = effort;
+		}
+
+		@Nullable OutputConfig toOutputConfig() {
+			if (this.effort == null) {
+				return null;
+			}
+			OutputConfig.Effort effort = switch (this.effort) {
+				case LOW -> OutputConfig.Effort.LOW;
+				case MEDIUM -> OutputConfig.Effort.MEDIUM;
+				case HIGH -> OutputConfig.Effort.HIGH;
+				case XHIGH -> OutputConfig.Effort.XHIGH;
+				case MAX -> OutputConfig.Effort.MAX;
+			};
+			return OutputConfig.builder().effort(effort).build();
+		}
+
+		/**
+		 * The effort levels.
+		 */
+		public enum Effort {
+
+			/**
+			 * Low effort.
+			 */
+			LOW,
+
+			/**
+			 * Medium effort.
+			 */
+			MEDIUM,
+
+			/**
+			 * High effort.
+			 */
+			HIGH,
+
+			/**
+			 * Extra high effort.
+			 */
+			XHIGH,
+
+			/**
+			 * Maximum effort.
+			 */
+			MAX
+
+		}
+
+	}
+
+	/**
+	 * Configuration properties for the metadata of a request.
+	 *
+	 * @since 2.1.1
+	 */
+	public static class MetadataProperties {
+
+		/**
+		 * External identifier of the user the request is made for, such as a UUID or a
+		 * hash. Do not use a name, an email address or a phone number.
+		 */
+		private @Nullable String userId;
+
+		public @Nullable String getUserId() {
+			return this.userId;
+		}
+
+		public void setUserId(@Nullable String userId) {
+			this.userId = userId;
+		}
+
+		@Nullable Metadata toMetadata() {
+			return (StringUtils.hasText(this.userId) ? Metadata.builder().userId(this.userId).build() : null);
 		}
 
 	}
