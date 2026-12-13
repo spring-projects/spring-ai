@@ -17,7 +17,9 @@
 package org.springframework.ai.mcp.server.webmvc.transport;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonDefaults;
@@ -26,7 +28,6 @@ import io.modelcontextprotocol.server.McpStatelessServerHandler;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
 import io.modelcontextprotocol.server.transport.ServerTransportSecurityException;
 import io.modelcontextprotocol.server.transport.ServerTransportSecurityValidator;
-import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpStatelessServerTransport;
 import io.modelcontextprotocol.util.Assert;
@@ -144,10 +145,8 @@ public final class WebMvcStatelessServerTransport implements McpStatelessServerT
 
 		var handler = this.mcpHandler;
 		if (handler == null) {
-			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-					.message("MCP handler not configured")
-					.build());
+			return errorResponse(HttpStatus.INTERNAL_SERVER_ERROR, McpSchema.ErrorCodes.INTERNAL_ERROR,
+					"MCP handler not configured");
 		}
 
 		try {
@@ -166,10 +165,8 @@ public final class WebMvcStatelessServerTransport implements McpStatelessServerT
 					if (logger.isErrorEnabled()) {
 						logger.error("Failed to handle request: " + e.getMessage());
 					}
-					return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-						.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-							.message("Failed to handle request. Check server logs for details.")
-							.build());
+					return errorResponse(HttpStatus.INTERNAL_SERVER_ERROR, McpSchema.ErrorCodes.INTERNAL_ERROR,
+							"Failed to handle request. Check server logs for details.");
 				}
 			}
 			else if (message instanceof McpSchema.JSONRPCNotification jsonrpcNotification) {
@@ -183,34 +180,52 @@ public final class WebMvcStatelessServerTransport implements McpStatelessServerT
 					if (logger.isErrorEnabled()) {
 						logger.error("Failed to handle notification: " + e.getMessage());
 					}
-					return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-						.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-							.message("Failed to handle notification. Check server logs for details.")
-							.build());
+					return errorResponse(HttpStatus.INTERNAL_SERVER_ERROR, McpSchema.ErrorCodes.INTERNAL_ERROR,
+							"Failed to handle notification. Check server logs for details.");
 				}
 			}
 			else {
-				return ServerResponse.badRequest()
-					.body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST)
-						.message("The server accepts either requests or notifications")
-						.build());
+				return errorResponse(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST,
+						"The server accepts either requests or notifications");
 			}
 		}
 		catch (IllegalArgumentException | IOException e) {
 			if (logger.isErrorEnabled()) {
 				logger.error("Failed to deserialize message: " + e.getMessage());
 			}
-			return ServerResponse.badRequest()
-				.body(McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("Invalid message format").build());
+			return errorResponse(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST,
+					"Invalid message format");
 		}
 		catch (Exception e) {
 			if (logger.isErrorEnabled()) {
 				logger.error("Unexpected error handling message: " + e.getMessage());
 			}
-			return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
-				.body(McpError.builder(McpSchema.ErrorCodes.INTERNAL_ERROR)
-					.message("Internal server error. Check server logs for details.")
-					.build());
+			return errorResponse(HttpStatus.INTERNAL_SERVER_ERROR, McpSchema.ErrorCodes.INTERNAL_ERROR,
+					"Internal server error. Check server logs for details.");
+		}
+	}
+
+	/**
+	 * Builds an error response carrying a JSON-RPC error object. The error must not be
+	 * written as an exception instance, as serializing it would expose the server stack
+	 * trace and other exception internals to the client.
+	 */
+	private ServerResponse errorResponse(HttpStatus status, int code, String message) {
+		// A map is used instead of McpSchema.JSONRPCResponse, which rejects the null
+		// id that JSON-RPC prescribes for errors that cannot be correlated to a request.
+		Map<String, Object> error = new LinkedHashMap<>();
+		error.put("jsonrpc", McpSchema.JSONRPC_VERSION);
+		error.put("id", null);
+		error.put("error", Map.of("code", code, "message", message));
+		try {
+			String json = this.jsonMapper.writeValueAsString(error);
+			return ServerResponse.status(status).contentType(MediaType.APPLICATION_JSON).body(json);
+		}
+		catch (IOException e) {
+			if (logger.isErrorEnabled()) {
+				logger.error("Failed to serialize error response: " + e.getMessage());
+			}
+			return ServerResponse.status(status).body(message);
 		}
 	}
 
