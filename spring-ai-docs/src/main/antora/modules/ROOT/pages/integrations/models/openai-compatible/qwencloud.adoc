@@ -1,0 +1,68 @@
+[[qwencloud]]
+= QwenCloud Chat
+
+https://www.qwencloud.com/[QwenCloud] (International) and https://www.qianwenai.com/[Qianwen AI Platform] (China) provide access to Qwen models through OpenAI-compatible APIs.
+Spring AI can access these models through the xref:integrations/models/openai/chat.adoc[OpenAI chat model] by configuring the base URL, API key, and model name.
+
+== Configuration
+
+Add the OpenAI starter:
+
+[source,xml]
+----
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-starter-model-openai</artifactId>
+</dependency>
+----
+
+Create an API key by following the guide for your platform:
+
+* https://docs.qwencloud.com/developer-guides/administration/api-keys[QwenCloud API keys (International)]
+* https://platform.qianwenai.com/docs/developer-guides/administration/api-keys[Qianwen AI Platform API keys (China)]
+
+Select a model from the https://www.qwencloud.com/models[QwenCloud model list] and confirm that it is available in your region.
+
+[cols="1,1,3",options="header"]
+|===
+| Platform | Endpoint | Base URL
+
+| QwenCloud (International)
+| International gateway
+| `https://maas.qwencloudapi.com/compatible-mode/v1`
+
+| QwenCloud (International)
+| Singapore
+| `https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1`
+
+| Qianwen AI Platform (China)
+| China gateway
+| `https://maas.qianwenaiapi.com/compatible-mode/v1`
+
+| Qianwen AI Platform (China)
+| Beijing
+| `https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1`
+|===
+
+API keys are region-bound. Use an API key from the same region as the endpoint.
+The base URL must include `/compatible-mode/v1`.
+
+The following example uses the Singapore endpoint:
+
+[source,properties]
+----
+spring.ai.openai.base-url=https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1
+spring.ai.openai.api-key=${QWENCLOUD_API_KEY}
+spring.ai.openai.chat.model=qwen-plus
+----
+
+See the QwenCloud https://docs.qwencloud.com/developer-guides/getting-started/regions[regions and endpoints documentation] for additional regional endpoints.
+
+For other Spring AI configuration properties, see xref:integrations/models/openai/chat.adoc[OpenAI Chat].
+
+== Differences from OpenAI
+
+Supported features and request parameters depend on the selected model.
+See the QwenCloud https://docs.qwencloud.com/api-reference/chat/openai-chat[OpenAI-compatible Chat API reference] for supported parameters.
+
+For provider-specific parameters that are not available in `OpenAiChatOptions`, use `extraBody`, as described in xref:integrations/models/openai-compatible/index.adoc[OpenAI-Compatible Endpoints].
