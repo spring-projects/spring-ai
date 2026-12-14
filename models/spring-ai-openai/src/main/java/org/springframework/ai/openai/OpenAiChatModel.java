@@ -407,9 +407,9 @@ public final class OpenAiChatModel implements ChatModel {
 	 * Converts the streamed chunks to chat responses. The chunks that stream a tool call
 	 * are buffered until the tool calls are done, so that each tool call reaches the
 	 * caller merged into a single chat response, as a complete {@link ToolCallPart}. Each
-	 * of those chunks is also converted right away to a chat response holding its
-	 * argument deltas, see {@link #toolCallDeltaResponse}. Any other chunk is converted
-	 * on its own.
+	 * of those chunks is also converted right away to a chat response holding its text
+	 * and argument deltas, see {@link #toolCallDeltaResponse}. Any other chunk is
+	 * converted on its own.
 	 */
 	private Flux<ChatResponse> toStreamedChatResponses(Flux<ChatCompletionChunk> chunks,
 			ChatCompletionCreateParams request, StreamAccumulator streamAccumulator) {
@@ -438,17 +438,23 @@ public final class OpenAiChatModel implements ChatModel {
 
 	private ChatResponse mergeToolCallChunks(List<ChatCompletionChunk> toolCallChunks,
 			ChatCompletionCreateParams request, StreamAccumulator streamAccumulator) {
-		ChatCompletion merged = ChunkMerger.chunkToChatCompletion(ChunkMerger.mergeChunks(toolCallChunks));
+		// The text of these chunks was already streamed with their deltas
+		ChatCompletion merged = ChunkMerger
+			.chunkToChatCompletion(ChunkMerger.withoutContent(ChunkMerger.mergeChunks(toolCallChunks)));
 		toolCallChunks.clear();
 		return toStreamedChatResponse(merged, request, streamAccumulator);
 	}
 
 	/**
-	 * Converts the tool-call deltas of a streamed chunk to a chat response holding them
-	 * as partial {@link ToolCallPart}s, see {@link StreamingParts}. Such a response has
-	 * no text and no tool call, the complete call follows once the tool calls are done.
-	 * @return the response, or {@code null} when the chunk carries no delta that can be
-	 * attributed to a call yet, see {@link StreamAccumulator#toolCallDelta}
+	 * Converts the text and tool-call deltas of a streamed chunk that is buffered for a
+	 * tool call to a chat response holding them as partial {@link TextPart}s and
+	 * {@link ToolCallPart}s, see {@link StreamingParts}. Such a response has no tool
+	 * call, the complete call follows once the tool calls are done. Its text is streamed
+	 * right away, because some servers send text in the same chunk as a tool-call delta
+	 * or after it, and the response holding the complete call does not reach the caller
+	 * of a chat client that executes the tools.
+	 * @return the response, or {@code null} when the chunk carries no text and no delta
+	 * that can be attributed to a call yet, see {@link StreamAccumulator#toolCallDelta}
 	 */
 	private static @Nullable ChatResponse toolCallDeltaResponse(ChatCompletionChunk chunk,
 			StreamAccumulator streamAccumulator) {
@@ -457,6 +463,10 @@ public final class OpenAiChatModel implements ChatModel {
 		List<Generation> generations = new ArrayList<>();
 		for (Choice choice : chunk.choices()) {
 			List<MessagePart> parts = new ArrayList<>();
+			choice.delta()
+				.content()
+				.filter(StringUtils::hasLength)
+				.ifPresent(text -> parts.add(partIndexer.stamp(TextPart.of(text))));
 			for (ToolCall toolCall : choice.delta().toolCalls().orElse(List.of())) {
 				ToolCallPart delta = streamAccumulator.toolCallDelta(id, choice.index(), toolCall);
 				if (delta != null) {
@@ -1808,6 +1818,20 @@ public final class OpenAiChatModel implements ChatModel {
 							JsonValue.from(stringProperty(left, reasoningKey).orElse("") + rightFragment)));
 			}
 			return deltaBuilder.build();
+		}
+
+		/**
+		 * Returns a copy of the chunk without the text of its choices.
+		 */
+		static ChatCompletionChunk withoutContent(ChatCompletionChunk chunk) {
+			return chunk.toBuilder()
+				.choices(chunk.choices()
+					.stream()
+					.map(choice -> choice.toBuilder()
+						.delta(choice.delta().toBuilder().content(Optional.empty()).build())
+						.build())
+					.toList())
+				.build();
 		}
 
 		private static Optional<String> stringProperty(Delta delta, String key) {

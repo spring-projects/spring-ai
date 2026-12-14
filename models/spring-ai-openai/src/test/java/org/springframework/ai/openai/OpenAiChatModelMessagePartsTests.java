@@ -24,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import com.openai.client.OpenAIClient;
 import com.openai.client.OpenAIClientAsync;
@@ -674,6 +675,40 @@ class OpenAiChatModelMessagePartsTests {
 		assertThat(aggregated.getText()).isEqualTo("Let me check.");
 		assertThat(aggregated.getToolCalls()).extracting(AssistantMessage.ToolCall::arguments)
 			.containsExactly("{\"city\":\"Paris\"}");
+	}
+
+	@Test
+	void streamingTextOfBufferedToolCallChunksIsStreamedOnceWithoutTheToolCall() {
+		List<ChatCompletionChunk> chunks = List.of(streamingChunk(delta -> delta.content("I'll ask in 3"), null),
+				streamingChunk(delta -> delta.content(" batches.")
+					.toolCalls(List.of(toolCallDelta("call_1", "askUser", "{\"count\":"))), null),
+				streamingChunk(delta -> delta.toolCalls(List.of(toolCallDelta(null, null, "3}"))), null),
+				streamingChunk(delta -> delta.content(" Here we go."), null), streamingChunk(delta -> {
+				}, ChatCompletionChunk.Choice.FinishReason.TOOL_CALLS));
+
+		AtomicReference<ChatResponse> aggregatedRef = new AtomicReference<>();
+		List<ChatResponse> responses = new MessageAggregator().aggregate(streamResponses(chunks), aggregatedRef::set)
+			.collectList()
+			.block();
+
+		// A chat client that executes the tools drops the responses holding tool calls,
+		// so all the text has to reach it in the other responses, once.
+		String streamedText = responses.stream()
+			.filter(response -> !response.hasToolCalls())
+			.map(response -> response.getResult().getOutput().getText())
+			.collect(Collectors.joining());
+		assertThat(streamedText).isEqualTo("I'll ask in 3 batches. Here we go.");
+		assertThat(responses.get(1).getResult().getOutput().getParts())
+			.containsExactly(StreamingParts.partial(TextPart.of(" batches."), 0), StreamingParts.partial(
+					ToolCallPart.of(new AssistantMessage.ToolCall("call_1", "function", "askUser", "{\"count\":")), 1));
+		ChatResponse toolCallResponse = responses.get(responses.size() - 1);
+		assertThat(toolCallResponse.hasToolCalls()).isTrue();
+		assertThat(toolCallResponse.getResult().getOutput().getText()).isEmpty();
+
+		AssistantMessage aggregated = aggregatedRef.get().getResult().getOutput();
+		assertThat(aggregated.getText()).isEqualTo("I'll ask in 3 batches. Here we go.");
+		assertThat(aggregated.getToolCalls())
+			.containsExactly(new AssistantMessage.ToolCall("call_1", "function", "askUser", "{\"count\":3}"));
 	}
 
 	@Test
