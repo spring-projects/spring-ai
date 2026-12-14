@@ -16,7 +16,9 @@
 
 package org.springframework.ai.chat.client.advisor.vectorstore;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,7 +32,6 @@ import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.AdvisorChain;
 import org.springframework.ai.chat.client.advisor.api.BaseAdvisor;
-import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.PromptTemplate;
 import org.springframework.ai.document.Document;
@@ -57,6 +58,8 @@ public class QuestionAnswerAdvisor implements BaseAdvisor {
 	public static final String RETRIEVED_DOCUMENTS = "qa_retrieved_documents";
 
 	public static final String FILTER_EXPRESSION = "qa_filter_expression";
+
+	private static final String ORIGINAL_QUERY = "qa_original_query";
 
 	private static final PromptTemplate DEFAULT_PROMPT_TEMPLATE = new PromptTemplate("""
 			{query}
@@ -107,9 +110,10 @@ public class QuestionAnswerAdvisor implements BaseAdvisor {
 
 	@Override
 	public ChatClientRequest before(ChatClientRequest chatClientRequest, AdvisorChain advisorChain) {
+		String query = originalQuery(chatClientRequest);
+
 		// 1. Search for similar documents in the vector store.
-		var searchRequestBuilder = SearchRequest.from(this.searchRequest)
-			.query(Objects.requireNonNullElse(chatClientRequest.prompt().getUserMessage().getText(), ""));
+		var searchRequestBuilder = SearchRequest.from(this.searchRequest).query(query);
 
 		var filterExpr = doGetFilterExpression(chatClientRequest.context());
 		if (filterExpr != null) {
@@ -118,26 +122,52 @@ public class QuestionAnswerAdvisor implements BaseAdvisor {
 
 		var searchRequestToUse = searchRequestBuilder.build();
 
-		List<Document> documents = this.vectorStore.similaritySearch(searchRequestToUse);
+		List<Document> documents = mergeWithEarlierDocuments(chatClientRequest.context(),
+				this.vectorStore.similaritySearch(searchRequestToUse));
 
 		// 2. Create the context from the documents.
 		Map<String, Object> context = new HashMap<>(chatClientRequest.context());
 		context.put(RETRIEVED_DOCUMENTS, documents);
+		context.put(ORIGINAL_QUERY, query);
 
 		String documentContext = documents.stream()
 			.map(Document::getText)
 			.collect(Collectors.joining(System.lineSeparator()));
 
 		// 3. Augment the user prompt with the document context.
-		UserMessage userMessage = chatClientRequest.prompt().getUserMessage();
 		String augmentedUserText = this.promptTemplate
-			.render(Map.of("query", userMessage.getText(), "question_answer_context", documentContext));
+			.render(Map.of("query", query, "question_answer_context", documentContext));
 
 		// 4. Update ChatClientRequest with augmented prompt.
 		return chatClientRequest.mutate()
 			.prompt(chatClientRequest.prompt().augmentUserMessage(augmentedUserText))
 			.context(context)
 			.build();
+	}
+
+	private static String originalQuery(ChatClientRequest chatClientRequest) {
+		if (chatClientRequest.context().get(ORIGINAL_QUERY) instanceof String query) {
+			return query;
+		}
+		return Objects.requireNonNullElse(chatClientRequest.prompt().getUserMessage().getText(), "");
+	}
+
+	private static List<Document> mergeWithEarlierDocuments(Map<String, @Nullable Object> context,
+			List<Document> documents) {
+		if (!(context.get(ORIGINAL_QUERY) instanceof String)
+				|| !(context.get(RETRIEVED_DOCUMENTS) instanceof List<?> earlier) || earlier.isEmpty()) {
+			return documents;
+		}
+		Map<String, Document> merged = new LinkedHashMap<>();
+		for (Object document : earlier) {
+			if (document instanceof Document earlierDocument) {
+				merged.putIfAbsent(earlierDocument.getId(), earlierDocument);
+			}
+		}
+		for (Document document : documents) {
+			merged.putIfAbsent(document.getId(), document);
+		}
+		return new ArrayList<>(merged.values());
 	}
 
 	@Override
