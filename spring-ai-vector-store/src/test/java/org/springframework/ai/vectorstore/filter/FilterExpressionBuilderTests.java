@@ -16,6 +16,7 @@
 
 package org.springframework.ai.vectorstore.filter;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -240,6 +241,34 @@ public class FilterExpressionBuilderTests {
 				new Expression(NE, new Key("label"), new Value("")));
 
 		assertThat(exp).isEqualTo(expected);
+	}
+
+	@Test
+	public void inWithTypedListUsesItsElementsAsValues() {
+		List<String> ids = List.of("15", "25");
+
+		assertThat(this.b.in("id", ids).build())
+			.isEqualTo(new Expression(IN, new Key("id"), new Value(List.of("15", "25"))));
+		assertThat(this.b.nin("id", ids).build())
+			.isEqualTo(new Expression(NIN, new Key("id"), new Value(List.of("15", "25"))));
+	}
+
+	@Test
+	public void inWithSetUsesItsElementsAsValues() {
+		var years = new LinkedHashSet<>(List.of(2020, 2021));
+
+		assertThat(this.b.in("year", years).build())
+			.isEqualTo(new Expression(IN, new Key("year"), new Value(List.of(2020, 2021))));
+		assertThat(this.b.nin("year", years).build())
+			.isEqualTo(new Expression(NIN, new Key("year"), new Value(List.of(2020, 2021))));
+	}
+
+	@Test
+	public void inWithListHeldAsObjectUsesItsElementsAsValues() {
+		Object ids = List.of("15", "25");
+
+		assertThat(this.b.in("id", ids).build())
+			.isEqualTo(new Expression(IN, new Key("id"), new Value(List.of("15", "25"))));
 	}
 
 }
