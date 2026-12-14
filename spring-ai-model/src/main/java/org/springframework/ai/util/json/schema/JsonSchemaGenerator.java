@@ -90,6 +90,8 @@ public final class JsonSchemaGenerator {
 
 	private static final SchemaGenerator subtypeSchemaGenerator;
 
+	private static final SchemaGenerator selfReferencingSubtypeSchemaGenerator;
+
 	/*
 	 * Initialize JSON Schema generators.
 	 */
@@ -119,6 +121,11 @@ public final class JsonSchemaGenerator {
 			.without(Option.SCHEMA_VERSION_INDICATOR)
 			.build();
 		subtypeSchemaGenerator = new SchemaGenerator(subtypeSchemaGeneratorConfig);
+
+		SchemaGeneratorConfig selfReferencingSubtypeSchemaGeneratorConfig = schemaGeneratorConfigBuilder
+			.with(Option.DEFINITION_FOR_MAIN_SCHEMA)
+			.build();
+		selfReferencingSubtypeSchemaGenerator = new SchemaGenerator(selfReferencingSubtypeSchemaGeneratorConfig);
 	}
 
 	private JsonSchemaGenerator() {
@@ -163,6 +170,11 @@ public final class JsonSchemaGenerator {
 				required.add(parameterName);
 			}
 			ObjectNode parameterNode = generateSchema(subtypeSchemaGenerator, parameterType);
+			if (JsonSchemaUtils.containsRootRef(parameterNode)) {
+				// A self-referencing type refers to itself as "#", which would point at
+				// the method input schema once inlined. Generate it as a definition.
+				parameterNode = generateSchema(selfReferencingSubtypeSchemaGenerator, parameterType);
+			}
 			// victools generates self-contained schemas where $defs and the $ref
 			// pointers into them are rooted at the sub-schema. Inlining the
 			// sub-schema under properties.<paramName> re-parents existing
