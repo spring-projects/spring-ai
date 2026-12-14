@@ -284,6 +284,54 @@ class OpenAiChatModelTests {
 				Map.of("google", Map.of("thought_signature", "signature-123")));
 	}
 
+	@Test // gh-4809
+	@SuppressWarnings("unchecked")
+	void webSearchAnnotationsReachStreamedChatResponse() {
+		ChatServiceAsync chatServiceAsync = mock(ChatServiceAsync.class);
+		ChatCompletionServiceAsync chatCompletionServiceAsync = mock(ChatCompletionServiceAsync.class);
+		when(this.openAiClientAsync.chat()).thenReturn(chatServiceAsync);
+		when(chatServiceAsync.completions()).thenReturn(chatCompletionServiceAsync);
+		when(chatCompletionServiceAsync.createStreaming(any(ChatCompletionCreateParams.class),
+				any(RequestOptions.class)))
+			.thenReturn(asyncStreamResponse(ChatCompletionChunk.builder()
+				.id("chatcmpl-stream-test")
+				.created(1777799928)
+				.model("gpt-4o-search-preview")
+				.addChoice(ChatCompletionChunk.Choice.builder()
+					.index(0)
+					.finishReason(ChatCompletionChunk.Choice.FinishReason.STOP)
+					// The SDK models 'annotations' on ChatCompletionMessage but not on
+					// the
+					// streamed Delta, so a web search citation arrives as a delta
+					// additional property carrying the url_citation field.
+					.delta(ChatCompletionChunk.Choice.Delta.builder()
+						.content("According to OpenAI")
+						.putAdditionalProperty("annotations",
+								JsonValue.from(List.of(Map.of("type", "url_citation", "url_citation",
+										Map.of("url", "https://openai.com/index/chatgpt/", "title",
+												"Introducing ChatGPT", "start_index", 0, "end_index", 18)))))
+						.build())
+					.build())
+				.build()));
+
+		OpenAiChatOptions options = OpenAiChatOptions.builder().model("gpt-4o-search-preview").build();
+		OpenAiChatModel chatModel = OpenAiChatModel.builder()
+			.openAiClient(this.openAiClient)
+			.openAiClientAsync(this.openAiClientAsync)
+			.options(options)
+			.build();
+
+		ChatResponse response = chatModel.stream(new Prompt("hi", options)).blockLast();
+
+		assertThat(response).isNotNull();
+		AssistantMessage assistantMessage = response.getResult().getOutput();
+		List<ChatCompletionMessage.Annotation> annotations = (List<ChatCompletionMessage.Annotation>) assistantMessage
+			.getMetadata()
+			.get("annotations");
+		assertThat(annotations).hasSize(1);
+		assertThat(annotations.get(0).urlCitation().url()).isEqualTo("https://openai.com/index/chatgpt/");
+	}
+
 	@Test
 	void mergeStreamToolCallWhenIdNameAndArgumentsArriveInSeparateChunks() {
 		ChatServiceAsync chatServiceAsync = mock(ChatServiceAsync.class);

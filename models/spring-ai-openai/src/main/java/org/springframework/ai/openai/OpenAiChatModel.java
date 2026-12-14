@@ -1807,6 +1807,30 @@ public final class OpenAiChatModel implements ChatModel {
 					.ifPresent(rightFragment -> deltaBuilder.putAdditionalProperty(reasoningKey,
 							JsonValue.from(stringProperty(left, reasoningKey).orElse("") + rightFragment)));
 			}
+			// Carry over web search annotations, which arrive as a delta additional
+			// property, so they survive the tool-call chunk merge.
+			JsonValue leftAnnotations = left._additionalProperties().get("annotations");
+			JsonValue rightAnnotations = right._additionalProperties().get("annotations");
+			if (leftAnnotations != null && rightAnnotations != null) {
+				// Both sides have annotations: concatenate the lists.
+				List<ChatCompletionMessage.Annotation> leftList = leftAnnotations
+					.convert(new TypeReference<List<ChatCompletionMessage.Annotation>>() {
+					});
+				List<ChatCompletionMessage.Annotation> rightList = rightAnnotations
+					.convert(new TypeReference<List<ChatCompletionMessage.Annotation>>() {
+					});
+				List<ChatCompletionMessage.Annotation> combined = new ArrayList<>(leftList);
+				combined.addAll(rightList);
+				deltaBuilder.putAdditionalProperty("annotations", JsonValue.from(combined));
+			}
+			else if (rightAnnotations != null) {
+				// Only right has annotations: carry them over.
+				deltaBuilder.putAdditionalProperty("annotations", rightAnnotations);
+			}
+			else if (leftAnnotations != null) {
+				// Only left has annotations: preserve them.
+				deltaBuilder.putAdditionalProperty("annotations", leftAnnotations);
+			}
 			return deltaBuilder.build();
 		}
 
@@ -1886,6 +1910,18 @@ public final class OpenAiChatModel implements ChatModel {
 				// Carry over provider-specific delta fields (e.g. reasoning_content)
 				// so they are readable on the message, as in the non-streaming path.
 				.putAllAdditionalProperties(delta._additionalProperties());
+			// The SDK models 'annotations' on ChatCompletionMessage but not on the
+			// streamed Delta, so web search annotations (e.g. url_citation) arrive as a
+			// delta additional property and must be carried over explicitly.
+			JsonValue annotations = delta._additionalProperties().get("annotations");
+			if (annotations != null) {
+				List<ChatCompletionMessage.Annotation> parsed = annotations
+					.convert(new TypeReference<List<ChatCompletionMessage.Annotation>>() {
+					});
+				if (parsed != null) {
+					messageBuilder.annotations(parsed);
+				}
+			}
 			delta.toolCalls()
 				.ifPresent(toolCalls -> messageBuilder
 					.toolCalls(toolCalls.stream().map(ChunkMerger::toFunctionToolCall).toList()));
