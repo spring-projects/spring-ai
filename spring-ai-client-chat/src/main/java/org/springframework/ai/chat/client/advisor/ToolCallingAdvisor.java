@@ -17,6 +17,7 @@
 package org.springframework.ai.chat.client.advisor;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import reactor.core.publisher.Flux;
@@ -35,6 +36,8 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.part.MessagePart;
 import org.springframework.ai.chat.messages.part.ToolCallPart;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
@@ -95,8 +98,12 @@ public class ToolCallingAdvisor implements CallAdvisor, StreamAdvisor, ToolAdvis
 	 */
 	public static final int DEFAULT_ORDER = Ordered.HIGHEST_PRECEDENCE + 300;
 
+	/**
+	 * Runs the tool calls of a response, unless a length or token limit cut it off: a
+	 * truncated tool call can have missing or partial arguments.
+	 */
 	protected static final ToolExecutionEligibilityChecker DEFAULT_TOOL_EXECUTION_ELIGIBILITY_CHECKER = chatResponse -> chatResponse != null
-			&& chatResponse.hasToolCalls();
+			&& chatResponse.hasToolCalls() && !hasTruncatedToolCalls(chatResponse);
 
 	protected final ToolCallingManager toolCallingManager;
 
@@ -349,16 +356,24 @@ public class ToolCallingAdvisor implements CallAdvisor, StreamAdvisor, ToolAdvis
 			ChatClientRequest originalRequest, ToolCallingChatOptions optionsCopy, UsageAccumulator usageAccumulator) {
 
 		AtomicReference<ChatClientResponse> aggregatedResponseRef = new AtomicReference<>();
+		AtomicBoolean toolCallChunksHeld = new AtomicBoolean();
 		// Snapshot of the usage accumulated from previous rounds (before this round).
 		ChatResponse previousAccumulatedResponse = usageAccumulator.accumulatedResponse();
 
 		return CHAT_CLIENT_MESSAGE_AGGREGATOR.aggregateChatClientResponse(responseFlux, aggregatedResponseRef::set)
 			.map(chatClientResponse -> UsageAccumulator.applyPreviousAccumulatedUsageToChunk(chatClientResponse,
 					previousAccumulatedResponse))
-			.concatWith(Flux.defer(() -> this.handleToolCallRecursion(aggregatedResponseRef.get(), finalRequest,
-					fullTurnHistory, streamAdvisorChain, originalRequest, optionsCopy, usageAccumulator)))
-			.filter(ccr -> !this.toolExecutionEligibilityChecker.isToolCallResponse(ccr.chatResponse())
-					|| ToolCallDecisions.isAwaitingDecision(ccr.chatResponse()));
+			.concatWith(Flux
+				.defer(() -> this.handleToolCallRecursion(aggregatedResponseRef.get(), finalRequest, fullTurnHistory,
+						streamAdvisorChain, originalRequest, optionsCopy, usageAccumulator, toolCallChunksHeld.get())))
+			.filter(ccr -> {
+				boolean held = this.toolExecutionEligibilityChecker.isToolCallResponse(ccr.chatResponse())
+						&& !ToolCallDecisions.isAwaitingDecision(ccr.chatResponse());
+				if (held) {
+					toolCallChunksHeld.set(true);
+				}
+				return !held;
+			});
 	}
 
 	/**
@@ -367,7 +382,8 @@ public class ToolCallingAdvisor implements CallAdvisor, StreamAdvisor, ToolAdvis
 	 */
 	private Flux<ChatClientResponse> handleToolCallRecursion(ChatClientResponse aggregatedResponse,
 			ChatClientRequest finalRequest, List<Message> fullTurnHistory, StreamAdvisorChain streamAdvisorChain,
-			ChatClientRequest originalRequest, ToolCallingChatOptions optionsCopy, UsageAccumulator usageAccumulator) {
+			ChatClientRequest originalRequest, ToolCallingChatOptions optionsCopy, UsageAccumulator usageAccumulator,
+			boolean toolCallChunksHeld) {
 
 		if (aggregatedResponse == null) {
 			return Flux.empty();
@@ -387,6 +403,11 @@ public class ToolCallingAdvisor implements CallAdvisor, StreamAdvisor, ToolAdvis
 			// nothing more needs to be emitted.
 			Flux<ChatClientResponse> finalEmissions = UsageAccumulator
 				.emitFinalUsageCorrectionIfNecessary(aggregatedResponse, chatResponse, accumulatedChatResponse);
+			if (toolCallChunksHeld && chatResponse != null && chatResponse.hasToolCalls()) {
+				ChatClientResponse toolCallsChunk = toolCallsChunk(aggregatedResponse, chatResponse);
+				finalEmissions = Flux.just(usageAccumulator.applyAccumulatedUsage(toolCallsChunk))
+					.concatWith(finalEmissions);
+			}
 			return this.doFinalizeLoopStream(finalEmissions, streamAdvisorChain);
 		}
 
@@ -531,21 +552,43 @@ public class ToolCallingAdvisor implements CallAdvisor, StreamAdvisor, ToolAdvis
 	 * reply's generation metadata, so its finish reason still marks the end of the round
 	 * for the advisors outside the loop.
 	 */
+	private static boolean hasTruncatedToolCalls(ChatResponse chatResponse) {
+		return chatResponse.getResults()
+			.stream()
+			.anyMatch(generation -> generation.getOutput().hasToolCalls() && isTruncated(generation));
+	}
+
+	private static boolean isTruncated(Generation generation) {
+		ChatGenerationMetadata metadata = generation.getMetadata();
+		return metadata != null && metadata.getFinishReasonCategory() == FinishReasonCategory.TRUNCATED;
+	}
+
 	private static ChatClientResponse pausedChunk(ChatClientResponse aggregated, ChatResponse chatResponse,
 			ToolCallConfirmationRequiredException ex) {
-		Generation toolCallGeneration = toolCallGeneration(chatResponse);
-		AssistantMessage reply = toolCallGeneration.getOutput();
-		List<MessagePart> toolCallParts = reply.getParts().stream().filter(ToolCallPart.class::isInstance).toList();
-		AssistantMessage toolCallsOnly = AssistantMessage.builder()
-			.parts(toolCallParts)
-			.properties(reply.getMetadata())
-			.build();
 		ChatResponse chunk = ChatResponse.builder()
 			.from(chatResponse)
-			.generations(List.of(new Generation(toolCallsOnly, toolCallGeneration.getMetadata())))
+			.generations(List.of(toolCallsOnly(toolCallGeneration(chatResponse))))
 			.metadata(ToolCallDecisions.AWAITING_DECISION_METADATA_KEY, ex.getToolCallIds())
 			.build();
 		return aggregated.mutate().chatResponse(chunk).build();
+	}
+
+	private static ChatClientResponse toolCallsChunk(ChatClientResponse aggregated, ChatResponse chatResponse) {
+		ChatResponse chunk = ChatResponse.builder()
+			.from(chatResponse)
+			.generations(List.of(toolCallsOnly(toolCallGeneration(chatResponse))))
+			.build();
+		return aggregated.mutate().chatResponse(chunk).build();
+	}
+
+	private static Generation toolCallsOnly(Generation generation) {
+		AssistantMessage reply = generation.getOutput();
+		List<MessagePart> toolCallParts = reply.getParts().stream().filter(ToolCallPart.class::isInstance).toList();
+		AssistantMessage toolCalls = AssistantMessage.builder()
+			.parts(toolCallParts)
+			.properties(reply.getMetadata())
+			.build();
+		return new Generation(toolCalls, generation.getMetadata());
 	}
 
 	/**
