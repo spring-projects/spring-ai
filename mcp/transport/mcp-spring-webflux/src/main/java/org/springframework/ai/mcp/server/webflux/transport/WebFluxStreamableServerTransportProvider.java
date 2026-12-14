@@ -286,7 +286,7 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 				.contentType(MediaType.TEXT_EVENT_STREAM)
 				.body(Flux.<ServerSentEvent<?>>create(sink -> {
 					WebFluxStreamableMcpSessionTransport sessionTransport = new WebFluxStreamableMcpSessionTransport(
-							sink);
+							sessionId, sink);
 					McpStreamableServerSession.McpStreamableServerSessionStream listeningStream = session
 						.listeningStream(sessionTransport);
 					sink.onDispose(listeningStream::close);
@@ -360,7 +360,8 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 					return ServerResponse.ok()
 						.contentType(MediaType.TEXT_EVENT_STREAM)
 						.body(Flux.<ServerSentEvent<?>>create(sink -> {
-							WebFluxStreamableMcpSessionTransport st = new WebFluxStreamableMcpSessionTransport(sink);
+							WebFluxStreamableMcpSessionTransport st = new WebFluxStreamableMcpSessionTransport(
+									sessionId, sink);
 							Mono<Void> stream = session.responseStream(jsonrpcRequest, st);
 							Disposable streamSubscription = stream.onErrorComplete(err -> {
 								sink.error(err);
@@ -536,9 +537,12 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 
 	private class WebFluxStreamableMcpSessionTransport implements McpStreamableServerTransport {
 
+		private final String sessionId;
+
 		private final FluxSink<ServerSentEvent<?>> sink;
 
-		WebFluxStreamableMcpSessionTransport(FluxSink<ServerSentEvent<?>> sink) {
+		WebFluxStreamableMcpSessionTransport(String sessionId, FluxSink<ServerSentEvent<?>> sink) {
+			this.sessionId = sessionId;
 			this.sink = sink;
 		}
 
@@ -564,7 +568,7 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 				ServerSentEvent<Object> event = sseBuilder.event(MESSAGE_EVENT_TYPE).data(jsonText).build();
 				this.sink.next(event);
 			}).doOnError(e -> {
-				// TODO log with sessionid
+				logger.error("Failed to send message to session " + this.sessionId + ": " + e.getMessage());
 				Throwable exception = Exceptions.unwrap(e);
 				this.sink.error(exception);
 			}).then();
