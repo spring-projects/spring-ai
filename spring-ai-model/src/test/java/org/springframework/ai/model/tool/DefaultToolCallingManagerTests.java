@@ -17,9 +17,13 @@
 package org.springframework.ai.model.tool;
 
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
@@ -509,6 +513,88 @@ class DefaultToolCallingManagerTests {
 		assertThat(toolExecutionResult.conversationHistory()).contains(expectedToolResponse);
 	}
 
+	@Test
+	void whenConcurrentCallsCompleteOutOfOrderThenPreserveRequestOrdering() {
+		CountDownLatch fastCallFinished = new CountDownLatch(1);
+		ToolCallback slow = new OrderedToolCallback("toolA", fastCallFinished, false);
+		ToolCallback fast = new OrderedToolCallback("toolB", fastCallFinished, true);
+		ToolCallingManager manager = DefaultToolCallingManager.builder()
+			.toolCallbackResolver(new StaticToolCallbackResolver(List.of(slow, fast)))
+			.maxConcurrentToolCalls(2)
+			.build();
+
+		Prompt prompt = new Prompt(new UserMessage("Hello"),
+				ToolCallingChatOptions.builder().toolCallbacks(slow, fast).build());
+		ChatResponse response = ChatResponse.builder()
+			.generations(List.of(new Generation(AssistantMessage.builder()
+				.content("")
+				.properties(Map.of())
+				.toolCalls(List.of(new AssistantMessage.ToolCall("id-a", "function", "toolA", "{}"),
+						new AssistantMessage.ToolCall("id-b", "function", "toolB", "{}")))
+				.build())))
+			.build();
+
+		ToolExecutionResult result = manager.executeToolCalls(prompt, response);
+
+		ToolResponseMessage message = result.conversationHistory()
+			.stream()
+			.filter(ToolResponseMessage.class::isInstance)
+			.map(ToolResponseMessage.class::cast)
+			.findFirst()
+			.orElseThrow();
+		assertThat(message.getResponses()).extracting(ToolResponse::id).containsExactly("id-a", "id-b");
+		assertThat(message.getResponses()).extracting(ToolResponse::responseData)
+			.containsExactly("toolA-result", "toolB-result");
+		assertThat(fastCallFinished.getCount()).isZero();
+	}
+
+	@Test
+	void whenConcurrentToolCallLimitIsExceededThenNoCallsRunBeyondBatchLimit() {
+		AtomicInteger calls = new AtomicInteger();
+		ToolCallback callback = new CountingToolCallback("toolA", calls);
+		ToolCallingManager manager = DefaultToolCallingManager.builder()
+			.toolCallbackResolver(new StaticToolCallbackResolver(List.of(callback)))
+			.maxCallsPerTool("toolA", 1)
+			.maxConcurrentToolCalls(2)
+			.build();
+		Prompt prompt = new Prompt(new UserMessage("Hello"),
+				ToolCallingChatOptions.builder().toolCallbacks(callback).build());
+		ChatResponse response = ChatResponse.builder()
+			.generations(List.of(new Generation(AssistantMessage.builder()
+				.content("")
+				.properties(Map.of())
+				.toolCalls(List.of(new AssistantMessage.ToolCall("one", "function", "toolA", "{}"),
+						new AssistantMessage.ToolCall("two", "function", "toolA", "{}")))
+				.build())))
+			.build();
+
+		assertThatThrownBy(() -> manager.executeToolCalls(prompt, response))
+			.isInstanceOf(ToolCallLimitExceededException.class);
+		assertThat(calls).hasValue(1);
+	}
+
+	@Test
+	void whenConcurrentToolCallTimeoutExpiresThenExecutionFailsFast() {
+		ToolCallback callback = new DelayedToolCallback("toolA", 500);
+		ToolCallingManager manager = DefaultToolCallingManager.builder()
+			.toolCallbackResolver(new StaticToolCallbackResolver(List.of(callback)))
+			.maxConcurrentToolCalls(1)
+			.concurrentToolCallTimeout(Duration.ofMillis(50))
+			.build();
+		Prompt prompt = new Prompt(new UserMessage("Hello"),
+				ToolCallingChatOptions.builder().toolCallbacks(callback).build());
+		ChatResponse response = ChatResponse.builder()
+			.generations(List.of(new Generation(AssistantMessage.builder()
+				.content("")
+				.properties(Map.of())
+				.toolCalls(List.of(new AssistantMessage.ToolCall("one", "function", "toolA", "{}")))
+				.build())))
+			.build();
+
+		assertThatThrownBy(() -> manager.executeToolCalls(prompt, response)).isInstanceOf(IllegalStateException.class)
+			.hasMessageContaining("timed out");
+	}
+
 	// TOOL CALL LIMITS
 
 	@Test
@@ -911,6 +997,100 @@ class DefaultToolCallingManagerTests {
 		@Override
 		public String call(String toolInput) {
 			return "Mission accomplished!";
+		}
+
+	}
+
+	static class DelayedToolCallback implements ToolCallback {
+
+		private final ToolDefinition toolDefinition;
+
+		private final long delayMillis;
+
+		DelayedToolCallback(String name, long delayMillis) {
+			this.toolDefinition = DefaultToolDefinition.builder().name(name).inputSchema("{}").build();
+			this.delayMillis = delayMillis;
+		}
+
+		@Override
+		public ToolDefinition getToolDefinition() {
+			return this.toolDefinition;
+		}
+
+		@Override
+		public String call(String toolInput) {
+			try {
+				Thread.sleep(this.delayMillis);
+			}
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException("Interrupted while running test callback", ex);
+			}
+			return this.toolDefinition.name() + "-result";
+		}
+
+	}
+
+	static class OrderedToolCallback implements ToolCallback {
+
+		private final ToolDefinition toolDefinition;
+
+		private final CountDownLatch fastCallFinished;
+
+		private final boolean signalCompletion;
+
+		OrderedToolCallback(String name, CountDownLatch fastCallFinished, boolean signalCompletion) {
+			this.toolDefinition = DefaultToolDefinition.builder().name(name).inputSchema("{}").build();
+			this.fastCallFinished = fastCallFinished;
+			this.signalCompletion = signalCompletion;
+		}
+
+		@Override
+		public ToolDefinition getToolDefinition() {
+			return this.toolDefinition;
+		}
+
+		@Override
+		public String call(String toolInput) {
+			if (this.signalCompletion) {
+				this.fastCallFinished.countDown();
+			}
+			else {
+				try {
+					if (!this.fastCallFinished.await(2, TimeUnit.SECONDS)) {
+						throw new IllegalStateException("Tool calls were not executed concurrently");
+					}
+				}
+				catch (InterruptedException ex) {
+					Thread.currentThread().interrupt();
+					throw new IllegalStateException("Interrupted while waiting for the fast tool", ex);
+				}
+			}
+			return this.toolDefinition.name() + "-result";
+		}
+
+	}
+
+	static class CountingToolCallback implements ToolCallback {
+
+		private final ToolDefinition toolDefinition;
+
+		private final AtomicInteger calls;
+
+		CountingToolCallback(String name, AtomicInteger calls) {
+			this.toolDefinition = DefaultToolDefinition.builder().name(name).inputSchema("{}").build();
+			this.calls = calls;
+		}
+
+		@Override
+		public ToolDefinition getToolDefinition() {
+			return this.toolDefinition;
+		}
+
+		@Override
+		public String call(String toolInput) {
+			this.calls.incrementAndGet();
+			return "counted";
 		}
 
 	}
