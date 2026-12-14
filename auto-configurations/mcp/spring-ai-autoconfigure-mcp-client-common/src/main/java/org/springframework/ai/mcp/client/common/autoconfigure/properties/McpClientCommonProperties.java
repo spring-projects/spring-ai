@@ -34,13 +34,6 @@ public class McpClientCommonProperties {
 	public static final String CONFIG_PREFIX = "spring.ai.mcp.client";
 
 	/**
-	 * Enable/disable the MCP client.
-	 * <p>
-	 * When set to false, the MCP client and all its components will not be initialized.
-	 */
-	private boolean enabled = true;
-
-	/**
 	 * The name of the MCP client instance.
 	 */
 	private String name = "spring-ai-mcp-client";
@@ -126,14 +119,6 @@ public class McpClientCommonProperties {
 	 * This configuration is used to enable or disable tool callbacks in the MCP client.
 	 */
 	private Toolcallback toolcallback = new Toolcallback();
-
-	public boolean isEnabled() {
-		return this.enabled;
-	}
-
-	public void setEnabled(boolean enabled) {
-		this.enabled = enabled;
-	}
 
 	public String getName() {
 		return this.name;

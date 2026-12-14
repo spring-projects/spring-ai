@@ -47,6 +47,12 @@
       "type": "java.lang.String",
       "description": "The primary ModerationModel to autoconfigure. If not set, each ModerationModel auto-configuration is enabled by default.",
       "defaultValue": ""
+    },
+    {
+      "name": "spring.ai.chat.client.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Enable the chat client builder auto-configuration.",
+      "defaultValue": true
     }
   ]
 }
