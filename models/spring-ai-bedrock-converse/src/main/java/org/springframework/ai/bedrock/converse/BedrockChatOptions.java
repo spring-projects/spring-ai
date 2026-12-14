@@ -178,9 +178,9 @@ public class BedrockChatOptions implements ToolCallingChatOptions, StructuredOut
 	}
 
 	/**
-	 * The ID or the ARN of the Amazon Bedrock guardrail to apply. A guardrail is applied
-	 * only when both the identifier and the {@linkplain #getGuardrailVersion() version}
-	 * are set.
+	 * The ID or the ARN of the Amazon Bedrock guardrail to apply. It must be set together
+	 * with the {@linkplain #getGuardrailVersion() version}: a request with only one of
+	 * them fails.
 	 * @since 2.1.1
 	 */
 	public @Nullable String getGuardrailId() {

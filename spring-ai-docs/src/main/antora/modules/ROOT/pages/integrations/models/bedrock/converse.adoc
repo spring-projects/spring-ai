@@ -847,7 +847,8 @@ var options = BedrockChatOptions.builder()
 ChatResponse response = chatModel.call(new Prompt("Which stocks should I buy?", options));
 ----
 
-A guardrail is applied only when both the ID and the version are set, to calls as well as to streamed responses.
+A guardrail is applied to calls as well as to streamed responses.
+The ID and the version must be set together: a request with only one of them fails with an `IllegalArgumentException`, so that a misconfigured guardrail does not go unnoticed.
 `guardrailStreamProcessingMode` applies only to streamed responses.
 Options passed in a `Prompt` replace the default options of the model, so a guardrail configured with properties is not applied to such a call unless the prompt options also set it.
 

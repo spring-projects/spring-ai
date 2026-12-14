@@ -379,26 +379,24 @@ class BedrockProxyChatModelTest {
 	}
 
 	@Test
-	void shouldNotIncludeGuardrailConfigWhenOnlyGuardrailIdIsSet() {
+	void shouldFailWhenOnlyGuardrailIdIsSet() {
 		BedrockProxyChatModel model = newModel();
 		BedrockChatOptions options = BedrockChatOptions.builder()
 			.model("test-model")
 			.guardrailId("test-guardrail-123")
 			.build();
 
-		ConverseRequest request = model.createRequest(new Prompt("hello", options));
-
-		assertThat(request.guardrailConfig()).isNull();
+		assertThatIllegalArgumentException().isThrownBy(() -> model.createRequest(new Prompt("hello", options)))
+			.withMessageContaining("guardrail version");
 	}
 
 	@Test
-	void shouldNotIncludeGuardrailConfigWhenOnlyGuardrailVersionIsSet() {
+	void shouldFailWhenOnlyGuardrailVersionIsSet() {
 		BedrockProxyChatModel model = newModel();
 		BedrockChatOptions options = BedrockChatOptions.builder().model("test-model").guardrailVersion("1").build();
 
-		ConverseRequest request = model.createRequest(new Prompt("hello", options));
-
-		assertThat(request.guardrailConfig()).isNull();
+		assertThatIllegalArgumentException().isThrownBy(() -> model.createRequest(new Prompt("hello", options)))
+			.withMessageContaining("guardrail ID");
 	}
 
 	@Test
