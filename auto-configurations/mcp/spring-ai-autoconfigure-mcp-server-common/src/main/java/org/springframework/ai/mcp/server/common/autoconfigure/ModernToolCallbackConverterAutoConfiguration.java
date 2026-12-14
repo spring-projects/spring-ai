@@ -16,6 +16,7 @@
 
 package org.springframework.ai.mcp.server.common.autoconfigure;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -76,7 +77,8 @@ public class ModernToolCallbackConverterAutoConfiguration {
 			.toList();
 	}
 
-	// De-duplicated by name, keeping the first occurrence of each name.
+	// De-duplicated by name, keeping the first occurrence of each name, in provider
+	// order.
 	private static List<ToolCallback> toolCallbacks(ObjectProvider<List<ToolCallback>> toolCalls,
 			List<ToolCallback> toolCallbackList, ObjectProvider<List<ToolCallbackProvider>> tcbProviderList,
 			ObjectProvider<ToolCallbackProvider> tcbProviders, McpServerProperties serverProperties) {
@@ -84,7 +86,7 @@ public class ModernToolCallbackConverterAutoConfiguration {
 				tcbProviderList, tcbProviders, serverProperties.isExposeMcpClientTools());
 		return tools.stream()
 			.collect(Collectors.toMap(tool -> tool.getToolDefinition().name(), tool -> tool,
-					(existing, replacement) -> existing))
+					(existing, replacement) -> existing, LinkedHashMap::new))
 			.values()
 			.stream()
 			.toList();
