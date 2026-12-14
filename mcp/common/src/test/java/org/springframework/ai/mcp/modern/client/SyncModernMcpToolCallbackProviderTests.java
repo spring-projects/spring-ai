@@ -91,6 +91,12 @@ class SyncModernMcpToolCallbackProviderTests {
 					.build()));
 	}
 
+	private static McpSyncTool deleteTool(McpSchema.ToolAnnotations annotations) {
+		return McpSyncTool.of(Tool.builder("delete", EMPTY_SCHEMA).annotations(annotations).build(),
+				(ctx, request) -> McpSyncResponse
+					.result(CallToolResult.builder().addContent(TextContent.builder("deleted").build()).build()));
+	}
+
 	private static McpSyncTool structuredTool() {
 		return McpSyncTool.of(Tool.builder("weather", EMPTY_SCHEMA).build(),
 				(ctx, request) -> McpSyncResponse.result(CallToolResult.builder()
@@ -179,6 +185,25 @@ class SyncModernMcpToolCallbackProviderTests {
 		assertThat(callbacks[0].getToolDefinition().description()).isEqualTo("Echoes the text");
 		assertThat(((SyncModernMcpToolCallback) callbacks[0]).getOriginalToolName()).isEqualTo("echo");
 		assertThat(callbacks[0].call("{\"text\":\"hi\"}")).contains("echo:hi");
+	}
+
+	@Test
+	void exposesTheToolAnnotationsTheServerDeclared() {
+		McpSchema.ToolAnnotations annotations = McpSchema.ToolAnnotations.builder()
+			.readOnlyHint(false)
+			.destructiveHint(true)
+			.build();
+		McpSyncClient client = McpClient.sync(transport(echoTool(), deleteTool(annotations))).build();
+		SyncModernMcpToolCallbackProvider provider = SyncModernMcpToolCallbackProvider.builder()
+			.connection(SyncModernMcpConnection.shared(info("files"), client))
+			.build();
+		ToolCallback[] callbacks = provider.getToolCallbacks();
+
+		SyncModernMcpToolCallback delete = (SyncModernMcpToolCallback) callback(callbacks, "files_delete");
+		SyncModernMcpToolCallback echo = (SyncModernMcpToolCallback) callback(callbacks, "files_echo");
+
+		assertThat(delete.getToolAnnotations()).isEqualTo(annotations);
+		assertThat(echo.getToolAnnotations()).isNull();
 	}
 
 	@Test

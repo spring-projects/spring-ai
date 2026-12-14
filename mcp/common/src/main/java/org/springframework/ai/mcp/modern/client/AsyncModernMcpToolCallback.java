@@ -22,6 +22,7 @@ import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.modern.McpException;
 import io.modelcontextprotocol.modern.McpSchema.CallToolResult;
 import io.modelcontextprotocol.modern.McpSchema.Tool;
+import io.modelcontextprotocol.modern.McpSchema.ToolAnnotations;
 import io.modelcontextprotocol.modern.client.McpAsyncClient;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -132,6 +133,16 @@ public final class AsyncModernMcpToolCallback implements ToolCallback {
 	 */
 	public String getOriginalToolName() {
 		return this.tool.name();
+	}
+
+	/**
+	 * Returns the annotations the MCP server declared for this tool, such as
+	 * {@code readOnlyHint} or {@code destructiveHint}.
+	 * @return the tool annotations, or {@code null} if the server declared none
+	 * @since 2.1.1
+	 */
+	public @Nullable ToolAnnotations getToolAnnotations() {
+		return this.tool.annotations();
 	}
 
 	@Override
