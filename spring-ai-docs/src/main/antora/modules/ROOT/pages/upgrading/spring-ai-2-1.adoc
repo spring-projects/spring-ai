@@ -66,6 +66,12 @@ Resource[] resources = new PathMatchingResourcePatternResolver().getResources("c
 MarkdownDocumentReader reader = new MarkdownDocumentReader(List.of(resources), config);
 ----
 
+=== Mistral AI
+
+==== Changed: `ChatModel.MISTRAL_LARGE` Targets Mistral Large 4
+
+`MistralAiApi.ChatModel.MISTRAL_LARGE` now targets `mistral-large-4` (previously `mistral-large-latest`) and is no longer deprecated.
+
 [[upgrading-to-2-1-0]]
 == Upgrading to 2.1.0
 
