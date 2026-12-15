@@ -74,17 +74,23 @@ public class MessageAggregator {
 	public Flux<ChatResponse> aggregate(Flux<ChatResponse> fluxChatResponse,
 			Consumer<ChatResponse> onAggregationComplete) {
 
+		return Flux.defer(() -> aggregateSubscription(fluxChatResponse, onAggregationComplete));
+	}
+
+	private Flux<ChatResponse> aggregateSubscription(Flux<ChatResponse> fluxChatResponse,
+			Consumer<ChatResponse> onAggregationComplete) {
+
 		// Assistant Message
-		AtomicReference<StringBuilder> messageTextContentRef = new AtomicReference<>(new StringBuilder());
+		StringBuilder messageTextContent = new StringBuilder();
 		// Deprecated "isThought" routing of unindexed text chunks, kept for one release.
-		AtomicReference<StringBuilder> thoughtsRef = new AtomicReference<>(new StringBuilder());
-		AtomicReference<StringBuilder> outputWithoutThoughtsRef = new AtomicReference<>(new StringBuilder());
-		AtomicReference<Map<String, Object>> messageMetadataMapRef = new AtomicReference<>();
-		AtomicReference<List<ToolCall>> toolCallsRef = new AtomicReference<>(new ArrayList<>());
+		StringBuilder thoughts = new StringBuilder();
+		StringBuilder outputWithoutThoughts = new StringBuilder();
+		Map<String, Object> messageMetadata = new HashMap<>();
+		List<ToolCall> toolCalls = new ArrayList<>();
 		// Unindexed parts other than text, tool calls and media, in arrival order.
-		AtomicReference<List<MessagePart>> carriedPartsRef = new AtomicReference<>(new ArrayList<>());
+		List<MessagePart> carriedParts = new ArrayList<>();
 		// Indexed parts: one group per response, in first-seen order.
-		AtomicReference<List<IndexedGroup>> indexedGroupsRef = new AtomicReference<>(new ArrayList<>());
+		List<IndexedGroup> indexedGroups = new ArrayList<>();
 
 		// ChatGeneration Metadata
 		AtomicReference<ChatGenerationMetadata> generationMetadataRef = new AtomicReference<>(
@@ -101,23 +107,7 @@ public class MessageAggregator {
 		AtomicReference<String> metadataIdRef = new AtomicReference<>("");
 		AtomicReference<String> metadataModelRef = new AtomicReference<>("");
 
-		return fluxChatResponse.doOnSubscribe(subscription -> {
-			messageTextContentRef.set(new StringBuilder());
-			thoughtsRef.set(new StringBuilder());
-			outputWithoutThoughtsRef.set(new StringBuilder());
-			messageMetadataMapRef.set(new HashMap<>());
-			toolCallsRef.set(new ArrayList<>());
-			carriedPartsRef.set(new ArrayList<>());
-			indexedGroupsRef.set(new ArrayList<>());
-			metadataIdRef.set("");
-			metadataModelRef.set("");
-			metadataUsagePromptTokensRef.set(0);
-			metadataUsageGenerationTokensRef.set(0);
-			metadataUsageTotalTokensRef.set(0);
-			metadataPromptMetadataRef.set(PromptMetadata.empty());
-			metadataRateLimitRef.set(new EmptyRateLimit());
-
-		}).doOnNext(chatResponse -> {
+		return fluxChatResponse.doOnNext(chatResponse -> {
 
 			if (chatResponse.getResult() != null) {
 				if (chatResponse.getResult().getMetadata() != null
@@ -127,7 +117,7 @@ public class MessageAggregator {
 				AssistantMessage outputMessage = chatResponse.getResult().getOutput();
 				Map<String, Object> outputMetadata = outputMessage.getMetadata();
 				if (outputMetadata != null) {
-					messageMetadataMapRef.get().putAll(outputMetadata);
+					messageMetadata.putAll(outputMetadata);
 				}
 				Boolean isThought = (outputMetadata != null && outputMetadata.containsKey("isThought"))
 						? Boolean.parseBoolean(String.valueOf(outputMetadata.get("isThought"))) : null;
@@ -143,19 +133,19 @@ public class MessageAggregator {
 					}
 					Integer index = StreamingParts.partIndex(part);
 					if (index != null) {
-						groupFor(indexedGroupsRef.get(), responseId, index, part).accept(index, part);
+						groupFor(indexedGroups, responseId, index, part).accept(index, part);
 					}
 					else if (part instanceof TextPart textPart) {
-						messageTextContentRef.get().append(textPart.text());
+						messageTextContent.append(textPart.text());
 						if (isThought != null) {
-							(isThought ? thoughtsRef : outputWithoutThoughtsRef).get().append(textPart.text());
+							(isThought ? thoughts : outputWithoutThoughts).append(textPart.text());
 						}
 					}
 					else if (part instanceof ToolCallPart toolCallPart) {
-						toolCallsRef.get().add(toolCallPart.toolCall());
+						toolCalls.add(toolCallPart.toolCall());
 					}
 					else if (!(part instanceof MediaPart)) {
-						carriedPartsRef.get().add(part);
+						carriedParts.add(part);
 					}
 
 				}
@@ -189,7 +179,7 @@ public class MessageAggregator {
 				if (toolCallsFromMetadata instanceof List) {
 					@SuppressWarnings("unchecked")
 					List<ToolCall> toolCallsList = (List<ToolCall>) toolCallsFromMetadata;
-					toolCallsRef.get().addAll(toolCallsList);
+					toolCalls.addAll(toolCallsList);
 				}
 
 			}
@@ -211,54 +201,36 @@ public class MessageAggregator {
 			// that no builder ordering policy is relied on.
 			List<MessagePart> parts = new ArrayList<>();
 			boolean indexed = false;
-			for (IndexedGroup group : indexedGroupsRef.get()) {
+			for (IndexedGroup group : indexedGroups) {
 				for (IndexedSlot slot : group.slots.values()) {
 					parts.add(StreamingParts.strip(slot.toPart()));
 					indexed = true;
 				}
 			}
-			parts.addAll(carriedPartsRef.get());
-			String legacyText = messageTextContentRef.get().toString();
+			parts.addAll(carriedParts);
+			String legacyText = messageTextContent.toString();
 			if (!indexed || !legacyText.isEmpty()) {
 				// Legacy streams always end with a text part, possibly empty, as before.
 				parts.add(TextPart.of(legacyText));
 			}
-			for (ToolCall toolCall : toolCallsRef.get()) {
+			for (ToolCall toolCall : toolCalls) {
 				parts.add(ToolCallPart.of(toolCall));
 			}
 
-			var messageMetadata = messageMetadataMapRef.get();
-			if (!thoughtsRef.get().isEmpty()) {
+			if (!thoughts.isEmpty()) {
 				// Deprecated: kept for one release for chat models that still flag
 				// unindexed text chunks with "isThought". Thought text of indexed streams
 				// is a ReasoningPart.
-				messageMetadata.put("thoughts", thoughtsRef.get().toString());
-				messageMetadata.put("outputWithoutThoughts", outputWithoutThoughtsRef.get().toString());
+				messageMetadata.put("thoughts", thoughts.toString());
+				messageMetadata.put("outputWithoutThoughts", outputWithoutThoughts.toString());
 			}
 			AssistantMessage finalAssistantMessage = AssistantMessage.builder()
 				.parts(parts)
 				.properties(messageMetadata)
 				.build();
 
-			onAggregationComplete.accept(new ChatResponse(List.of(new Generation(finalAssistantMessage,
-
-					generationMetadataRef.get())), chatResponseMetadata));
-
-			messageTextContentRef.set(new StringBuilder());
-			thoughtsRef.set(new StringBuilder());
-			outputWithoutThoughtsRef.set(new StringBuilder());
-			messageMetadataMapRef.set(new HashMap<>());
-			toolCallsRef.set(new ArrayList<>());
-			carriedPartsRef.set(new ArrayList<>());
-			indexedGroupsRef.set(new ArrayList<>());
-			metadataIdRef.set("");
-			metadataModelRef.set("");
-			metadataUsagePromptTokensRef.set(0);
-			metadataUsageGenerationTokensRef.set(0);
-			metadataUsageTotalTokensRef.set(0);
-			metadataPromptMetadataRef.set(PromptMetadata.empty());
-			metadataRateLimitRef.set(new EmptyRateLimit());
-
+			onAggregationComplete.accept(new ChatResponse(
+					List.of(new Generation(finalAssistantMessage, generationMetadataRef.get())), chatResponseMetadata));
 		}).doOnError(e -> logger.error("Aggregation Error", e));
 	}
 
