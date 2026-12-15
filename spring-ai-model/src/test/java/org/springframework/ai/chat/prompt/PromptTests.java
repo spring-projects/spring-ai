@@ -16,7 +16,9 @@
 
 package org.springframework.ai.chat.prompt;
 
+import java.net.URI;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +27,12 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.messages.part.MediaPart;
+import org.springframework.ai.chat.messages.part.OpaquePayload;
+import org.springframework.ai.chat.messages.part.TextPart;
+import org.springframework.ai.chat.messages.part.ToolResultPart;
+import org.springframework.ai.content.Media;
+import org.springframework.util.MimeTypeUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -35,6 +43,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * @author Thomas Vitale
  */
 class PromptTests {
+
+	@Test
+	void copyAndMutatePreserveToolResultParts() {
+		Media image = new Media(MimeTypeUtils.IMAGE_PNG, URI.create("https://example.org/report.png"));
+		ToolResultPart result = new ToolResultPart("call-1", "report",
+				List.of(TextPart.of("failed"), MediaPart.of(image)), true, new OpaquePayload("provider", "info", "{}"),
+				Map.of("code", "E1"));
+		ToolResponseMessage message = ToolResponseMessage.builder()
+			.result(result)
+			.metadata(Map.of("key", "value"))
+			.build();
+		Prompt prompt = new Prompt(message);
+
+		for (Prompt copy : List.of(prompt.copy(), prompt.mutate().build())) {
+			ToolResponseMessage copied = (ToolResponseMessage) copy.getInstructions().get(0);
+			assertThat(copied).isNotSameAs(message);
+			assertThat(copied.getParts()).containsExactly(result);
+			assertThat(copied.getMetadata()).isEqualTo(message.getMetadata());
+		}
+	}
 
 	@Test
 	void whenContentIsNullThenThrow() {

@@ -208,7 +208,7 @@ public class Prompt implements ModelRequest<List<Message>> {
 			}
 			else if (message instanceof ToolResponseMessage toolResponseMessage) {
 				messagesCopy.add(ToolResponseMessage.builder()
-					.responses(new ArrayList<>(toolResponseMessage.getResponses()))
+					.parts(toolResponseMessage.getParts())
 					.metadata(new HashMap<>(toolResponseMessage.getMetadata()))
 					.build());
 			}
