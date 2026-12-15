@@ -296,7 +296,7 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 		List<ToolResponseMessage.ToolResponse> toolResponses = new ArrayList<>();
 
 		Boolean returnDirect = null;
-		boolean denied = false;
+		List<Integer> deniedIndexes = new ArrayList<>();
 
 		Map<String, Integer> toolCallCounts = ToolCallLimits.countPriorToolCalls(prompt.getInstructions());
 		int totalToolCallCount = toolCallCounts.values().stream().mapToInt(Integer::intValue).sum();
@@ -312,7 +312,7 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 				// A denied call does not run; the model receives the decision's message
 				toolResponses
 					.add(new ToolResponseMessage.ToolResponse(toolCall.id(), toolName, decision.denyMessage()));
-				denied = true;
+				deniedIndexes.add(i);
 				continue;
 			}
 
@@ -328,9 +328,8 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 				toolResponses.add(new ToolResponseMessage.ToolResponse(toolCall.id(), toolName, limitBreach.message()));
 
 				if (this.toolCallLimits.onLimitExceeded() == ToolCallLimitBehavior.THROW) {
-					ToolResponseMessage partialToolResponseMessage = ToolResponseMessage.builder()
-						.responses(toolResponses)
-						.build();
+					ToolResponseMessage partialToolResponseMessage = buildToolResponseMessage(toolResponses,
+							deniedIndexes);
 					List<Message> partialConversationHistory = buildConversationHistoryAfterToolExecution(
 							prompt.getInstructions(), assistantMessage, partialToolResponseMessage);
 					ToolExecutionResult partialToolExecutionResult = ToolExecutionResult.builder()
@@ -414,8 +413,18 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 		}
 
 		// Straight back to the caller only when every call ran and asked for it
-		return new InternalToolExecutionResult(ToolResponseMessage.builder().responses(toolResponses).build(),
-				Objects.requireNonNullElse(returnDirect, false) && !denied);
+		return new InternalToolExecutionResult(buildToolResponseMessage(toolResponses, deniedIndexes),
+				Objects.requireNonNullElse(returnDirect, false) && deniedIndexes.isEmpty());
+	}
+
+	private static ToolResponseMessage buildToolResponseMessage(List<ToolResponseMessage.ToolResponse> responses,
+			List<Integer> deniedIndexes) {
+		ToolResponseMessage.Builder builder = ToolResponseMessage.builder().responses(responses);
+		if (!deniedIndexes.isEmpty()) {
+			// Some providers omit call ids, so identify denied responses by position.
+			builder.metadata(Map.of(ToolCallLimits.DENIED_RESPONSE_INDEXES, List.copyOf(deniedIndexes)));
+		}
+		return builder.build();
 	}
 
 	/**

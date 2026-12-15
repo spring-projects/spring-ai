@@ -17,6 +17,7 @@
 package org.springframework.ai.model.tool;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -40,6 +41,8 @@ final class ToolCallLimits {
 	 * Sentinel value meaning that no limit is enforced.
 	 */
 	static final int NO_LIMIT = -1;
+
+	static final String DENIED_RESPONSE_INDEXES = "spring.ai.tool.deniedResponseIndexes";
 
 	private final int defaultMaxCallsPerTool;
 
@@ -82,8 +85,13 @@ final class ToolCallLimits {
 		Map<String, Integer> counts = new HashMap<>();
 		for (Message message : currentTurnMessages(instructions)) {
 			if (message instanceof ToolResponseMessage toolResponseMessage) {
-				for (ToolResponseMessage.ToolResponse response : toolResponseMessage.getResponses()) {
-					counts.merge(response.name(), 1, Integer::sum);
+				Object denied = toolResponseMessage.getMetadata().get(DENIED_RESPONSE_INDEXES);
+				Set<?> deniedIndexes = denied instanceof List<?> indexes ? new HashSet<>(indexes) : Set.of();
+				List<ToolResponseMessage.ToolResponse> responses = toolResponseMessage.getResponses();
+				for (int i = 0; i < responses.size(); i++) {
+					if (!deniedIndexes.contains(i)) {
+						counts.merge(responses.get(i).name(), 1, Integer::sum);
+					}
 				}
 			}
 		}
