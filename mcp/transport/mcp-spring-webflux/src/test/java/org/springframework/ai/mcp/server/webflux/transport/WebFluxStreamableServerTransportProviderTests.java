@@ -163,4 +163,71 @@ class WebFluxStreamableServerTransportProviderTests {
 			.value(body -> assertThat(body).contains("Session already initialized"));
 	}
 
+	@Test
+	void getIsRejectedWithReasonWhenAcceptHeaderIsInvalid() {
+		webTestClient().get()
+			.uri("/mcp")
+			.accept(MediaType.APPLICATION_JSON)
+			.exchange()
+			.expectStatus()
+			.isBadRequest()
+			.expectBody(String.class)
+			.isEqualTo("Invalid Accept header. Expected TEXT_EVENT_STREAM");
+	}
+
+	@Test
+	void getIsRejectedWithReasonWhenSessionIdHeaderIsMissing() {
+		webTestClient().get()
+			.uri("/mcp")
+			.accept(MediaType.TEXT_EVENT_STREAM)
+			.exchange()
+			.expectStatus()
+			.isBadRequest()
+			.expectBody(String.class)
+			.isEqualTo("Session ID required in mcp-session-id header");
+	}
+
+	@Test
+	void postIsRejectedWithReasonWhenAcceptHeaderIsInvalid() {
+		webTestClient().post()
+			.uri("/mcp")
+			.contentType(MediaType.APPLICATION_JSON)
+			.accept(MediaType.TEXT_EVENT_STREAM)
+			.bodyValue(INITIALIZE_REQUEST)
+			.exchange()
+			.expectStatus()
+			.isBadRequest()
+			.expectBody(String.class)
+			.isEqualTo("Invalid Accept headers. Expected TEXT_EVENT_STREAM and APPLICATION_JSON");
+	}
+
+	@Test
+	void postIsRejectedWithReasonWhenBodyIsEmpty() {
+		webTestClient().post()
+			.uri("/mcp")
+			.contentType(MediaType.APPLICATION_JSON)
+			.accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+			.exchange()
+			.expectStatus()
+			.isBadRequest()
+			.expectBody(String.class)
+			.isEqualTo("Invalid message format");
+	}
+
+	@Test
+	void deleteIsRejectedWithReasonWhenSessionIdHeaderIsMissing() {
+		webTestClient().delete()
+			.uri("/mcp")
+			.exchange()
+			.expectStatus()
+			.isBadRequest()
+			.expectBody(String.class)
+			.isEqualTo("Session ID required in mcp-session-id header");
+	}
+
+	private static WebTestClient webTestClient() {
+		WebFluxStreamableServerTransportProvider provider = WebFluxStreamableServerTransportProvider.builder().build();
+		return WebTestClient.bindToRouterFunction(provider.getRouterFunction()).build();
+	}
+
 }

@@ -255,12 +255,11 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 		return Mono.defer(() -> {
 			List<MediaType> acceptHeaders = request.headers().asHttpHeaders().getAccept();
 			if (!acceptHeaders.contains(MediaType.TEXT_EVENT_STREAM)) {
-				return ServerResponse.badRequest().build();
+				return ServerResponse.badRequest().bodyValue("Invalid Accept header. Expected TEXT_EVENT_STREAM");
 			}
 
 			if (!hasMcpSessionIdHeader(request)) {
-				return ServerResponse.badRequest().build(); // TODO: say we need a session
-															// id
+				return ServerResponse.badRequest().bodyValue("Session ID required in mcp-session-id header");
 			}
 
 			String sessionId = request.headers().asHttpHeaders().getFirst(HttpHeaders.MCP_SESSION_ID);
@@ -321,7 +320,8 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 		List<MediaType> acceptHeaders = request.headers().asHttpHeaders().getAccept();
 		if (!(acceptHeaders.contains(MediaType.APPLICATION_JSON)
 				&& acceptHeaders.contains(MediaType.TEXT_EVENT_STREAM))) {
-			return ServerResponse.badRequest().build();
+			return ServerResponse.badRequest()
+				.bodyValue("Invalid Accept headers. Expected TEXT_EVENT_STREAM and APPLICATION_JSON");
 		}
 
 		return request.bodyToMono(String.class).<ServerResponse>flatMap(body -> {
@@ -389,7 +389,7 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 						.build());
 			}
 		})
-			.switchIfEmpty(ServerResponse.badRequest().build())
+			.switchIfEmpty(ServerResponse.badRequest().bodyValue("Invalid message format"))
 			.contextWrite(ctx -> ctx.put(McpTransportContext.KEY, transportContext));
 	}
 
@@ -411,8 +411,7 @@ public final class WebFluxStreamableServerTransportProvider implements McpStream
 
 		return Mono.defer(() -> {
 			if (!hasMcpSessionIdHeader(request)) {
-				return ServerResponse.badRequest().build(); // TODO: say we need a session
-															// id
+				return ServerResponse.badRequest().bodyValue("Session ID required in mcp-session-id header");
 			}
 
 			if (this.disallowDelete) {
