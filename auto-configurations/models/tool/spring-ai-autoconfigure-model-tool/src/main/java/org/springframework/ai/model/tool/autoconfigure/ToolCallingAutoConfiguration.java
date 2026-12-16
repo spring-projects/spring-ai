@@ -231,6 +231,10 @@ public class ToolCallingAutoConfiguration {
 		if (!confirmation.getTools().isEmpty()) {
 			policy = policy.or(ToolCallConfirmationPolicy.forTools(confirmation.getTools().toArray(String[]::new)));
 		}
+		List<String> allExcept = confirmation.getAllExcept();
+		if (allExcept != null) {
+			policy = policy.or(ToolCallConfirmationPolicy.allExcept(allExcept.toArray(String[]::new)));
+		}
 		for (ToolCallConfirmationPolicy bean : beans) {
 			policy = policy.or(bean);
 		}
