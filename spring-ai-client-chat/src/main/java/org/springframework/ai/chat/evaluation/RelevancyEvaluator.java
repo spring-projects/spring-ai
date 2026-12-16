@@ -78,13 +78,8 @@ public class RelevancyEvaluator implements Evaluator {
 
 		String evaluationResponse = this.chatClientBuilder.build().prompt().user(userMessage).call().content();
 
-		boolean passing = false;
-		float score = 0;
-		String normalizedResponse = (evaluationResponse != null) ? evaluationResponse.strip() : "";
-		if ("yes".equalsIgnoreCase(normalizedResponse)) {
-			passing = true;
-			score = 1;
-		}
+		boolean passing = JudgeVerdict.isYes(evaluationResponse);
+		float score = passing ? 1 : 0;
 
 		return new EvaluationResponse(passing, score, "", Collections.emptyMap());
 	}
