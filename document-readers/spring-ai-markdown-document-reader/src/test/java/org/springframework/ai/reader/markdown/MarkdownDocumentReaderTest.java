@@ -104,7 +104,8 @@ class MarkdownDocumentReaderTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "classpath:/dir-test-1/**/blockquote.md", "classpath:/dir-test-1/blockquote.?d",
-			"file:/tmp/*.md", "classpath:/{dir}/blockquote.md" })
+			"file:/tmp/*.md", "classpath:/{dir}/blockquote.md", "classpath:dir-test-1/{name:[a-z]+}.md",
+			"dir-test-1/{name:[a-z]+}.md", "{name:[a-z]+}.md" })
 	void testStringLocationRejectsOtherPatterns(String location) {
 		assertThatIllegalArgumentException().isThrownBy(() -> new MarkdownDocumentReader(location))
 			.withMessageContaining("ResourcePatternResolver");
