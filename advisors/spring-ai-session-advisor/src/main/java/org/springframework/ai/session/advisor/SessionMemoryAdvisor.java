@@ -79,8 +79,9 @@ import org.springframework.util.Assert;
  * <p>
  * By default the advisor runs inside the tool-calling loop (order {@code
  * HIGHEST_PRECEDENCE + 1000}), once per round: from the second round on the loop's prompt
- * carries the turn so far, and only the history before it is prepended. A tool call or
- * tool result left without its counterpart is kept out of the prompt.
+ * may carry only the latest tool results. The advisor keeps their call with them even
+ * when the history filter excludes assistant messages. A tool call or tool result left
+ * without its counterpart is kept out of the prompt.
  *
  * @author Christian Tzolov
  * @since 2.1.0
@@ -188,7 +189,8 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 		// per-request filter says; the events a compaction covered live on for search
 		// only
 		EventFilter eventFilter = resolveEventFilter(request.context()).merge(EventFilter.active());
-		List<SessionEvent> events = this.sessionService.getEvents(sessionId, eventFilter);
+		List<Message> instructions = request.prompt().getInstructions();
+		List<SessionEvent> events = readHistory(sessionId, eventFilter, instructions);
 		// A lastN window, or a messageTypes filter without SYSTEM, may leave the system
 		// prompt, which is configuration, outside the events read: look it up on its own
 		SessionEvent systemPrompt = PromptHistory.latestStoredSystemPrompt(events);
@@ -198,12 +200,12 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 
 		// 3. The prompt: the history the request does not carry yet, valid for the model
 		List<Message> prompt = PromptHistory.of(events, (systemPrompt != null) ? systemPrompt.getMessage() : null)
-			.prompt(request.prompt().getInstructions(), sessionId);
+			.prompt(instructions, sessionId);
 
 		// 4. Store the request's trailing user message, subject to the message filter, or
 		// tool results, always. Skipping only affects persistence, not the prompt. A
 		// request without one stores nothing.
-		Message userMessage = PromptHistory.lastUserOrToolResponse(request.prompt().getInstructions());
+		Message userMessage = PromptHistory.lastUserOrToolResponse(instructions);
 		String requestEventId = null;
 		if (userMessage != null && shouldPersist(userMessage, sessionId)) {
 			requestEventId = UUID.randomUUID().toString();
@@ -267,6 +269,29 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 			.build();
 		List<SessionEvent> found = this.sessionService.getEvents(sessionId, latestSystem);
 		return found.isEmpty() ? null : found.get(0);
+	}
+
+	private List<SessionEvent> readHistory(String sessionId, EventFilter filter, List<Message> instructions) {
+		List<SessionEvent> events = this.sessionService.getEvents(sessionId, filter);
+		Set<MessageType> types = filter.messageTypes();
+		if (types == null || types.contains(MessageType.ASSISTANT)) {
+			return events;
+		}
+		// With loop history disabled, only the result follows the system prompt.
+		// Recover just the open call. PromptHistory checks the call ids against the
+		// incoming results before including it in the prompt.
+		Message first = instructions.stream()
+			.filter(m -> m.getMessageType() != MessageType.SYSTEM)
+			.findFirst()
+			.orElse(null);
+		if (first instanceof ToolResponseMessage) {
+			SessionEvent latest = SessionTurnAdvisor.newestConversationEvent(this.sessionService, sessionId);
+			if (latest != null && latest.hasToolCalls()) {
+				events = new ArrayList<>(events);
+				events.add(latest);
+			}
+		}
+		return events;
 	}
 
 	@Override
