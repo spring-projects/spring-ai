@@ -81,6 +81,16 @@ class ToolCallingAutoConfigurationConfirmationTests {
 	}
 
 	@Test
+	void misspelledListedToolRunsWithoutConfirmation(CapturedOutput output) {
+		this.contextRunner.withPropertyValues("spring.ai.tools.confirmation.tools=deleteFlie").run(context -> {
+			ToolCallingManager manager = context.getBean(ToolCallingManager.class);
+
+			assertRuns(manager, "deleteFile");
+		});
+		assertThat(output).doesNotContain("deleteFlie");
+	}
+
+	@Test
 	void policyBeansAddToTheProperties() {
 		this.contextRunner.withUserConfiguration(PolicyBeansConfig.class)
 			.withPropertyValues("spring.ai.tools.confirmation.tools=cancelBooking")
