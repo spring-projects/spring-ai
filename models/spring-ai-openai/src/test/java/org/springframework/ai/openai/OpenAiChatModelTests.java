@@ -579,6 +579,26 @@ class OpenAiChatModelTests {
 	}
 
 	@Test
+	void storeAndMetadataAreSentInRequest() {
+		OpenAiChatOptions options = OpenAiChatOptions.builder()
+			.model("test-model")
+			.store(true)
+			.metadata(Map.of("type", "dev"))
+			.build();
+		OpenAiChatModel chatModel = OpenAiChatModel.builder()
+			.openAiClient(this.openAiClient)
+			.openAiClientAsync(this.openAiClientAsync)
+			.options(options)
+			.build();
+
+		ChatCompletionCreateParams request = chatModel.createRequest(new Prompt("test", options), false);
+		assertThat(request.store()).contains(true);
+		assertThat(request.metadata()).isPresent();
+		assertThat(request.metadata().get()._additionalProperties())
+			.containsExactly(Map.entry("type", JsonValue.from("dev")));
+	}
+
+	@Test
 	void toolChoiceFunction() {
 		String json = """
 				{
