@@ -397,6 +397,20 @@ class BeanOutputConverterTest {
 				.isThrownBy(() -> converter.convert("{\"someString\":\"PASS\",\"nested\":{\"a\":\"b\"},\"other\":"));
 		}
 
+		@Test
+		void convertJsonWithCommentAfterPreambleStillFails() {
+			var converter = new BeanOutputConverter<>(TestClass.class);
+			String textWithComment = """
+					Here is the JSON:
+					{
+					  // a comment
+					  "someString": "PASS",
+					  "nested": {"a": "b"}
+					}
+					""";
+			assertThatExceptionOfType(StreamReadException.class).isThrownBy(() -> converter.convert(textWithComment));
+		}
+
 	}
 
 	// @checkstyle:off RegexpSinglelineJavaCheck

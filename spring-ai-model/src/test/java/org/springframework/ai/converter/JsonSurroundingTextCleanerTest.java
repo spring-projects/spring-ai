@@ -98,6 +98,21 @@ class JsonSurroundingTextCleanerTest {
 	}
 
 	@Test
+	void shouldNotExtractNestedObjectFromObjectThatIsNotJson() {
+		JsonSurroundingTextCleaner cleaner = new JsonSurroundingTextCleaner();
+		String input = "Here is the JSON:\n{\n  // a comment\n  \"outerValue\": \"abc\",\n"
+				+ "  \"nested\": {\"nestedValue\": \"xyz\"}\n}";
+		assertThat(cleaner.clean(input)).isSameAs(input);
+	}
+
+	@Test
+	void shouldSkipNestedBracesInPreamble() {
+		JsonSurroundingTextCleaner cleaner = new JsonSurroundingTextCleaner();
+		String input = "Here is {the {final}} result: {\"result\":\"PASS\"}";
+		assertThat(cleaner.clean(input)).isEqualTo("{\"result\":\"PASS\"}");
+	}
+
+	@Test
 	void shouldNotModifyCleanJson() {
 		JsonSurroundingTextCleaner cleaner = new JsonSurroundingTextCleaner();
 		String object = "{\"result\":\"PASS\",\"nested\":{\"items\":[1,2]}}";

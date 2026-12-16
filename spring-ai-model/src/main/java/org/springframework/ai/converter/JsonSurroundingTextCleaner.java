@@ -56,12 +56,20 @@ public class JsonSurroundingTextCleaner implements ResponseTextCleaner {
 
 		for (int start = 0; start < trimmed.length(); start++) {
 			char c = trimmed.charAt(start);
-			if ((c == '{' || c == '[') && looksLikeJsonStart(trimmed, start)) {
-				int end = findClosingIndex(trimmed, start);
-				// Keep the text if the outermost JSON is truncated or malformed, rather
-				// than returning an object nested in it
-				return (end != -1) ? trimmed.substring(start, end + 1) : text;
+			if (c != '{' && c != '[') {
+				continue;
 			}
+			int end = findClosingIndex(trimmed, start);
+			if (end == -1) {
+				// Keep the text if a brace or bracket is truncated or malformed, rather
+				// than returning an object nested in it
+				return text;
+			}
+			if (looksLikeJsonStart(trimmed, start)) {
+				return trimmed.substring(start, end + 1);
+			}
+			// Not JSON, such as {the}: skip it as a whole rather than looking inside it
+			start = end;
 		}
 
 		return text;
