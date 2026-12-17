@@ -48,7 +48,7 @@ public class OpenAiImageResponseMetadata extends ImageResponseMetadata {
 	 */
 	public static OpenAiImageResponseMetadata from(ImagesResponse imagesResponse) {
 		Assert.notNull(imagesResponse, "imagesResponse must not be null");
-		return new OpenAiImageResponseMetadata(imagesResponse.created());
+		return new OpenAiImageResponseMetadata(imagesResponse.createdOrThrow());
 	}
 
 	@Override

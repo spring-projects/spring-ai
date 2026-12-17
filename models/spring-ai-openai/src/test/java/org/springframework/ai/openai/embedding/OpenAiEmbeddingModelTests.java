@@ -53,8 +53,8 @@ class OpenAiEmbeddingModelTests {
 
 		OpenAIClient mockClient = mock(OpenAIClient.class, RETURNS_DEEP_STUBS);
 		CreateEmbeddingResponse mockResponse = mock(CreateEmbeddingResponse.class);
-		when(mockResponse.data()).thenReturn(List.of());
-		when(mockResponse.usage()).thenReturn(mock(CreateEmbeddingResponse.Usage.class));
+		when(mockResponse.dataOrThrow()).thenReturn(List.of());
+		when(mockResponse.usageOrThrow()).thenReturn(mock(CreateEmbeddingResponse.Usage.class));
 		when(mockClient.embeddings().create(any(EmbeddingCreateParams.class), any(RequestOptions.class)))
 			.thenReturn(mockResponse);
 
@@ -75,16 +75,16 @@ class OpenAiEmbeddingModelTests {
 	void indexFallsBackToPositionWhenProviderOmitsIt() {
 		com.openai.models.embeddings.Embedding e0 = mock(com.openai.models.embeddings.Embedding.class);
 		com.openai.models.embeddings.Embedding e1 = mock(com.openai.models.embeddings.Embedding.class);
-		when(e0.embedding()).thenReturn(List.of(1.0f, 2.0f));
-		when(e1.embedding()).thenReturn(List.of(3.0f, 4.0f));
+		when(e0.embeddingOrThrow()).thenReturn(List.of(1.0f, 2.0f));
+		when(e1.embeddingOrThrow()).thenReturn(List.of(3.0f, 4.0f));
 		// Gemini's OpenAI compatibility mode omits the redundant `index` field.
 		when(e0._index()).thenReturn(JsonMissing.of());
 		when(e1._index()).thenReturn(JsonField.of(1L));
 
 		OpenAIClient mockClient = mock(OpenAIClient.class, RETURNS_DEEP_STUBS);
 		CreateEmbeddingResponse mockResponse = mock(CreateEmbeddingResponse.class);
-		when(mockResponse.data()).thenReturn(List.of(e0, e1));
-		when(mockResponse.usage()).thenReturn(mock(CreateEmbeddingResponse.Usage.class));
+		when(mockResponse.dataOrThrow()).thenReturn(List.of(e0, e1));
+		when(mockResponse.usageOrThrow()).thenReturn(mock(CreateEmbeddingResponse.Usage.class));
 		when(mockClient.embeddings().create(any(EmbeddingCreateParams.class), any(RequestOptions.class)))
 			.thenReturn(mockResponse);
 

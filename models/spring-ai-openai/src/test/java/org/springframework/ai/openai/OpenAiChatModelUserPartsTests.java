@@ -71,9 +71,9 @@ class OpenAiChatModelUserPartsTests {
 		List<ChatCompletionContentPart> parts = contentParts(message);
 
 		assertThat(parts).hasSize(3);
-		assertThat(parts.get(0).asText().text()).isEqualTo("Look at ");
-		assertThat(parts.get(1).asImageUrl().imageUrl().url()).isEqualTo("https://example.com/a.png");
-		assertThat(parts.get(2).asText().text()).isEqualTo("this.");
+		assertThat(parts.get(0).asText().textOrThrow()).isEqualTo("Look at ");
+		assertThat(parts.get(1).asImageUrl().imageUrlOrThrow().urlOrThrow()).isEqualTo("https://example.com/a.png");
+		assertThat(parts.get(2).asText().textOrThrow()).isEqualTo("this.");
 	}
 
 	@Test
@@ -83,16 +83,16 @@ class OpenAiChatModelUserPartsTests {
 		List<ChatCompletionContentPart> parts = contentParts(message);
 
 		assertThat(parts).hasSize(2);
-		assertThat(parts.get(0).asText().text()).isEqualTo("describe");
-		assertThat(parts.get(1).asImageUrl().imageUrl().url()).isEqualTo("https://example.com/a.png");
+		assertThat(parts.get(0).asText().textOrThrow()).isEqualTo("describe");
+		assertThat(parts.get(1).asImageUrl().imageUrlOrThrow().urlOrThrow()).isEqualTo("https://example.com/a.png");
 	}
 
 	@Test
 	void textOnlyMessageIsSentAsPlainString() {
 		ChatCompletionUserMessageParam param = userParam(new UserMessage("just text"));
 
-		assertThat(param.content().isText()).isTrue();
-		assertThat(param.content().asText()).isEqualTo("just text");
+		assertThat(param.contentOrThrow().isText()).isTrue();
+		assertThat(param.contentOrThrow().asText()).isEqualTo("just text");
 	}
 
 	@Test
@@ -117,7 +117,7 @@ class OpenAiChatModelUserPartsTests {
 
 		assertThat(parts).hasSize(2);
 		assertThat(parts.get(0).isImageUrl()).isTrue();
-		assertThat(parts.get(1).asText().text()).isEqualTo("What is it?");
+		assertThat(parts.get(1).asText().textOrThrow()).isEqualTo("What is it?");
 	}
 
 	@Test
@@ -131,12 +131,12 @@ class OpenAiChatModelUserPartsTests {
 		List<ChatCompletionContentPart> parts = contentParts(message);
 
 		assertThat(parts).hasSize(2);
-		assertThat(parts.get(0).asText().text()).isEqualTo("Summarize.");
+		assertThat(parts.get(0).asText().textOrThrow()).isEqualTo("Summarize.");
 		assertThat(parts.get(1).isImageUrl()).isTrue();
 	}
 
 	private List<ChatCompletionContentPart> contentParts(UserMessage message) {
-		return userParam(message).content().asArrayOfContentParts();
+		return userParam(message).contentOrThrow().asArrayOfContentParts();
 	}
 
 	private ChatCompletionUserMessageParam userParam(UserMessage message) {
@@ -147,7 +147,7 @@ class OpenAiChatModelUserPartsTests {
 			.build();
 		Prompt prompt = new Prompt(List.of(message), chatModel.getOptions());
 		return chatModel.createRequest(prompt, false)
-			.messages()
+			.messagesOrThrow()
 			.stream()
 			.filter(ChatCompletionMessageParam::isUser)
 			.map(ChatCompletionMessageParam::asUser)

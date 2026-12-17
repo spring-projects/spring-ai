@@ -179,30 +179,30 @@ class OpenAiDecisionModelTests {
 			.build());
 
 		DecisionCreateParams params = sentParams();
-		assertThat(params.model()).isEqualTo(OpenAiDecisionOptions.DEFAULT_DECISION_MODEL);
-		assertThat(params.input().asString()).isEqualTo("Where is my order? I ordered it two weeks ago.");
+		assertThat(params.modelOrThrow()).isEqualTo(OpenAiDecisionOptions.DEFAULT_DECISION_MODEL);
+		assertThat(params.inputOrThrow().asString()).isEqualTo("Where is my order? I ordered it two weeks ago.");
 		assertThat(params.safetyIdentifier()).isEmpty();
-		assertThat(params.questions()).hasSize(3);
+		assertThat(params.questionsOrThrow()).hasSize(3);
 
-		var predicate = params.questions().get(0).asPredicate();
+		var predicate = params.questionsOrThrow().get(0).asPredicate();
 		assertThat(predicate.name()).contains("defect");
-		assertThat(predicate.instructions().asString()).isEqualTo(
+		assertThat(predicate.instructionsOrThrow().asString()).isEqualTo(
 				"Does the customer report a defect?\nAnswer \"yes\" if: Part of the item does not work\nAnswer \"no\" if: The item works");
 
-		var choice = params.questions().get(1).asChoice();
+		var choice = params.questionsOrThrow().get(1).asChoice();
 		assertThat(choice.name()).contains("topic");
-		assertThat(choice.instructions().asString()).isEqualTo("What is the message about?");
-		assertThat(choice.choices()).hasSize(2);
-		assertThat(choice.choices().get(0).value().asString()).isEqualTo("delivery");
-		assertThat(choice.choices().get(0).description()).contains("Where an order is");
-		assertThat(choice.choices().get(1).value().asString()).isEqualTo("product");
-		assertThat(choice.choices().get(1).description()).isEmpty();
+		assertThat(choice.instructionsOrThrow().asString()).isEqualTo("What is the message about?");
+		assertThat(choice.choicesOrThrow()).hasSize(2);
+		assertThat(choice.choicesOrThrow().get(0).valueOrThrow().asString()).isEqualTo("delivery");
+		assertThat(choice.choicesOrThrow().get(0).description()).contains("Where an order is");
+		assertThat(choice.choicesOrThrow().get(1).valueOrThrow().asString()).isEqualTo("product");
+		assertThat(choice.choicesOrThrow().get(1).description()).isEmpty();
 
-		var score = params.questions().get(2).asScore();
+		var score = params.questionsOrThrow().get(2).asScore();
 		assertThat(score.name()).contains("satisfaction");
-		assertThat(score.levels()).extracting(DecisionCreateParams.Question.Score.Level::label)
+		assertThat(score.levelsOrThrow()).extracting(DecisionCreateParams.Question.Score.Level::labelOrThrow)
 			.containsExactly("unhappy", "neutral", "happy");
-		assertThat(score.levels().get(1).description()).contains("Neither happy nor unhappy");
+		assertThat(score.levelsOrThrow().get(1).description()).contains("Neither happy nor unhappy");
 
 		assertThat(response.getYesNo("defect").getProbability()).isEqualTo(0.9);
 		assertThat(response.getChoice("topic").getValue()).isEqualTo("product");
@@ -251,7 +251,7 @@ class OpenAiDecisionModelTests {
 		model().call(DecisionInput.content(TextPart.of("What is "), TextPart.of("this?")),
 				Map.of("cat", YesNoQuestion.of("A cat?")));
 
-		assertThat(sentParams().input().asString()).isEqualTo("What is this?");
+		assertThat(sentParams().inputOrThrow().asString()).isEqualTo("What is this?");
 	}
 
 	@Test
@@ -264,9 +264,9 @@ class OpenAiDecisionModelTests {
 
 		List<DecisionInputPart> parts = sentParts();
 		assertThat(parts).hasSize(3);
-		assertThat(parts.get(0).asInputText().text()).isEqualTo("What is this?");
-		assertThat(parts.get(1).asInputImage().imageUrl()).isEqualTo("data:image/png;base64,AQID");
-		assertThat(parts.get(2).asInputText().text()).isEqualTo("And why?");
+		assertThat(parts.get(0).asInputText().textOrThrow()).isEqualTo("What is this?");
+		assertThat(parts.get(1).asInputImage().imageUrlOrThrow()).isEqualTo("data:image/png;base64,AQID");
+		assertThat(parts.get(2).asInputText().textOrThrow()).isEqualTo("And why?");
 	}
 
 	@Test
@@ -293,14 +293,14 @@ class OpenAiDecisionModelTests {
 
 		List<DecisionInputPart> parts = sentParts();
 		assertThat(parts).hasSize(8);
-		assertThat(parts.get(0).asInputText().text()).isEqualTo("subject: Late delivery");
-		assertThat(parts.get(1).asInputText().text()).isEqualTo("attempts: 3");
-		assertThat(parts.get(2).asInputText().text()).isEqualTo("tags: [\"delivery\",\"late\"]");
-		assertThat(parts.get(3).asInputText().text()).isEqualTo("screenshot:");
-		assertThat(parts.get(4).asInputImage().imageUrl()).isEqualTo("data:image/jpeg;base64,AQ==");
-		assertThat(parts.get(5).asInputText().text()).isEqualTo("receipt:");
-		assertThat(parts.get(6).asInputText().text()).isEqualTo("Order 42");
-		assertThat(parts.get(7).asInputImage().imageUrl()).isEqualTo("data:image/jpeg;base64,AQ==");
+		assertThat(parts.get(0).asInputText().textOrThrow()).isEqualTo("subject: Late delivery");
+		assertThat(parts.get(1).asInputText().textOrThrow()).isEqualTo("attempts: 3");
+		assertThat(parts.get(2).asInputText().textOrThrow()).isEqualTo("tags: [\"delivery\",\"late\"]");
+		assertThat(parts.get(3).asInputText().textOrThrow()).isEqualTo("screenshot:");
+		assertThat(parts.get(4).asInputImage().imageUrlOrThrow()).isEqualTo("data:image/jpeg;base64,AQ==");
+		assertThat(parts.get(5).asInputText().textOrThrow()).isEqualTo("receipt:");
+		assertThat(parts.get(6).asInputText().textOrThrow()).isEqualTo("Order 42");
+		assertThat(parts.get(7).asInputImage().imageUrlOrThrow()).isEqualTo("data:image/jpeg;base64,AQ==");
 	}
 
 	@Test
@@ -315,13 +315,13 @@ class OpenAiDecisionModelTests {
 
 		List<DecisionInputPart> parts = sentParts();
 		assertThat(parts).hasSize(7);
-		assertThat(parts.get(0).asInputText().text()).isEqualTo("system: Be brief");
-		assertThat(parts.get(1).asInputText().text()).isEqualTo("user: Look");
-		assertThat(parts.get(2).asInputImage().imageUrl()).isEqualTo("data:image/png;base64,AQ==");
-		assertThat(parts.get(3).asInputText().text()).isEqualTo("assistant: A cat");
-		assertThat(parts.get(4).asInputText().text()).isEqualTo("user: ");
-		assertThat(parts.get(5).asInputImage().imageUrl()).isEqualTo("data:image/png;base64,AQ==");
-		assertThat(parts.get(6).asInputText().text()).isEqualTo("And this one?");
+		assertThat(parts.get(0).asInputText().textOrThrow()).isEqualTo("system: Be brief");
+		assertThat(parts.get(1).asInputText().textOrThrow()).isEqualTo("user: Look");
+		assertThat(parts.get(2).asInputImage().imageUrlOrThrow()).isEqualTo("data:image/png;base64,AQ==");
+		assertThat(parts.get(3).asInputText().textOrThrow()).isEqualTo("assistant: A cat");
+		assertThat(parts.get(4).asInputText().textOrThrow()).isEqualTo("user: ");
+		assertThat(parts.get(5).asInputImage().imageUrlOrThrow()).isEqualTo("data:image/png;base64,AQ==");
+		assertThat(parts.get(6).asInputText().textOrThrow()).isEqualTo("And this one?");
 	}
 
 	@Test
@@ -340,7 +340,7 @@ class OpenAiDecisionModelTests {
 
 		model().call(DecisionInput.conversation(messages), Map.of("ok", YesNoQuestion.of("Answered well?")));
 
-		assertThat(sentParts()).extracting(part -> part.asInputText().text())
+		assertThat(sentParts()).extracting(part -> part.asInputText().textOrThrow())
 			.containsExactly("user: When will my order arrive?",
 					"assistant: Let me check.\n[calls get_delivery_date {\"order\":\"A-1001\"}]",
 					"tool: get_delivery_date: Friday", "assistant: Your order will arrive on Friday.");
@@ -362,7 +362,7 @@ class OpenAiDecisionModelTests {
 
 		model().call(DecisionInput.conversation(messages), Map.of("ok", YesNoQuestion.of("Answered well?")));
 
-		assertThat(sentParts()).extracting(part -> part.asInputText().text())
+		assertThat(sentParts()).extracting(part -> part.asInputText().textOrThrow())
 			.containsExactly("user: When will my order arrive?", "tool: call_1: Friday", "tool: Monday");
 	}
 
@@ -387,7 +387,7 @@ class OpenAiDecisionModelTests {
 		var dataUrl = new Media(MimeTypeUtils.IMAGE_PNG, URI.create("data:image/png;base64,AQID"));
 		model().call(DecisionInput.content(TextPart.of("x"), MediaPart.of(dataUrl)),
 				Map.of("q", YesNoQuestion.of("?")));
-		assertThat(sentParts().get(1).asInputImage().imageUrl()).isEqualTo("data:image/png;base64,AQID");
+		assertThat(sentParts().get(1).asInputImage().imageUrlOrThrow()).isEqualTo("data:image/png;base64,AQID");
 
 		var hosted = new Media(MimeTypeUtils.IMAGE_JPEG, URI.create("https://example.com/shot.jpg"));
 		assertThatThrownBy(() -> model().call(DecisionInput.content(TextPart.of("x"), MediaPart.of(hosted)),
@@ -420,7 +420,7 @@ class OpenAiDecisionModelTests {
 			.question("q", YesNoQuestion.of("?"))
 			.options(DecisionOptions.builder().model("runtime-model").build())
 			.build());
-		assertThat(sentParams().model()).isEqualTo("runtime-model");
+		assertThat(sentParams().modelOrThrow()).isEqualTo("runtime-model");
 		assertThat(sentParams().safetyIdentifier()).contains("user-1");
 
 		model.call(DecisionPrompt.builder()
@@ -428,7 +428,7 @@ class OpenAiDecisionModelTests {
 			.question("q", YesNoQuestion.of("?"))
 			.options(OpenAiDecisionOptions.builder().safetyIdentifier("user-2").build())
 			.build());
-		assertThat(sentParams().model()).isEqualTo("default-model");
+		assertThat(sentParams().modelOrThrow()).isEqualTo("default-model");
 		assertThat(sentParams().safetyIdentifier()).contains("user-2");
 	}
 
@@ -548,9 +548,9 @@ class OpenAiDecisionModelTests {
 	}
 
 	private List<DecisionInputPart> sentParts() {
-		var items = sentParams().input().asDecisionInputItems();
+		var items = sentParams().inputOrThrow().asDecisionInputItems();
 		assertThat(items).hasSize(1);
-		return items.get(0).asDecisionInputMessage().asUser().content().asParts();
+		return items.get(0).asDecisionInputMessage().asUser().contentOrThrow().asParts();
 	}
 
 	private static Decision yesNoResponse() {

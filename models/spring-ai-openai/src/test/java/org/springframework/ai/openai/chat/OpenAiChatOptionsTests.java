@@ -708,8 +708,8 @@ public class OpenAiChatOptionsTests extends AbstractChatOptionsTests<OpenAiChatO
 					OpenAiChatOptions.AudioParameters.Voice.SHIMMER,
 					OpenAiChatOptions.AudioParameters.AudioResponseFormat.MP3);
 			ChatCompletionAudioParam audioParam = audioParameters.toChatCompletionAudioParam();
-			assertThat(audioParam.voice().asString()).isEqualTo("shimmer");
-			assertThat(audioParam.format().asString()).isEqualTo("mp3");
+			assertThat(audioParam.voiceOrThrow().asString()).isEqualTo("shimmer");
+			assertThat(audioParam.formatOrThrow().asString()).isEqualTo("mp3");
 		}
 		finally {
 			Locale.setDefault(defaultLocale);

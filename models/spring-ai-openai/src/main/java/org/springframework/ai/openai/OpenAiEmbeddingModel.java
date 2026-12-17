@@ -272,16 +272,16 @@ public class OpenAiEmbeddingModel extends AbstractEmbeddingModel {
 
 	private EmbeddingResponse generateEmbeddingResponse(CreateEmbeddingResponse response) {
 
-		List<Embedding> data = generateEmbeddingList(response.data());
+		List<Embedding> data = generateEmbeddingList(response.dataOrThrow());
 		EmbeddingResponseMetadata metadata = new EmbeddingResponseMetadata();
-		metadata.setModel(response.model());
-		metadata.setUsage(getDefaultUsage(response.usage()));
+		metadata.setModel(response.modelOrThrow());
+		metadata.setUsage(getDefaultUsage(response.usageOrThrow()));
 		return new EmbeddingResponse(data, metadata);
 	}
 
 	private DefaultUsage getDefaultUsage(CreateEmbeddingResponse.Usage nativeUsage) {
-		return new DefaultUsage(toIntTokenCount("promptTokens", nativeUsage.promptTokens()), 0,
-				toIntTokenCount("totalTokens", nativeUsage.totalTokens()), nativeUsage);
+		return new DefaultUsage(toIntTokenCount("promptTokens", nativeUsage.promptTokensOrThrow()), 0,
+				toIntTokenCount("totalTokens", nativeUsage.totalTokensOrThrow()), nativeUsage);
 	}
 
 	/**
@@ -310,7 +310,7 @@ public class OpenAiEmbeddingModel extends AbstractEmbeddingModel {
 		List<Embedding> data = new ArrayList<>();
 		for (int i = 0; i < nativeData.size(); i++) {
 			com.openai.models.embeddings.Embedding nativeDatum = nativeData.get(i);
-			List<Float> nativeDatumEmbedding = nativeDatum.embedding();
+			List<Float> nativeDatumEmbedding = nativeDatum.embeddingOrThrow();
 			long nativeIndex = resolveIndex(nativeDatum, i);
 			Embedding embedding = new Embedding(EmbeddingUtils.toPrimitive(nativeDatumEmbedding),
 					Math.toIntExact(nativeIndex));
