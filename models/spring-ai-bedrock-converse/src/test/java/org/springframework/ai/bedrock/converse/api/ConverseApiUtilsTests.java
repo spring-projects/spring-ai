@@ -19,6 +19,7 @@ package org.springframework.ai.bedrock.converse.api;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -40,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
  * object that serializes to valid JSON, so that arguments containing control characters
  * (such as newlines) survive the strict JSON parsing performed on tool-call arguments.
  * This is the inverse of {@link ConverseApiUtils#convertObjectToDocument(Object)}.
+ * @author Vinay Reddy Kalluri
  */
 class ConverseApiUtilsTests {
 
@@ -112,6 +114,31 @@ class ConverseApiUtilsTests {
 		Document level2List = document.asMap().get("level1").asMap().get("level2");
 		assertThat(level2List.isList()).isTrue();
 		assertThat(level2List.asList().get(0).asMap().get("level3")).isEqualTo(Document.fromString("value"));
+	}
+
+	/**
+	 * The properties of a tool's input schema must reach Bedrock in their declared order,
+	 * at the top level and inside a nested object: prompting techniques that ask the
+	 * model to fill reasoning fields before a decision field depend on the order the
+	 * schema presents them in. See gh-6696.
+	 */
+	@Test
+	void preservesPropertyOrderOfToolInputSchema() {
+		Map<String, Object> properties = new LinkedHashMap<>();
+		properties.put("evidenceText", Map.of("type", "string"));
+		properties.put("justification", Map.of("type", "string"));
+		properties.put("valid", Map.of("type", "boolean"));
+		Map<String, Object> inputSchema = new LinkedHashMap<>();
+		inputSchema.put("type", "object");
+		inputSchema.put("description", "Validate a claim against its evidence.");
+		inputSchema.put("properties", properties);
+		inputSchema.put("required", List.of("evidenceText", "justification", "valid"));
+
+		Document document = ConverseApiUtils.convertObjectToDocument(inputSchema);
+
+		assertThat(document.asMap().keySet()).containsExactly("type", "description", "properties", "required");
+		assertThat(document.asMap().get("properties").asMap().keySet()).containsExactly("evidenceText", "justification",
+				"valid");
 	}
 
 	@Test
