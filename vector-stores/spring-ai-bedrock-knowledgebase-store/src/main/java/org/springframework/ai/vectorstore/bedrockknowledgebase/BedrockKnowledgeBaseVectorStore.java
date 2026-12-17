@@ -17,6 +17,7 @@
 package org.springframework.ai.vectorstore.bedrockknowledgebase;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -75,6 +76,8 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 
 	private final @Nullable String rerankingModelArn;
 
+	private final ScoreMetric scoreMetric;
+
 	private final BedrockKnowledgeBaseFilterExpressionConverter filterConverter;
 
 	private BedrockKnowledgeBaseVectorStore(final Builder builder) {
@@ -84,6 +87,7 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 		this.defaultSimilarityThreshold = builder.similarityThreshold;
 		this.searchType = builder.searchType;
 		this.rerankingModelArn = builder.rerankingModelArn;
+		this.scoreMetric = builder.scoreMetric;
 		this.filterConverter = builder.filterConverter != null ? builder.filterConverter
 				: new BedrockKnowledgeBaseFilterExpressionConverter();
 	}
@@ -136,14 +140,19 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 
 			List<Document> pageDocuments = response.retrievalResults()
 				.stream()
-				.filter(r -> r.score() != null && r.score() >= threshold)
 				.map(this::toDocument)
+				.filter(d -> d.getScore() != null && d.getScore() >= threshold)
 				.toList();
 
 			allDocuments.addAll(pageDocuments);
 			nextToken = response.nextToken();
 		}
 		while (nextToken != null && allDocuments.size() < topK);
+
+		if (this.scoreMetric == ScoreMetric.DISTANCE) {
+			allDocuments
+				.sort(Comparator.comparing(Document::getScore, Comparator.nullsLast(Comparator.reverseOrder())));
+		}
 
 		if (allDocuments.size() > topK) {
 			allDocuments = allDocuments.subList(0, topK);
@@ -199,7 +208,13 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 		Double score = result.score();
 
 		if (score != null) {
-			metadata.put(DocumentMetadata.DISTANCE.value(), 1.0 - score);
+			if (this.scoreMetric == ScoreMetric.DISTANCE) {
+				metadata.put(DocumentMetadata.DISTANCE.value(), score);
+				score = 1.0 - score;
+			}
+			else {
+				metadata.put(DocumentMetadata.DISTANCE.value(), 1.0 - score);
+			}
 		}
 		else {
 			score = 0.0;
@@ -322,6 +337,26 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 	}
 
 	/**
+	 * How the {@code score} returned by the Retrieve API is interpreted.
+	 *
+	 * @since 2.1.1
+	 */
+	public enum ScoreMetric {
+
+		/**
+		 * The score is a similarity: higher means a better match.
+		 */
+		SIMILARITY,
+
+		/**
+		 * The score is a cosine distance: lower means a better match. Scores are
+		 * converted to {@code 1 - score} and results are ordered nearest first.
+		 */
+		DISTANCE
+
+	}
+
+	/**
 	 * Builder for {@link BedrockKnowledgeBaseVectorStore}.
 	 */
 	public static final class Builder {
@@ -337,6 +372,8 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 		private @Nullable SearchType searchType;
 
 		private @Nullable String rerankingModelArn;
+
+		private ScoreMetric scoreMetric = ScoreMetric.SIMILARITY;
 
 		private @Nullable BedrockKnowledgeBaseFilterExpressionConverter filterConverter;
 
@@ -387,6 +424,20 @@ public final class BedrockKnowledgeBaseVectorStore implements VectorStore {
 		 */
 		public Builder rerankingModelArn(@Nullable final String modelArn) {
 			this.rerankingModelArn = modelArn;
+			return this;
+		}
+
+		/**
+		 * Sets how the score returned by the Retrieve API is interpreted. Use
+		 * {@link ScoreMetric#DISTANCE} for Knowledge Bases whose storage returns a cosine
+		 * distance, such as Aurora PostgreSQL.
+		 * @param scoreMetric SIMILARITY (default) or DISTANCE
+		 * @return this builder
+		 * @since 2.1.1
+		 */
+		public Builder scoreMetric(final ScoreMetric scoreMetric) {
+			Assert.notNull(scoreMetric, "scoreMetric must not be null");
+			this.scoreMetric = scoreMetric;
 			return this;
 		}
 

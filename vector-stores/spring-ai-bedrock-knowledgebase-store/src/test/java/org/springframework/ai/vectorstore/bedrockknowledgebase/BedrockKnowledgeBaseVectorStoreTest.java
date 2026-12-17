@@ -543,6 +543,76 @@ class BedrockKnowledgeBaseVectorStoreTest {
 	}
 
 	@Nested
+	@DisplayName("Score Metric Tests")
+	class ScoreMetricTests {
+
+		private BedrockKnowledgeBaseVectorStore distanceStore(double threshold) {
+			return BedrockKnowledgeBaseVectorStore
+				.builder(BedrockKnowledgeBaseVectorStoreTest.this.mockClient, TEST_KB_ID)
+				.scoreMetric(BedrockKnowledgeBaseVectorStore.ScoreMetric.DISTANCE)
+				.similarityThreshold(threshold)
+				.build();
+		}
+
+		@Test
+		void shouldKeepNearestResultsWhenScoreIsDistance() {
+			RetrieveResponse response = createRetrieveResponse(createResult("Unrelated", 0.7316, null),
+					createResult("Relevant", 0.3987, null), createResult("Direct answer", 0.3107, null));
+			when(BedrockKnowledgeBaseVectorStoreTest.this.mockClient.retrieve(any(RetrieveRequest.class)))
+				.thenReturn(response);
+
+			List<Document> results = distanceStore(0.5)
+				.similaritySearch(SearchRequest.builder().query("test").similarityThreshold(0.5).build());
+
+			assertThat(results).extracting(Document::getText).containsExactly("Direct answer", "Relevant");
+		}
+
+		@Test
+		void shouldConvertDistanceToSimilarityScore() {
+			RetrieveResponse response = createRetrieveResponse(createResult("Direct answer", 0.3107, null));
+			when(BedrockKnowledgeBaseVectorStoreTest.this.mockClient.retrieve(any(RetrieveRequest.class)))
+				.thenReturn(response);
+
+			List<Document> results = distanceStore(0.0).similaritySearch(SearchRequest.builder().query("test").build());
+
+			assertThat(results).hasSize(1);
+			assertThat(results.get(0).getScore()).isCloseTo(0.6893, within(1e-9));
+			assertThat((Double) results.get(0).getMetadata().get(DocumentMetadata.DISTANCE.value())).isCloseTo(0.3107,
+					within(1e-9));
+		}
+
+		@Test
+		void shouldOrderNearestFirstAcrossPagesWhenScoreIsDistance() {
+			RetrieveResponse page1 = RetrieveResponse.builder()
+				.retrievalResults(List.of(createResult("Far", 0.8, null), createResult("Mid", 0.5, null)))
+				.nextToken("token")
+				.build();
+			RetrieveResponse page2 = createRetrieveResponse(createResult("Near", 0.1, null));
+			when(BedrockKnowledgeBaseVectorStoreTest.this.mockClient.retrieve(any(RetrieveRequest.class)))
+				.thenReturn(page1, page2);
+
+			List<Document> results = distanceStore(0.0)
+				.similaritySearch(SearchRequest.builder().query("test").topK(5).similarityThreshold(0.0).build());
+
+			assertThat(results).extracting(Document::getText).containsExactly("Near", "Mid", "Far");
+		}
+
+		@Test
+		void shouldKeepDefaultSimilarityBehaviourByDefault() {
+			RetrieveResponse response = createRetrieveResponse(createResult("High", 0.85, null),
+					createResult("Low", 0.5, null));
+			when(BedrockKnowledgeBaseVectorStoreTest.this.mockClient.retrieve(any(RetrieveRequest.class)))
+				.thenReturn(response);
+
+			List<Document> results = BedrockKnowledgeBaseVectorStoreTest.this.vectorStore
+				.similaritySearch(SearchRequest.builder().query("test").similarityThreshold(0.7).build());
+
+			assertThat(results).extracting(Document::getText).containsExactly("High");
+		}
+
+	}
+
+	@Nested
 	@DisplayName("Search Type Tests")
 	class SearchTypeTests {
 
