@@ -79,8 +79,9 @@ class RelevancyEvaluatorTests {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "yes", " yes", "yes ", " yes ", "YES", " YES\n", "\tYes\t" })
-	void whenEvaluationResponseIsYesWithWhitespaceThenPass(String response) {
+	@ValueSource(strings = { "yes", " yes", "yes ", " yes ", "YES", " YES\n", "\tYes\t", "Yes.", "**Yes**",
+				"Yes\n\nThe claim is supported by the document.", "yes and more", "Answer: YES" })
+	void whenEvaluationResponseIsYesVerdictThenPass(String response) {
 		given(this.chatModel.call(this.promptCaptor.capture()))
 			.willReturn(new ChatResponse(List.of(new Generation(new AssistantMessage(response)))));
 		given(this.chatModel.getOptions()).willReturn(ChatOptions.builder().build());
@@ -93,7 +94,7 @@ class RelevancyEvaluatorTests {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "no", " no ", "yes and more", "maybe" })
+	@ValueSource(strings = { "no", " no ", "No.", "No, the claim does not say yes", "Answer: NO", "maybe", "" })
 	void whenEvaluationResponseIsNotYesThenFail(String response) {
 		given(this.chatModel.call(this.promptCaptor.capture()))
 			.willReturn(new ChatResponse(List.of(new Generation(new AssistantMessage(response)))));
