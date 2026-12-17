@@ -58,11 +58,11 @@ class DiarizedJsonMisclassificationRecoveryTests {
 		assertThat(recovered.segments()).hasSize(2);
 
 		TranscriptionDiarizedSegment first = recovered.segments().get(0);
-		assertThat(first.id()).isEqualTo("seg_0");
-		assertThat(first.speaker()).isEqualTo("A");
-		assertThat(first.start()).isEqualTo(0.0);
-		assertThat(first.end()).isEqualTo(2.1, Offset.offset(0.001));
-		assertThat(first.text()).isEqualTo("And so, my fellow Americans,");
+		assertThat(first.idOrThrow()).isEqualTo("seg_0");
+		assertThat(first.speakerOrThrow()).isEqualTo("A");
+		assertThat(first.startOrThrow()).isEqualTo(0.0);
+		assertThat(first.endOrThrow()).isEqualTo(2.1, Offset.offset(0.001));
+		assertThat(first.textOrThrow()).isEqualTo("And so, my fellow Americans,");
 
 		assertThat(recovered.usage()).isNotNull();
 		assertThat(recovered.usage()).containsEntry("total_tokens", 432);
@@ -135,11 +135,11 @@ class DiarizedJsonMisclassificationRecoveryTests {
 		assertThat(recovered.text()).isEqualTo("And so, ask not.");
 		assertThat(recovered.segments()).hasSize(2);
 		TranscriptionDiarizedSegment first = recovered.segments().get(0);
-		assertThat(first.id()).isEqualTo("seg_0");
-		assertThat(first.speaker()).isEqualTo("A");
-		assertThat((double) first.start()).isEqualTo(0.0, Offset.offset(0.001));
-		assertThat((double) first.end()).isEqualTo(2.1, Offset.offset(0.001));
-		assertThat(first.text()).isEqualTo("And so,");
+		assertThat(first.idOrThrow()).isEqualTo("seg_0");
+		assertThat(first.speakerOrThrow()).isEqualTo("A");
+		assertThat((double) first.startOrThrow()).isEqualTo(0.0, Offset.offset(0.001));
+		assertThat((double) first.endOrThrow()).isEqualTo(2.1, Offset.offset(0.001));
+		assertThat(first.textOrThrow()).isEqualTo("And so,");
 	}
 
 	@Test

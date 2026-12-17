@@ -499,7 +499,7 @@ final class ResponsesItemMapper {
 	// ---------- inbound: Response -> ChatResponse ----------
 
 	static Generation toGeneration(Response response) {
-		return toGeneration(response, response.output());
+		return toGeneration(response, response.outputOrThrow());
 	}
 
 	/**
@@ -569,11 +569,11 @@ final class ResponsesItemMapper {
 			Optional<ResponseReasoningItem> reasoningItem = item.reasoning();
 
 			if (message.isPresent()) {
-				for (ResponseOutputMessage.Content content : message.get().content()) {
+				for (ResponseOutputMessage.Content content : message.get().contentOrThrow()) {
 					content.outputText()
-						.ifPresent(outputText -> outputText.annotations()
+						.ifPresent(outputText -> outputText.annotationsOrThrow()
 							.forEach(annotation -> annotations.add(toMap(annotation))));
-					content.refusal().ifPresent(value -> refusal.append(value.refusal()));
+					content.refusal().ifPresent(value -> refusal.append(value.refusalOrThrow()));
 				}
 			}
 			else if (reasoningItem.isPresent()) {
@@ -623,10 +623,11 @@ final class ResponsesItemMapper {
 	 */
 	static TextPart textPart(ResponseOutputMessage message) {
 		StringBuilder text = new StringBuilder();
-		message.content().forEach(content -> content.outputText().ifPresent(value -> text.append(value.text())));
+		message.contentOrThrow()
+			.forEach(content -> content.outputText().ifPresent(value -> text.append(value.textOrThrow())));
 		Map<String, String> attributes = new LinkedHashMap<>();
-		attributes.put(OpenAiResponsesMetadata.ITEM_ID_ATTRIBUTE, message.id());
-		attributes.put(OpenAiResponsesMetadata.ITEM_STATUS_ATTRIBUTE, message.status().asString());
+		attributes.put(OpenAiResponsesMetadata.ITEM_ID_ATTRIBUTE, message.idOrThrow());
+		attributes.put(OpenAiResponsesMetadata.ITEM_STATUS_ATTRIBUTE, message.statusOrThrow().asString());
 		message.phase().ifPresent(phase -> attributes.put(OpenAiResponsesMetadata.PHASE_ATTRIBUTE, phase.asString()));
 		return new TextPart(text.toString(), null, attributes);
 	}
@@ -638,10 +639,11 @@ final class ResponsesItemMapper {
 	static ReasoningPart reasoningPart(ResponseReasoningItem item) {
 		// Joined with nothing: reasoning text streams as one run with no index to
 		// separate on, and both paths have to produce the same text.
-		String text = join(item.content().orElse(List.of()).stream().map(ResponseReasoningItem.Content::text), "");
+		String text = join(item.content().orElse(List.of()).stream().map(ResponseReasoningItem.Content::textOrThrow),
+				"");
 		String summary = summaryText(item);
 		Map<String, String> attributes = new LinkedHashMap<>();
-		attributes.put(OpenAiResponsesMetadata.ITEM_ID_ATTRIBUTE, item.id());
+		attributes.put(OpenAiResponsesMetadata.ITEM_ID_ATTRIBUTE, item.idOrThrow());
 		item.status()
 			.ifPresent(status -> attributes.put(OpenAiResponsesMetadata.ITEM_STATUS_ATTRIBUTE, status.asString()));
 		OpaquePayload payload = item.encryptedContent()
@@ -658,7 +660,8 @@ final class ResponsesItemMapper {
 		call.id().ifPresent(id -> attributes.put(OpenAiResponsesMetadata.ITEM_ID_ATTRIBUTE, id));
 		call.status()
 			.ifPresent(status -> attributes.put(OpenAiResponsesMetadata.ITEM_STATUS_ATTRIBUTE, status.asString()));
-		return new ToolCallPart(new ToolCall(call.callId(), "function", call.name(), call.arguments()), null,
+		return new ToolCallPart(
+				new ToolCall(call.callIdOrThrow(), "function", call.nameOrThrow(), call.argumentsOrThrow()), null,
 				attributes);
 	}
 
@@ -685,8 +688,10 @@ final class ResponsesItemMapper {
 	 * have.
 	 */
 	private static @Nullable String summaryText(ResponseReasoningItem item) {
-		return join(item.summary().stream().map(ResponseReasoningItem.Summary::text).filter(StringUtils::hasLength),
-				REASONING_SUMMARY_ENTRY_SEPARATOR);
+		return join(item.summaryOrThrow()
+			.stream()
+			.map(ResponseReasoningItem.Summary::textOrThrow)
+			.filter(StringUtils::hasLength), REASONING_SUMMARY_ENTRY_SEPARATOR);
 	}
 
 	private static @Nullable String join(Stream<String> texts, String separator) {
@@ -739,7 +744,7 @@ final class ResponsesItemMapper {
 		return Media.builder()
 			.mimeType(imageMimeType(call))
 			.data(new ByteArrayResource(Base64.getDecoder().decode(base64Result)))
-			.id(call.id())
+			.id(call.idOrThrow())
 			.build();
 	}
 
@@ -813,19 +818,16 @@ final class ResponsesItemMapper {
 
 	static Usage toUsage(Response response) {
 		return response.usage().<Usage>map(usage -> {
-			// Read through the raw fields rather than the typed accessors, all the way up
-			// to the details object itself: every typed accessor here is a required field
-			// that throws when absent, and an OpenAI-compatible backend may omit the
-			// whole
-			// input_tokens_details object rather than just a token-details field of it.
+			// Some compatible backends omit the entire input_tokens_details object
+			// or supply only one of the token counts.
 			var details = usage._inputTokensDetails().asKnown().orElse(null);
 			Long cacheRead = (details != null) ? optionalLong(details._cachedTokens()) : null;
 			Long cacheWrite = (details != null) ? optionalLong(details._cacheWriteTokens()) : null;
 			// Reasoning tokens are only reachable through the native usage object: the
 			// portable Usage type has no field for them.
-			return new DefaultUsage(toIntTokenCount("inputTokens", usage.inputTokens()),
-					toIntTokenCount("outputTokens", usage.outputTokens()),
-					toIntTokenCount("totalTokens", usage.totalTokens()), usage, cacheRead, cacheWrite);
+			return new DefaultUsage(toIntTokenCount("inputTokens", usage.inputTokensOrThrow()),
+					toIntTokenCount("outputTokens", usage.outputTokensOrThrow()),
+					toIntTokenCount("totalTokens", usage.totalTokensOrThrow()), usage, cacheRead, cacheWrite);
 		}).orElseGet(EmptyUsage::new);
 	}
 
@@ -835,10 +837,10 @@ final class ResponsesItemMapper {
 
 	static ChatResponseMetadata toResponseMetadata(Response response, Usage usage) {
 		ChatResponseMetadata.Builder metadata = ChatResponseMetadata.builder()
-			.id(response.id())
-			.model(fields(response.model()).asString().orElse(""))
+			.id(response.idOrThrow())
+			.model(fields(response.modelOrThrow()).asString().orElse(""))
 			.usage(usage)
-			.keyValue(OpenAiResponsesMetadata.CREATED_AT, (long) response.createdAt())
+			.keyValue(OpenAiResponsesMetadata.CREATED_AT, (long) response.createdAtOrThrow())
 			.keyValue(OpenAiResponsesMetadata.STATUS, response.status().map(ResponseStatus::asString).orElse(""));
 		response.incompleteDetails()
 			.flatMap(Response.IncompleteDetails::reason)
@@ -851,8 +853,8 @@ final class ResponsesItemMapper {
 	 * complete. Never swallowed: the caller raises this.
 	 */
 	static OpenAiResponsesException failure(Response response) {
-		return new OpenAiResponsesException(response.error().map(error -> error.code().asString()).orElse(null),
-				response.error().map(ResponseError::message).orElse("The OpenAI response failed"));
+		return new OpenAiResponsesException(response.error().map(error -> error.codeOrThrow().asString()).orElse(null),
+				response.error().map(ResponseError::messageOrThrow).orElse("The OpenAI response failed"));
 	}
 
 	/**

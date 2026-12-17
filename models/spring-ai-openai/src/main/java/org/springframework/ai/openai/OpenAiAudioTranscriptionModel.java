@@ -339,13 +339,13 @@ public final class OpenAiAudioTranscriptionModel implements TranscriptionModel {
 
 	private static String extractText(TranscriptionCreateResponse response) {
 		if (response.isTranscription()) {
-			return response.asTranscription().text();
+			return response.asTranscription().textOrThrow();
 		}
 		if (response.isVerbose()) {
-			return response.asVerbose().text();
+			return response.asVerbose().textOrThrow();
 		}
 		if (response.isDiarized()) {
-			return response.asDiarized().text();
+			return response.asDiarized().textOrThrow();
 		}
 		return "";
 	}
@@ -353,7 +353,7 @@ public final class OpenAiAudioTranscriptionModel implements TranscriptionModel {
 	private static AudioTranscriptionResponseMetadata buildMetadata(TranscriptionCreateResponse response) {
 		if (response.isVerbose()) {
 			TranscriptionVerbose verbose = response.asVerbose();
-			return new OpenAiAudioTranscriptionResponseMetadata(verbose.duration(), verbose.language(),
+			return new OpenAiAudioTranscriptionResponseMetadata(verbose.durationOrThrow(), verbose.languageOrThrow(),
 					verbose.usage().orElse(null), verbose.segments().orElse(null), verbose.words().orElse(null));
 		}
 		if (response.isDiarized()) {
@@ -377,10 +377,10 @@ public final class OpenAiAudioTranscriptionModel implements TranscriptionModel {
 
 	private static String extractStreamEventText(TranscriptionStreamEvent event) {
 		if (event.isTranscriptTextDelta()) {
-			return event.asTranscriptTextDelta().delta();
+			return event.asTranscriptTextDelta().deltaOrThrow();
 		}
 		if (event.isTranscriptTextSegment()) {
-			return event.asTranscriptTextSegment().text();
+			return event.asTranscriptTextSegment().textOrThrow();
 		}
 		return "";
 	}

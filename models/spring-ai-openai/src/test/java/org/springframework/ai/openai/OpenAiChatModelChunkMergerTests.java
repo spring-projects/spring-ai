@@ -49,7 +49,7 @@ class OpenAiChatModelChunkMergerTests {
 					chunk(null, toolCallDelta(0, null, null, "{\"city\": ")),
 					chunk(null, toolCallDelta(0, null, null, "\"Seoul\"}")), finishChunk()));
 
-		List<ToolCall> toolCalls = merged.choices().get(0).delta().toolCalls().orElseThrow();
+		List<ToolCall> toolCalls = merged.choicesOrThrow().get(0).deltaOrThrow().toolCalls().orElseThrow();
 		assertThat(toolCalls).hasSize(1);
 		assertThat(toolCalls.get(0).id()).contains("call_1");
 		assertThat(toolCalls.get(0).function().orElseThrow().name()).contains("get_weather");
@@ -63,25 +63,25 @@ class OpenAiChatModelChunkMergerTests {
 					chunk(null, toolCallDelta(0, "", "", "{\"options\": [\"a\"")),
 					chunk(null, toolCallDelta(0, "", "", ", \"b\"]}")), finishChunk()));
 
-		assertThat(merged.choices().get(0).finishReason()).contains(FinishReason.TOOL_CALLS);
-		List<ToolCall> toolCalls = merged.choices().get(0).delta().toolCalls().orElseThrow();
+		assertThat(merged.choicesOrThrow().get(0).finishReason()).contains(FinishReason.TOOL_CALLS);
+		List<ToolCall> toolCalls = merged.choicesOrThrow().get(0).deltaOrThrow().toolCalls().orElseThrow();
 		assertThat(toolCalls).hasSize(1);
 		assertThat(toolCalls.get(0).id()).contains("call_1d70a7ee");
 		assertThat(toolCalls.get(0).function().orElseThrow().name()).contains("show_options");
 		assertThat(toolCalls.get(0).function().orElseThrow().arguments()).contains("{\"options\": [\"a\", \"b\"]}");
 
 		ChatCompletion completion = OpenAiChatModel.ChunkMerger.chunkToChatCompletion(merged);
-		ChatCompletionMessageFunctionToolCall functionToolCall = completion.choices()
+		ChatCompletionMessageFunctionToolCall functionToolCall = completion.choicesOrThrow()
 			.get(0)
-			.message()
+			.messageOrThrow()
 			.toolCalls()
 			.orElseThrow()
 			.get(0)
 			.function()
 			.orElseThrow();
-		assertThat(functionToolCall.id()).isEqualTo("call_1d70a7ee");
-		assertThat(functionToolCall.function().name()).isEqualTo("show_options");
-		assertThat(functionToolCall.function().arguments()).isEqualTo("{\"options\": [\"a\", \"b\"]}");
+		assertThat(functionToolCall.idOrThrow()).isEqualTo("call_1d70a7ee");
+		assertThat(functionToolCall.functionOrThrow().nameOrThrow()).isEqualTo("show_options");
+		assertThat(functionToolCall.functionOrThrow().argumentsOrThrow()).isEqualTo("{\"options\": [\"a\", \"b\"]}");
 	}
 
 	@Test
@@ -92,7 +92,7 @@ class OpenAiChatModelChunkMergerTests {
 					chunk(null, toolCallDelta(0, null, null, "{\"a\": 1}")),
 					chunk(null, toolCallDelta(1, null, null, "{\"b\": 2}")), finishChunk()));
 
-		List<ToolCall> toolCalls = merged.choices().get(0).delta().toolCalls().orElseThrow();
+		List<ToolCall> toolCalls = merged.choicesOrThrow().get(0).deltaOrThrow().toolCalls().orElseThrow();
 		assertThat(toolCalls).hasSize(2);
 		assertThat(toolCalls.get(0).id()).contains("call_a");
 		assertThat(toolCalls.get(0).function().orElseThrow().arguments()).contains("{\"a\": 1}");
@@ -107,7 +107,7 @@ class OpenAiChatModelChunkMergerTests {
 				chunk(null, toolCallDelta(0, null, null, "{\"a\": 1}"), toolCallDelta(1, null, null, "{\"b\": 2}")),
 				finishChunk()));
 
-		List<ToolCall> toolCalls = merged.choices().get(0).delta().toolCalls().orElseThrow();
+		List<ToolCall> toolCalls = merged.choicesOrThrow().get(0).deltaOrThrow().toolCalls().orElseThrow();
 		assertThat(toolCalls).hasSize(2);
 		assertThat(toolCalls.get(0).function().orElseThrow().name()).contains("tool_a");
 		assertThat(toolCalls.get(0).function().orElseThrow().arguments()).contains("{\"a\": 1}");
@@ -158,17 +158,17 @@ class OpenAiChatModelChunkMergerTests {
 
 		ChatCompletion completion = OpenAiChatModel.ChunkMerger.chunkToChatCompletion(chunk);
 
-		ChatCompletionMessageFunctionToolCall functionToolCall = completion.choices()
+		ChatCompletionMessageFunctionToolCall functionToolCall = completion.choicesOrThrow()
 			.get(0)
-			.message()
+			.messageOrThrow()
 			.toolCalls()
 			.orElseThrow()
 			.get(0)
 			.function()
 			.orElseThrow();
-		assertThat(functionToolCall.id()).isEqualTo("call_1");
-		assertThat(functionToolCall.function().name()).isEqualTo("get_weather");
-		assertThat(functionToolCall.function().arguments()).isEmpty();
+		assertThat(functionToolCall.idOrThrow()).isEqualTo("call_1");
+		assertThat(functionToolCall.functionOrThrow().nameOrThrow()).isEqualTo("get_weather");
+		assertThat(functionToolCall.functionOrThrow().argumentsOrThrow()).isEmpty();
 	}
 
 	private static ChatCompletionChunk chunk(@Nullable FinishReason finishReason, ToolCall... toolCalls) {

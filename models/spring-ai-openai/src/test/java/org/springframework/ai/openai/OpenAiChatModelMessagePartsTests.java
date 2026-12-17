@@ -231,7 +231,7 @@ class OpenAiChatModelMessagePartsTests {
 
 		assertThat(toolCalls).hasSize(2);
 		assertThat(extraContent(toolCalls.get(0))).containsEntry("google", Map.of("thought_signature", "sig-1"));
-		assertThat(toolCalls.get(1).asFunction()._additionalProperties()).doesNotContainKey("extra_content");
+		assertThat(toolCalls.get(1).asFunction()._allProperties()).doesNotContainKey("extra_content");
 	}
 
 	@Test
@@ -261,8 +261,8 @@ class OpenAiChatModelMessagePartsTests {
 			.orElseThrow();
 
 		assertThat(toolCalls).hasSize(1);
-		assertThat(toolCalls.get(0).asFunction().id()).isEqualTo("call_1");
-		assertThat(toolCalls.get(0).asFunction()._additionalProperties()).isEmpty();
+		assertThat(toolCalls.get(0).asFunction().idOrThrow()).isEqualTo("call_1");
+		assertThat(toolCalls.get(0).asFunction()._allProperties()).containsOnlyKeys("id", "type", "function");
 	}
 
 	@Test
@@ -277,7 +277,7 @@ class OpenAiChatModelMessagePartsTests {
 		ChatCompletionAssistantMessageParam param = assistantParam(chatModel("deepseek-reasoner"), assistant);
 
 		// The parts win over the legacy metadata key
-		assertThat(param._additionalProperties()).containsEntry("reasoning_content", JsonValue.from("25 * 4 = 100."));
+		assertThat(param._allProperties()).containsEntry("reasoning_content", JsonValue.from("25 * 4 = 100."));
 		assertThat(param.content().orElseThrow().asText()).isEqualTo("100");
 	}
 
@@ -295,7 +295,7 @@ class OpenAiChatModelMessagePartsTests {
 
 		ChatCompletionAssistantMessageParam param = assistantParam(chatModel, assistant);
 
-		assertThat(param._additionalProperties()).doesNotContainKey("reasoning_content");
+		assertThat(param._allProperties()).doesNotContainKey("reasoning_content");
 		assertThat(param.content().orElseThrow().asText()).isEqualTo("100");
 	}
 
@@ -308,7 +308,7 @@ class OpenAiChatModelMessagePartsTests {
 
 		ChatCompletionAssistantMessageParam param = assistantParam(chatModel("deepseek-reasoner"), assistant);
 
-		assertThat(param._additionalProperties()).containsEntry("reasoning_content", JsonValue.from("25 * 4 = 100."));
+		assertThat(param._allProperties()).containsEntry("reasoning_content", JsonValue.from("25 * 4 = 100."));
 	}
 
 	@Test
@@ -323,7 +323,7 @@ class OpenAiChatModelMessagePartsTests {
 		ChatCompletionAssistantMessageParam param = assistantParam(chatModel("deepseek-reasoner"), assistant);
 
 		// Nor is the legacy key read: the message has reasoning parts
-		assertThat(param._additionalProperties()).doesNotContainKey("reasoning_content");
+		assertThat(param._allProperties()).doesNotContainKey("reasoning_content");
 	}
 
 	@Test
@@ -338,7 +338,7 @@ class OpenAiChatModelMessagePartsTests {
 
 		ChatCompletionAssistantMessageParam param = assistantParam(chatModel("deepseek-reasoner"), assistant);
 
-		assertThat(param._additionalProperties()).doesNotContainKey("reasoning_content");
+		assertThat(param._allProperties()).doesNotContainKey("reasoning_content");
 	}
 
 	@Test
@@ -398,7 +398,8 @@ class OpenAiChatModelMessagePartsTests {
 			.orElseThrow();
 
 		assertThat(toolCalls).hasSize(1);
-		assertThat(toolCalls.get(0).asFunction().function().arguments()).isEqualTo("{\"city\":\"Seoul\"}");
+		assertThat(toolCalls.get(0).asFunction().functionOrThrow().argumentsOrThrow())
+			.isEqualTo("{\"city\":\"Seoul\"}");
 	}
 
 	// -- streaming --
@@ -476,7 +477,7 @@ class OpenAiChatModelMessagePartsTests {
 
 		// The aggregated turn replays reasoning, text and the signed tool call
 		ChatCompletionAssistantMessageParam param = assistantParam(chatModel("deepseek-reasoner"), aggregated);
-		assertThat(param._additionalProperties()).containsEntry("reasoning_content", JsonValue.from("Think first."));
+		assertThat(param._allProperties()).containsEntry("reasoning_content", JsonValue.from("Think first."));
 		assertThat(param.content().orElseThrow().asText()).isEqualTo("Let me check.");
 		assertThat(extraContent(param.toolCalls().orElseThrow().get(0))).containsEntry("google",
 				Map.of("thought_signature", "sig-1"));
@@ -756,7 +757,7 @@ class OpenAiChatModelMessagePartsTests {
 
 	@SuppressWarnings("unchecked")
 	private static Map<String, Object> extraContent(ChatCompletionMessageToolCall toolCall) {
-		return toolCall.asFunction()._additionalProperties().get("extra_content").convert(Map.class);
+		return toolCall.asFunction()._allProperties().get("extra_content").convert(Map.class);
 	}
 
 	@SuppressWarnings("unchecked")
@@ -798,7 +799,7 @@ class OpenAiChatModelMessagePartsTests {
 			AssistantMessage assistant, ToolResponseMessage toolResponse) {
 		Prompt prompt = new Prompt(List.<Message>of(new UserMessage("Weather?"), assistant, toolResponse),
 				chatModel.getOptions());
-		return chatModel.createRequest(prompt, false).messages();
+		return chatModel.createRequest(prompt, false).messagesOrThrow();
 	}
 
 	private Flux<ChatResponse> streamResponses(List<ChatCompletionChunk> chunks) {

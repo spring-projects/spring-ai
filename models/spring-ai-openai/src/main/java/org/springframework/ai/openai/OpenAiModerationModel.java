@@ -144,47 +144,47 @@ public final class OpenAiModerationModel implements ModerationModel {
 
 		List<ModerationResult> moderationResults = new ArrayList<>();
 
-		for (com.openai.models.moderations.Moderation result : response.results()) {
+		for (com.openai.models.moderations.Moderation result : response.resultsOrThrow()) {
 			Categories categories = Categories.builder()
-				.sexual(result.categories().sexual())
-				.hate(result.categories().hate())
-				.harassment(result.categories().harassment())
-				.selfHarm(result.categories().selfHarm())
-				.sexualMinors(result.categories().sexualMinors())
-				.hateThreatening(result.categories().hateThreatening())
-				.violenceGraphic(result.categories().violenceGraphic())
-				.selfHarmIntent(result.categories().selfHarmIntent())
-				.selfHarmInstructions(result.categories().selfHarmInstructions())
-				.harassmentThreatening(result.categories().harassmentThreatening())
-				.violence(result.categories().violence())
+				.sexual(result.categoriesOrThrow().sexualOrThrow())
+				.hate(result.categoriesOrThrow().hateOrThrow())
+				.harassment(result.categoriesOrThrow().harassmentOrThrow())
+				.selfHarm(result.categoriesOrThrow().selfHarmOrThrow())
+				.sexualMinors(result.categoriesOrThrow().sexualMinorsOrThrow())
+				.hateThreatening(result.categoriesOrThrow().hateThreateningOrThrow())
+				.violenceGraphic(result.categoriesOrThrow().violenceGraphicOrThrow())
+				.selfHarmIntent(result.categoriesOrThrow().selfHarmIntentOrThrow())
+				.selfHarmInstructions(result.categoriesOrThrow().selfHarmInstructionsOrThrow())
+				.harassmentThreatening(result.categoriesOrThrow().harassmentThreateningOrThrow())
+				.violence(result.categoriesOrThrow().violenceOrThrow())
 				.build();
 
 			CategoryScores categoryScores = CategoryScores.builder()
-				.hate(result.categoryScores().hate())
-				.hateThreatening(result.categoryScores().hateThreatening())
-				.harassment(result.categoryScores().harassment())
-				.harassmentThreatening(result.categoryScores().harassmentThreatening())
-				.selfHarm(result.categoryScores().selfHarm())
-				.selfHarmIntent(result.categoryScores().selfHarmIntent())
-				.selfHarmInstructions(result.categoryScores().selfHarmInstructions())
-				.sexual(result.categoryScores().sexual())
-				.sexualMinors(result.categoryScores().sexualMinors())
-				.violence(result.categoryScores().violence())
-				.violenceGraphic(result.categoryScores().violenceGraphic())
+				.hate(result.categoryScoresOrThrow().hateOrThrow())
+				.hateThreatening(result.categoryScoresOrThrow().hateThreateningOrThrow())
+				.harassment(result.categoryScoresOrThrow().harassmentOrThrow())
+				.harassmentThreatening(result.categoryScoresOrThrow().harassmentThreateningOrThrow())
+				.selfHarm(result.categoryScoresOrThrow().selfHarmOrThrow())
+				.selfHarmIntent(result.categoryScoresOrThrow().selfHarmIntentOrThrow())
+				.selfHarmInstructions(result.categoryScoresOrThrow().selfHarmInstructionsOrThrow())
+				.sexual(result.categoryScoresOrThrow().sexualOrThrow())
+				.sexualMinors(result.categoryScoresOrThrow().sexualMinorsOrThrow())
+				.violence(result.categoryScoresOrThrow().violenceOrThrow())
+				.violenceGraphic(result.categoryScoresOrThrow().violenceGraphicOrThrow())
 				.build();
 
 			ModerationResult moderationResult = ModerationResult.builder()
 				.categories(categories)
 				.categoryScores(categoryScores)
-				.flagged(result.flagged())
+				.flagged(result.flaggedOrThrow())
 				.build();
 
 			moderationResults.add(moderationResult);
 		}
 
 		Moderation moderation = Moderation.builder()
-			.id(response.id())
-			.model(response.model())
+			.id(response.idOrThrow())
+			.model(response.modelOrThrow())
 			.results(moderationResults)
 			.build();
 

@@ -295,10 +295,10 @@ final class OpenAiDecisionMapper {
 		DecisionResponse.Builder builder = DecisionResponse.builder(prompt)
 			.metadata(DecisionResponseMetadata.builder()
 				.id(requestId)
-				.model(decision.model())
-				.usage(usage(decision.usage()))
+				.model(decision.modelOrThrow())
+				.usage(usage(decision.usageOrThrow()))
 				.build());
-		List<Decision.Answer> answers = decision.answers();
+		List<Decision.Answer> answers = decision.answersOrThrow();
 		for (int i = 0; i < answers.size(); i++) {
 			Decision.Answer answer = answers.get(i);
 			String name = answerName(answer);
@@ -330,34 +330,35 @@ final class OpenAiDecisionMapper {
 
 	private static DecisionAnswer answer(Decision.Answer answer, @Nullable DecisionQuestion question) {
 		if (answer.isPredicate()) {
-			return YesNoAnswer.builder().probability(answer.asPredicate().probability()).build();
+			return YesNoAnswer.builder().probability(answer.asPredicate().probabilityOrThrow()).build();
 		}
 		if (answer.isChoice()) {
 			Decision.Answer.Choice choice = answer.asChoice();
 			Map<String, Double> probabilities = new LinkedHashMap<>();
-			choice.probabilities()
-				.forEach(probability -> probabilities.put(choiceValue(probability.value()), probability.probability()));
+			choice.probabilitiesOrThrow()
+				.forEach(probability -> probabilities.put(choiceValue(probability.valueOrThrow()),
+						probability.probabilityOrThrow()));
 			return ChoiceAnswer.builder()
-				.value(choiceValue(choice.choice()))
+				.value(choiceValue(choice.choiceOrThrow()))
 				.probabilities(probabilities)
-				.confidence(choice.confidence())
+				.confidence(choice.confidenceOrThrow())
 				.build();
 		}
 		if (answer.isScore()) {
 			Decision.Answer.Score score = answer.asScore();
 			int levels = question instanceof ScoreQuestion scoreQuestion ? scoreQuestion.getLevels().size()
-					: score.probabilities().size();
+					: score.probabilitiesOrThrow().size();
 			List<Double> probabilities = new ArrayList<>(Collections.nCopies(levels, 0.0));
-			for (Decision.Answer.Score.Probability probability : score.probabilities()) {
-				int level = (int) probability.value();
+			for (Decision.Answer.Score.Probability probability : score.probabilitiesOrThrow()) {
+				int level = (int) probability.valueOrThrow();
 				Assert.state(level >= 0 && level < levels,
 						() -> "The response reports a probability for level " + level + " of " + levels);
-				probabilities.set(level, probability.probability());
+				probabilities.set(level, probability.probabilityOrThrow());
 			}
 			return ScoreAnswer.builder()
-				.value(score.score())
+				.value(score.scoreOrThrow())
 				.probabilities(probabilities)
-				.confidence(score.confidence())
+				.confidence(score.confidenceOrThrow())
 				.build();
 		}
 		if (answer.isRefusal()) {
@@ -371,8 +372,9 @@ final class OpenAiDecisionMapper {
 	}
 
 	private static Usage usage(Decision.Usage usage) {
-		return new DefaultUsage((int) usage.inputTokens(), (int) usage.outputTokens(), (int) usage.totalTokens(), usage,
-				usage.inputTokensDetails().cachedTokens(), usage.inputTokensDetails().cacheWriteTokens());
+		return new DefaultUsage((int) usage.inputTokensOrThrow(), (int) usage.outputTokensOrThrow(),
+				(int) usage.totalTokensOrThrow(), usage, usage.inputTokensDetailsOrThrow().cachedTokensOrThrow(),
+				usage.inputTokensDetailsOrThrow().cacheWriteTokensOrThrow());
 	}
 
 }
