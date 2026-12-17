@@ -16,12 +16,18 @@
 
 package org.springframework.ai.session.advisor;
 
+import java.util.Set;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
+import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.session.DefaultSessionService;
+import org.springframework.ai.session.EventFilter;
 import org.springframework.ai.session.InMemorySessionRepository;
 import org.springframework.ai.session.SessionService;
 import org.springframework.ai.tool.function.FunctionToolCallback;
@@ -78,15 +84,47 @@ class SessionMemoryAdvisorToolLoopTests {
 				"call:c1", "result:c1", "Lisbon: sunny.", "And Porto?", "call:c2", "result:c2");
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void userOnlyFilterKeepsTheCurrentToolCallWithItsResult(boolean stream) {
+		this.model.thenCall("c1", "Lisbon").thenAnswer("Sunny.").thenCall("c2", "Porto").thenAnswer("Rain.");
+		EventFilter filter = EventFilter.builder().messageTypes(Set.of(MessageType.USER)).build();
+		var advisors = SessionAdvisors.builder(this.sessionService)
+			.memory(memory -> memory.eventFilter(filter))
+			.build();
+		ChatClient client = clientBuilder().defaultAdvisors(advisors).build();
+
+		say(client, "Weather in Lisbon?");
+		var request = client.prompt().user("And Porto?").advisors(SessionAdvisors.session(this.sessionId));
+		if (stream) {
+			request.stream().content().blockLast();
+		}
+		else {
+			request.call().content();
+		}
+
+		assertThat(ScriptedChatModel.describe(this.model.prompts().get(3))).containsExactly("Weather in Lisbon?",
+				"And Porto?", "call:c2", "result:c2");
+		assertThat(ScriptedChatModel.describe(this.model.prompts().get(1))).containsExactly("Weather in Lisbon?",
+				"call:c1", "result:c1");
+		assertThat(ScriptedChatModel.describe(new Prompt(this.sessionService.getMessages(this.sessionId))))
+			.containsExactly("Weather in Lisbon?", "call:c1", "result:c1", "Sunny.", "And Porto?", "call:c2",
+					"result:c2", "Rain.");
+	}
+
 	private ChatClient client(ToolCallingAdvisor toolCalling) {
-		return ChatClient.builder(this.model)
+		return clientBuilder()
 			.defaultAdvisors(SessionTurnAdvisor.builder(this.sessionService).build(), toolCalling,
 					SessionMemoryAdvisor.builder(this.sessionService).build())
+			.build();
+	}
+
+	private ChatClient.Builder clientBuilder() {
+		return ChatClient.builder(this.model)
 			.defaultTools(FunctionToolCallback.builder("get_weather", (City city) -> "Sunny in " + city.city())
 				.description("The weather in a city")
 				.inputType(City.class)
-				.build())
-			.build();
+				.build());
 	}
 
 	private String say(ChatClient client, String text) {

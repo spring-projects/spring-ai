@@ -286,7 +286,7 @@ public final class SessionTurnAdvisor implements CallAdvisor, StreamAdvisor {
 	private void answerUnansweredCalls(String sessionId, ChatClientRequest request) {
 		try {
 			// One read for a turn that finds nothing open, which is nearly every turn
-			SessionEvent open = newestConversationEvent(sessionId);
+			SessionEvent open = newestConversationEvent(this.sessionService, sessionId);
 			if (open == null || !open.hasToolCalls()) {
 				return;
 			}
@@ -294,7 +294,7 @@ public final class SessionTurnAdvisor implements CallAdvisor, StreamAdvisor {
 				// The version first, then the reply again: the append must not land
 				// after results another writer stored in between
 				long version = this.sessionService.getEventVersion(sessionId);
-				open = newestConversationEvent(sessionId);
+				open = newestConversationEvent(this.sessionService, sessionId);
 				if (open == null || !open.hasToolCalls()) {
 					return;
 				}
@@ -356,7 +356,7 @@ public final class SessionTurnAdvisor implements CallAdvisor, StreamAdvisor {
 	 */
 	private void storeResults(String sessionId, ChatResponse response) {
 		try {
-			SessionEvent stored = newestConversationEvent(sessionId);
+			SessionEvent stored = newestConversationEvent(this.sessionService, sessionId);
 			if (stored == null || !stored.hasToolCalls()) {
 				return;
 			}
@@ -449,8 +449,8 @@ public final class SessionTurnAdvisor implements CallAdvisor, StreamAdvisor {
 	 * The newest message of the active view that is not a system message, or
 	 * {@code null}.
 	 */
-	private @Nullable SessionEvent newestConversationEvent(String sessionId) {
-		List<SessionEvent> events = this.sessionService.getEvents(sessionId,
+	static @Nullable SessionEvent newestConversationEvent(SessionService sessionService, String sessionId) {
+		List<SessionEvent> events = sessionService.getEvents(sessionId,
 				EventFilter.active().toBuilder().lastN(1).build());
 		for (int i = events.size() - 1; i >= 0; i--) {
 			if (events.get(i).hasMessage() && events.get(i).getMessageType() != MessageType.SYSTEM) {
