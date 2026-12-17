@@ -17,6 +17,7 @@
 package org.springframework.ai.vectorstore.opensearch;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Map;
 
@@ -25,23 +26,31 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.ShardStatistics;
 import org.opensearch.client.opensearch.core.BulkRequest;
 import org.opensearch.client.opensearch.core.BulkResponse;
+import org.opensearch.client.opensearch.core.SearchRequest;
 import org.opensearch.client.opensearch.core.SearchResponse;
 import org.opensearch.client.opensearch.core.search.Hit;
 import org.opensearch.client.opensearch.core.search.HitsMetadata;
 import org.opensearch.client.opensearch.core.search.TotalHits;
 import org.opensearch.client.opensearch.core.search.TotalHitsRelation;
+import org.opensearch.client.opensearch.indices.GetIndexRequest;
+import org.opensearch.client.opensearch.indices.GetIndexResponse;
+import org.opensearch.client.opensearch.indices.IndexState;
+import org.opensearch.client.opensearch.indices.OpenSearchIndicesClient;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.document.DocumentMetadata;
 import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.ai.vectorstore.opensearch.OpenSearchVectorStore.OpenSearchDocument;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,6 +58,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -63,6 +75,9 @@ class OpenSearchVectorStoreTest {
 	private OpenSearchClient mockOpenSearchClient;
 
 	@Mock
+	private OpenSearchIndicesClient indices;
+
+	@Mock
 	private EmbeddingModel mockEmbeddingModel;
 
 	@Mock
@@ -72,6 +87,7 @@ class OpenSearchVectorStoreTest {
 	void setUp() throws IOException {
 		// Use lenient to avoid UnnecessaryStubbingException
 		lenient().when(this.mockEmbeddingModel.dimensions()).thenReturn(3);
+		lenient().when(this.mockOpenSearchClient.indices()).thenReturn(this.indices);
 		lenient().when(this.mockOpenSearchClient.bulk(any(BulkRequest.class))).thenReturn(this.mockBulkResponse);
 		lenient().when(this.mockBulkResponse.errors()).thenReturn(false);
 	}
@@ -210,10 +226,90 @@ class OpenSearchVectorStoreTest {
 		}
 	}
 
+	private void stubEmptySearch() throws IOException {
+		when(this.mockOpenSearchClient.search(any(SearchRequest.class), eq(OpenSearchDocument.class)))
+			.thenReturn(new SearchResponse.Builder<OpenSearchDocument>().hits(h -> h.hits(List.of()))
+				.took(1)
+				.timedOut(false)
+				.shards(s -> s.total(1).successful(1).failed(0))
+				.build());
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "2.18.0, float, 0.5", "2.19.0, ,", "3.0.0, float,", "2.19.0, byte, 0.5" })
+	void exactCosineUsesTheIndexCreationVersion(String created, String type, Float expectedBoost) throws IOException {
+		var state = IndexState.of(i -> i.settings(s -> s.index(b -> b.version(v -> v.createdString(created))))
+			.mappings(m -> m.properties("embedding", p -> p.knnVector(k -> k.dimension(3).dataType(type)))));
+		when(this.indices.get(any(GetIndexRequest.class)))
+			.thenReturn(GetIndexResponse.of(r -> r.result(Map.of(OpenSearchVectorStore.DEFAULT_INDEX_NAME, state))));
+		stubEmptySearch();
+		var store = createVectorStore(true);
+		var filter = new FilterExpressionBuilder().eq("country", "BG").build();
+		store.similaritySearch(new float[] { 1, 0, 0 }, 3, 0.8, filter);
+		store.similaritySearch(new float[] { 0, 1, 0 }, 3, 0.8, filter);
+
+		var lookup = ArgumentCaptor.forClass(GetIndexRequest.class);
+		verify(this.indices).get(lookup.capture());
+		assertThat(lookup.getValue().human()).isTrue();
+		var request = ArgumentCaptor.forClass(SearchRequest.class);
+		verify(this.mockOpenSearchClient, times(2)).search(request.capture(), eq(OpenSearchDocument.class));
+		assertThat(request.getValue().minScore()).isEqualTo(0.8);
+		var score = request.getValue().query().scriptScore();
+		assertThat(score.query().queryString().query()).isEqualTo("metadata.country:BG");
+		assertThat(score.boost()).isEqualTo(expectedBoost);
+		assertThat(score.script().inline().source()).isEqualTo("knn_score");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void exactCosineUsesRawSimilarityForAliasesOrRestrictedMetadata(boolean alias) throws IOException {
+		if (alias) {
+			when(this.indices.get(any(GetIndexRequest.class)))
+				.thenReturn(GetIndexResponse.of(r -> r.result(Map.of("concrete", IndexState.of(i -> i)))));
+		}
+		else {
+			var forbidden = mock(OpenSearchException.class);
+			when(forbidden.status()).thenReturn(403);
+			when(this.indices.get(any(GetIndexRequest.class))).thenThrow(forbidden);
+		}
+		stubEmptySearch();
+		createVectorStore(true).similaritySearch(new float[] { 1, 0, 0 }, 3, 0.8, null);
+		var request = ArgumentCaptor.forClass(SearchRequest.class);
+		verify(this.mockOpenSearchClient).search(request.capture(), eq(OpenSearchDocument.class));
+		var score = request.getValue().query().scriptScore();
+		assertThat(score.boost()).isNull();
+		assertThat(score.script().inline().source()).contains("cosineSimilarity");
+	}
+
+	@Test
+	void failedIndexLookupIsRetriedOnTheNextSearch() throws IOException {
+		when(this.indices.get(any(GetIndexRequest.class))).thenThrow(new IOException("timeout"))
+			.thenReturn(GetIndexResponse.of(r -> r.result(Map.of())));
+		stubEmptySearch();
+		var store = createVectorStore(true);
+		float[] query = { 1, 0, 0 };
+		assertThatThrownBy(() -> store.similaritySearch(query, 3, 0.8, null)).isInstanceOf(UncheckedIOException.class);
+		assertThat(store.similaritySearch(query, 3, 0.8, null)).isEmpty();
+		verify(this.indices, times(2)).get(any(GetIndexRequest.class));
+	}
+
+	@Test
+	void otherMetricsDoNotRequireIndexMetadata() throws IOException {
+		stubEmptySearch();
+		createVectorStore(true).withSimilarityFunction("l2").similaritySearch(new float[] { 1, 0, 0 }, 3, 0.8, null);
+		verify(this.indices, never()).get(any(GetIndexRequest.class));
+		var request = ArgumentCaptor.forClass(SearchRequest.class);
+		verify(this.mockOpenSearchClient).search(request.capture(), eq(OpenSearchDocument.class));
+		var script = request.getValue().query().scriptScore().script().inline();
+		assertThat(script.source()).isEqualTo("knn_score");
+		assertThat(script.params().get("space_type").to(String.class)).isEqualTo("l2");
+	}
+
 	@Test
 	@DisplayName("Should deserialize search results via OpenSearchDocument, not Document")
 	void shouldDeserializeSearchResultsViaOpenSearchDocument() throws IOException {
 		// Given
+		when(this.indices.get(any(GetIndexRequest.class))).thenReturn(GetIndexResponse.of(r -> r.result(Map.of())));
 		when(this.mockEmbeddingModel.embed(any(String.class))).thenReturn(new float[] { 0.1f, 0.2f, 0.3f });
 
 		OpenSearchDocument openSearchDocument = new OpenSearchDocument("doc-1", "Spring AI is great",
