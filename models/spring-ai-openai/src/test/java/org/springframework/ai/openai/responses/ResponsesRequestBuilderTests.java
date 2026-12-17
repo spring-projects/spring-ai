@@ -163,6 +163,17 @@ class ResponsesRequestBuilderTests {
 	}
 
 	@Test
+	void clientToolSearchRequiresAnExplicitClientSearchDeclaration() {
+		var options = OpenAiResponsesChatOptions.builder()
+			.model("gpt-5.4")
+			.clientToolSearchHandler(arguments -> List.of())
+			.build();
+
+		assertThatThrownBy(() -> body(options)).isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("execution=client");
+	}
+
+	@Test
 	void hostedToolsAreAddedAlongsideFunctionTools() {
 		String body = body(OpenAiResponsesChatOptions.builder()
 			.model("gpt-5-mini")

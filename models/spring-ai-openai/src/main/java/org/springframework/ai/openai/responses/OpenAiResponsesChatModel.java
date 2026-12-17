@@ -17,24 +17,41 @@
 package org.springframework.ai.openai.responses;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import com.openai.client.OpenAIClient;
 import com.openai.client.OpenAIClientAsync;
+import com.openai.core.ObjectMappers;
 import com.openai.core.RequestOptions;
 import com.openai.core.http.AsyncStreamResponse;
 import com.openai.models.responses.Response;
 import com.openai.models.responses.ResponseCreateParams;
 import com.openai.models.responses.ResponseStatus;
 import com.openai.models.responses.ResponseStreamEvent;
+import com.openai.models.responses.ResponseToolSearchCall;
+import com.openai.models.responses.ResponseToolSearchOutputItemParam;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.observation.contextpropagation.ObservationThreadLocalAccessor;
 import org.jspecify.annotations.Nullable;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.part.MessagePart;
+import org.springframework.ai.chat.messages.part.UnknownPart;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -51,6 +68,7 @@ import org.springframework.ai.observation.conventions.AiProvider;
 import org.springframework.ai.openai.AbstractOpenAiOptions;
 import org.springframework.ai.openai.http.okhttp.OpenAiHttpClientBuilderCustomizer;
 import org.springframework.ai.openai.setup.OpenAiSetup;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.util.Assert;
 
 /**
@@ -65,9 +83,10 @@ import org.springframework.util.Assert;
  * keep working exactly as they do with {@code OpenAiChatModel}. The stateful modes are
  * not supported.
  * <p>
- * Like {@code OpenAiChatModel} since 2.0.0, this model runs <em>no</em> tool loop:
- * multi-round tool calling belongs to {@code ToolCallingAdvisor}, which is what keeps the
- * behaviour identical across providers.
+ * Like {@code OpenAiChatModel} since 2.0.0, this model runs no function tool loop:
+ * multi-round function calling belongs to {@code ToolCallingAdvisor}. When client tool
+ * search is configured, this model continues search calls to obtain the tool definitions
+ * before returning any function calls to the advisor.
  * <p>
  * Known limitations: audio input and output, {@code n}, stop sequences, frequency and
  * presence penalties, {@code seed} and {@code logit_bias} have no equivalent here; many
@@ -84,6 +103,8 @@ import org.springframework.util.Assert;
 public final class OpenAiResponsesChatModel implements ChatModel {
 
 	private static final ChatModelObservationConvention DEFAULT_OBSERVATION_CONVENTION = new DefaultChatModelObservationConvention();
+
+	private static final int MAX_TOOL_SEARCH_ROUNDS = 8;
 
 	private final OpenAIClient openAiClient;
 
@@ -121,7 +142,6 @@ public final class OpenAiResponsesChatModel implements ChatModel {
 		warnUnsupportedOptions(prompt.getOptions());
 		Prompt requestPrompt = buildRequestPrompt(prompt);
 
-		ResponseCreateParams request = ResponsesRequestBuilder.build(requestPrompt, this.toolCallingManager);
 		RequestOptions requestOptions = buildRequestOptions(requestPrompt);
 
 		ChatModelObservationContext observationContext = ChatModelObservationContext.builder()
@@ -133,25 +153,182 @@ public final class OpenAiResponsesChatModel implements ChatModel {
 			.observation(this.observationConvention, DEFAULT_OBSERVATION_CONVENTION, () -> observationContext,
 					this.observationRegistry)
 			.observe(() -> {
-				Response response = this.openAiClient.responses().create(request, requestOptions);
-				if (isFailed(response)) {
-					throw ResponsesItemMapper.failure(response);
-				}
-
-				Generation generation = ResponsesItemMapper.toGeneration(response);
-				Usage usage = ResponsesItemMapper.toUsage(response);
-				ChatResponse chatResponse = new ChatResponse(List.of(generation),
-						ResponsesItemMapper.toResponseMetadata(response, usage));
+				ChatResponse chatResponse = callWithClientSearch(requestPrompt, requestOptions);
 
 				observationContext.setResponse(chatResponse);
 				return chatResponse;
 			});
 	}
 
+	private ChatResponse callWithClientSearch(Prompt prompt, RequestOptions requestOptions) {
+		OpenAiResponsesChatOptions chatOptions = (OpenAiResponsesChatOptions) prompt.getOptions();
+		Assert.state(chatOptions != null, "Prompt options must be OpenAiResponsesChatOptions");
+		List<MessagePart> searchTranscript = new ArrayList<>();
+		UsageTotals previousUsage = UsageTotals.ZERO;
+		Prompt currentPrompt = prompt;
+		for (int round = 0; round <= MAX_TOOL_SEARCH_ROUNDS; round++) {
+			ResponseCreateParams request = ResponsesRequestBuilder.build(currentPrompt, this.toolCallingManager);
+			Response response = this.openAiClient.responses().create(request, requestOptions);
+			if (isFailed(response)) {
+				throw ResponsesItemMapper.failure(response);
+			}
+			Generation generation = ResponsesItemMapper.toGeneration(response);
+			List<ResponseToolSearchCall> searchCalls = response.output()
+				.stream()
+				.flatMap(item -> item.toolSearchCall().stream())
+				.filter(call -> ResponseToolSearchCall.Execution.CLIENT.equals(call.execution()))
+				.toList();
+			if (searchCalls.isEmpty() || chatOptions.getClientToolSearchHandler() == null) {
+				List<MessagePart> parts = new ArrayList<>(searchTranscript);
+				parts.addAll(generation.getOutput().getParts());
+				Generation result = searchTranscript.isEmpty() ? generation
+						: new Generation(AssistantMessage.builder().parts(parts).build(), generation.getMetadata());
+				Usage usage = ResponsesItemMapper.toUsage(response);
+				ChatResponseMetadata metadata = ResponsesItemMapper.toResponseMetadata(response, usage);
+				if (!searchTranscript.isEmpty()) {
+					metadata = withAccumulatedUsage(metadata, previousUsage);
+				}
+				return new ChatResponse(List.of(result), metadata);
+			}
+			if (round == MAX_TOOL_SEARCH_ROUNDS) {
+				throw new IllegalStateException("Exceeded " + MAX_TOOL_SEARCH_ROUNDS + " client tool search rounds");
+			}
+			searchTranscript.addAll(generation.getOutput().getParts());
+			Usage roundUsage = ResponsesItemMapper.toUsage(response);
+			previousUsage = previousUsage.add(roundUsage);
+			for (ResponseToolSearchCall searchCall : searchCalls) {
+				searchTranscript.add(searchOutputPart(searchCall, chatOptions));
+			}
+			List<Message> history = new ArrayList<>(prompt.getInstructions());
+			history.add(AssistantMessage.builder().parts(searchTranscript).build());
+			currentPrompt = new Prompt(history, chatOptions);
+		}
+		throw new IllegalStateException("Unreachable client tool search state");
+	}
+
+	private UnknownPart searchOutputPart(ResponseToolSearchCall searchCall, OpenAiResponsesChatOptions options) {
+		String callId = searchCall.callId()
+			.orElseThrow(() -> new IllegalStateException("Client tool search call is missing call_id"));
+		ClientToolSearchHandler handler = Objects.requireNonNull(options.getClientToolSearchHandler());
+		List<String> selectedNames = handler.search(ResponsesItemMapper.toJson(searchCall._arguments()));
+		Assert.notNull(selectedNames, "Client tool search must return a list of tool names");
+		Set<String> selected = new LinkedHashSet<>(selectedNames);
+		var definitions = this.toolCallingManager.resolveToolDefinitions(options)
+			.stream()
+			.collect(Collectors.toMap(ToolDefinition::name, definition -> definition));
+		Assert.isTrue(definitions.keySet().containsAll(selected),
+				"Client tool search may only return registered local tool names");
+		ResponseToolSearchOutputItemParam.Builder output = ResponseToolSearchOutputItemParam.builder()
+			.callId(callId)
+			.execution(ResponseToolSearchOutputItemParam.Execution.CLIENT)
+			.status(ResponseToolSearchOutputItemParam.Status.COMPLETED);
+		for (String name : selected) {
+			output.addTool(ResponsesRequestBuilder.functionTool(Objects.requireNonNull(definitions.get(name)),
+					options.getStrict(), true));
+		}
+		return new UnknownPart(OpenAiResponsesMetadata.PROVIDER, "tool_search_output",
+				ResponsesItemMapper.toJson(output.build()), null, Map.of());
+	}
+
 	@Override
 	public Flux<ChatResponse> stream(Prompt prompt) {
 		warnUnsupportedOptions(prompt.getOptions());
 		Prompt requestPrompt = buildRequestPrompt(prompt);
+		OpenAiResponsesChatOptions chatOptions = (OpenAiResponsesChatOptions) requestPrompt.getOptions();
+		Assert.state(chatOptions != null, "Prompt options must be OpenAiResponsesChatOptions");
+		if (chatOptions.getClientToolSearchHandler() != null) {
+			return streamWithClientSearch(requestPrompt, List.of(), 0, UsageTotals.ZERO);
+		}
+		return streamRound(requestPrompt, response -> {
+		});
+	}
+
+	private Flux<ChatResponse> streamWithClientSearch(Prompt prompt, List<MessagePart> previousParts, int round,
+			UsageTotals previousUsage) {
+		AtomicReference<ChatResponse> aggregatedRound = new AtomicReference<>();
+		return streamRound(prompt, aggregatedRound::set).concatWith(Flux.defer(() -> {
+			ChatResponse response = aggregatedRound.get();
+			if (response == null) {
+				return Flux.empty();
+			}
+			Generation roundResult = response.getResult();
+			if (roundResult == null) {
+				return Flux.empty();
+			}
+			List<ResponseToolSearchCall> searchCalls = roundResult.getOutput()
+				.getParts()
+				.stream()
+				.filter(UnknownPart.class::isInstance)
+				.map(UnknownPart.class::cast)
+				.filter(part -> "tool_search_call".equals(part.kind()))
+				.map(part -> {
+					try {
+						return ObjectMappers.jsonMapper().readValue(part.rawJson(), ResponseToolSearchCall.class);
+					}
+					catch (Exception ex) {
+						throw new IllegalStateException("Could not read client tool search call", ex);
+					}
+				})
+				.filter(call -> ResponseToolSearchCall.Execution.CLIENT.equals(call.execution()))
+				.toList();
+			if (searchCalls.isEmpty()) {
+				if (previousParts.isEmpty()) {
+					return Flux.empty();
+				}
+				ChatResponseMetadata metadata = withAccumulatedUsage(response.getMetadata(), previousUsage);
+				return Flux.just(new ChatResponse(List.of(), metadata));
+			}
+			if (round == MAX_TOOL_SEARCH_ROUNDS) {
+				return Flux.error(
+						new IllegalStateException("Exceeded " + MAX_TOOL_SEARCH_ROUNDS + " client tool search rounds"));
+			}
+			OpenAiResponsesChatOptions options = (OpenAiResponsesChatOptions) prompt.getOptions();
+			Assert.state(options != null, "Prompt options must be OpenAiResponsesChatOptions");
+			return Mono.fromCallable(() -> {
+				List<MessagePart> parts = new ArrayList<>(previousParts);
+				parts.addAll(roundResult.getOutput().getParts());
+				List<MessagePart> outputs = new ArrayList<>();
+				for (ResponseToolSearchCall searchCall : searchCalls) {
+					UnknownPart output = searchOutputPart(searchCall, options);
+					parts.add(output);
+					outputs.add(output);
+				}
+				List<Message> history = new ArrayList<>(prompt.getInstructions());
+				// Replace the previous synthesized search transcript with the new one.
+				if (!previousParts.isEmpty()) {
+					history.remove(history.size() - 1);
+				}
+				history.add(AssistantMessage.builder().parts(parts).build());
+				return new SearchContinuation(new Prompt(history, options), parts, outputs);
+			}).subscribeOn(Schedulers.boundedElastic()).flatMapMany(continuation -> {
+				ChatResponse outputChunk = new ChatResponse(
+						List.of(new Generation(AssistantMessage.builder().parts(continuation.outputParts()).build())));
+				UsageTotals accumulated = previousUsage.add(response.getMetadata().getUsage());
+				return Flux.concat(Flux.just(outputChunk), streamWithClientSearch(continuation.prompt(),
+						continuation.transcript(), round + 1, accumulated));
+			});
+		}));
+	}
+
+	private static ChatResponseMetadata withAccumulatedUsage(ChatResponseMetadata metadata, UsageTotals previousUsage) {
+		Usage current = metadata.getUsage();
+		UsageTotals total = previousUsage.add(current);
+		Map<String, Object> values = metadata.entrySet()
+			.stream()
+			.collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+		return ChatResponseMetadata.builder()
+			.metadata(values)
+			.id(metadata.getId())
+			.model(metadata.getModel())
+			.rateLimit(metadata.getRateLimit())
+			.promptMetadata(metadata.getPromptMetadata())
+			.usage(new DefaultUsage(total.promptTokens(), total.completionTokens(),
+					total.promptTokens() + total.completionTokens(), current.getNativeUsage(), total.cacheReadTokens(),
+					total.cacheWriteTokens()))
+			.build();
+	}
+
+	private Flux<ChatResponse> streamRound(Prompt requestPrompt, Consumer<ChatResponse> aggregatedResponseConsumer) {
 
 		return Flux.deferContextual(contextView -> {
 			ResponseCreateParams request = ResponsesRequestBuilder.build(requestPrompt, this.toolCallingManager);
@@ -199,7 +376,10 @@ public final class OpenAiResponsesChatModel implements ChatModel {
 				.doFinally(signal -> observation.stop())
 				.contextWrite(ctx -> ctx.put(ObservationThreadLocalAccessor.KEY, observation));
 
-			return new MessageAggregator().aggregate(observedResponses, observationContext::setResponse);
+			return new MessageAggregator().aggregate(observedResponses, response -> {
+				observationContext.setResponse(response);
+				aggregatedResponseConsumer.accept(response);
+			});
 		});
 	}
 
@@ -276,6 +456,22 @@ public final class OpenAiResponsesChatModel implements ChatModel {
 			requestOptions.timeout(chatOptions.getTimeout());
 		}
 		return requestOptions.build();
+	}
+
+	private record UsageTotals(int promptTokens, int completionTokens, long cacheReadTokens, long cacheWriteTokens) {
+
+		private static final UsageTotals ZERO = new UsageTotals(0, 0, 0, 0);
+
+		UsageTotals add(Usage usage) {
+			return new UsageTotals(this.promptTokens + usage.getPromptTokens(),
+					this.completionTokens + usage.getCompletionTokens(),
+					this.cacheReadTokens + Objects.requireNonNullElse(usage.getCacheReadInputTokens(), 0L),
+					this.cacheWriteTokens + Objects.requireNonNullElse(usage.getCacheWriteInputTokens(), 0L));
+		}
+
+	}
+
+	private record SearchContinuation(Prompt prompt, List<MessagePart> transcript, List<MessagePart> outputParts) {
 	}
 
 	/**

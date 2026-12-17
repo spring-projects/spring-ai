@@ -1,0 +1,21 @@
+{
+  "id": "resp_search_1",
+  "object": "response",
+  "created_at": 1757000000,
+  "status": "completed",
+  "model": "gpt-5.4",
+  "output": [
+    {
+      "type": "tool_search_call",
+      "id": "ts_1",
+      "execution": "client",
+      "call_id": "search_1",
+      "status": "completed",
+      "arguments": { "goal": "Find a weather tool" }
+    }
+  ],
+  "usage": { "input_tokens": 20, "output_tokens": 5, "total_tokens": 25 },
+  "parallel_tool_calls": false,
+  "tool_choice": "auto",
+  "tools": []
+}

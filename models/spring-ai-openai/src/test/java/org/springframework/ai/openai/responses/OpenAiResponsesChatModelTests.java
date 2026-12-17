@@ -17,11 +17,14 @@
 package org.springframework.ai.openai.responses;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.openai.client.OpenAIClient;
 import com.openai.client.OpenAIClientAsync;
+import com.openai.core.ObjectMappers;
 import com.openai.core.RequestOptions;
 import com.openai.core.http.AsyncStreamResponse;
 import com.openai.models.ResponsesModel;
@@ -39,16 +42,22 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
 import org.springframework.ai.chat.messages.AbstractMessage;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingManager;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.definition.ToolDefinition;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -77,6 +86,195 @@ class OpenAiResponsesChatModelTests {
 			.openAiClientAsync(this.openAiClientAsync)
 			.options(options)
 			.build();
+	}
+
+	private OpenAiResponsesChatModel model(OpenAiResponsesChatOptions options, ToolCallingManager toolCallingManager) {
+		return OpenAiResponsesChatModel.builder()
+			.openAiClient(this.openAiClient)
+			.openAiClientAsync(this.openAiClientAsync)
+			.options(options)
+			.toolCallingManager(toolCallingManager)
+			.build();
+	}
+
+	@Test
+	void clientToolSearchAppendsCorrelatedOutputWithoutChangingTopLevelTools() throws Exception {
+		ToolCallingManager tools = mock(ToolCallingManager.class);
+		when(tools.resolveToolDefinitions(any())).thenReturn(List.of(ToolDefinition.builder()
+			.name("getCurrentWeather")
+			.description("Get the weather")
+			.inputSchema("{\"type\":\"object\",\"properties\":{\"location\":{\"type\":\"string\"}}}")
+			.build()));
+		when(this.openAiClient.responses()).thenReturn(this.responseService);
+		when(this.responseService.create(any(ResponseCreateParams.class), any(RequestOptions.class))).thenReturn(
+				ResponsesTestFixtures.response("client-tool-search-call.json"),
+				ResponsesTestFixtures.response("reasoning-with-function-call.json"));
+		var options = OpenAiResponsesChatOptions.builder()
+			.model("gpt-5.4")
+			.hostedTools(new HostedTool.Raw(Map.of("type", "tool_search", "execution", "client")))
+			.clientToolSearchHandler(arguments -> List.of("getCurrentWeather"))
+			.build();
+		ChatResponse response = model(options, tools).call(new Prompt("Weather in Paris?"));
+
+		assertThat(response.hasToolCalls()).isTrue();
+		assertThat(response.getMetadata().getUsage().getTotalTokens()).isEqualTo(185);
+		ArgumentCaptor<ResponseCreateParams> requests = ArgumentCaptor.forClass(ResponseCreateParams.class);
+		verify(this.responseService, times(2)).create(requests.capture(), any(RequestOptions.class));
+		var first = ObjectMappers.jsonMapper()
+			.readTree(ObjectMappers.jsonMapper().writeValueAsString(requests.getAllValues().get(0)._body()));
+		var second = ObjectMappers.jsonMapper()
+			.readTree(ObjectMappers.jsonMapper().writeValueAsString(requests.getAllValues().get(1)._body()));
+		assertThat(second.get("tools")).isEqualTo(first.get("tools"));
+		assertThat(first.get("tools").size()).isEqualTo(1);
+		assertThat(second.get("input").get(1).get("type").asText()).isEqualTo("tool_search_call");
+		assertThat(second.get("input").get(2).get("type").asText()).isEqualTo("tool_search_output");
+		assertThat(second.get("input").get(2).get("call_id").asText()).isEqualTo("search_1");
+		assertThat(second.get("input").get(2).get("tools").get(0).get("name").asText()).isEqualTo("getCurrentWeather");
+	}
+
+	@Test
+	void clientToolSearchRejectsUnregisteredToolNames() {
+		when(this.openAiClient.responses()).thenReturn(this.responseService);
+		when(this.responseService.create(any(ResponseCreateParams.class), any(RequestOptions.class)))
+			.thenReturn(ResponsesTestFixtures.response("client-tool-search-call.json"));
+		var options = OpenAiResponsesChatOptions.builder()
+			.model("gpt-5.4")
+			.hostedTools(new HostedTool.Raw(Map.of("type", "tool_search", "execution", "client")))
+			.clientToolSearchHandler(arguments -> List.of("unregistered"))
+			.build();
+
+		assertThatThrownBy(() -> model(options).call(new Prompt("Find a tool")))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("registered local tool names");
+		verify(this.responseService, times(1)).create(any(ResponseCreateParams.class), any(RequestOptions.class));
+	}
+
+	@Test
+	void streamingClientToolSearchContinuesBeforeReturningTheFunctionCall() throws Exception {
+		ToolCallingManager tools = mock(ToolCallingManager.class);
+		when(tools.resolveToolDefinitions(any())).thenReturn(List.of(ToolDefinition.builder()
+			.name("getCurrentWeather")
+			.description("Get the weather")
+			.inputSchema("{\"type\":\"object\",\"properties\":{\"location\":{\"type\":\"string\"}}}")
+			.build()));
+		Response search = ResponsesTestFixtures.response("client-tool-search-call.json");
+		Response functionCall = ResponsesTestFixtures.response("reasoning-with-function-call.json");
+		when(this.openAiClientAsync.responses()).thenReturn(this.responseServiceAsync);
+		when(this.responseServiceAsync.createStreaming(any(ResponseCreateParams.class), any(RequestOptions.class)))
+			.thenReturn(
+					new ScriptedStreamResponse(List.of(
+							ResponseStreamEvent
+								.ofCreated(ResponseCreatedEvent.builder().response(search).sequenceNumber(0).build()),
+							ResponseStreamEvent.ofCompleted(
+									ResponseCompletedEvent.builder().response(search).sequenceNumber(1).build()))),
+					new ScriptedStreamResponse(List.of(
+							ResponseStreamEvent.ofCreated(
+									ResponseCreatedEvent.builder().response(functionCall).sequenceNumber(0).build()),
+							ResponseStreamEvent.ofCompleted(ResponseCompletedEvent.builder()
+								.response(functionCall)
+								.sequenceNumber(1)
+								.build()))));
+		var options = OpenAiResponsesChatOptions.builder()
+			.model("gpt-5.4")
+			.hostedTools(new HostedTool.Raw(Map.of("type", "tool_search", "execution", "client")))
+			.clientToolSearchHandler(arguments -> List.of("getCurrentWeather"))
+			.build();
+		List<ChatResponse> chunks = model(options, tools).stream(new Prompt("Weather in Paris?")).collectList().block();
+
+		assertThat(chunks).isNotNull();
+		assertThat(chunks).anySatisfy(chunk -> assertThat(chunk.hasToolCalls()).isTrue());
+		assertThat(chunks.get(chunks.size() - 1).getMetadata().getUsage().getTotalTokens()).isEqualTo(185);
+		ArgumentCaptor<ResponseCreateParams> requests = ArgumentCaptor.forClass(ResponseCreateParams.class);
+		verify(this.responseServiceAsync, times(2)).createStreaming(requests.capture(), any(RequestOptions.class));
+		var first = ObjectMappers.jsonMapper()
+			.readTree(ObjectMappers.jsonMapper().writeValueAsString(requests.getAllValues().get(0)._body()));
+		var second = ObjectMappers.jsonMapper()
+			.readTree(ObjectMappers.jsonMapper().writeValueAsString(requests.getAllValues().get(1)._body()));
+		assertThat(second.get("tools")).isEqualTo(first.get("tools"));
+		assertThat(second.get("input").get(2).get("type").asText()).isEqualTo("tool_search_output");
+		assertThat(second.get("input").get(2).get("call_id").asText()).isEqualTo("search_1");
+	}
+
+	@Test
+	void discoveredFunctionIsExecutedAndSearchTranscriptIsReplayed() throws Exception {
+		when(this.openAiClient.responses()).thenReturn(this.responseService);
+		when(this.responseService.create(any(ResponseCreateParams.class), any(RequestOptions.class))).thenReturn(
+				ResponsesTestFixtures.response("client-tool-search-call.json"),
+				ResponsesTestFixtures.response("reasoning-with-function-call.json"),
+				ResponsesTestFixtures.response("text-with-reasoning-summary.json"));
+		var options = OpenAiResponsesChatOptions.builder()
+			.model("gpt-5.4")
+			.hostedTools(new HostedTool.Raw(Map.of("type", "tool_search", "execution", "client", "description",
+					"Find the relevant local tool", "parameters",
+					Map.of("type", "object", "properties", Map.of("goal", Map.of("type", "string")), "required",
+							List.of("goal"), "additionalProperties", false))))
+			.clientToolSearchHandler(arguments -> List.of("getCurrentWeather"))
+			.build();
+		var weatherTool = new WeatherTool();
+		var client = ChatClient.builder(model(options)).defaultAdvisors(ToolCallingAdvisor.builder().build()).build();
+		String answer = client.prompt().user("Weather in Paris?").tools(weatherTool).call().content();
+
+		assertThat(answer).isEqualTo("It is 18 degrees in Paris.");
+		assertThat(weatherTool.calls).hasValue(1);
+		ArgumentCaptor<ResponseCreateParams> requests = ArgumentCaptor.forClass(ResponseCreateParams.class);
+		verify(this.responseService, times(3)).create(requests.capture(), any(RequestOptions.class));
+		var first = ObjectMappers.jsonMapper()
+			.readTree(ObjectMappers.jsonMapper().writeValueAsString(requests.getAllValues().get(0)._body()));
+		var third = ObjectMappers.jsonMapper()
+			.readTree(ObjectMappers.jsonMapper().writeValueAsString(requests.getAllValues().get(2)._body()));
+		assertThat(third.get("tools")).isEqualTo(first.get("tools"));
+		assertThat(third.get("input").toString()).contains("tool_search_call", "tool_search_output",
+				"function_call_output", "search_1", "getCurrentWeather");
+	}
+
+	@Test
+	void streamingSearchExecutesTheDiscoveredFunction() throws Exception {
+		Response search = ResponsesTestFixtures.response("client-tool-search-call.json");
+		Response functionCall = ResponsesTestFixtures.response("reasoning-with-function-call.json");
+		Response answer = ResponsesTestFixtures.response("text-with-reasoning-summary.json");
+		when(this.openAiClientAsync.responses()).thenReturn(this.responseServiceAsync);
+		when(this.responseServiceAsync.createStreaming(any(ResponseCreateParams.class), any(RequestOptions.class)))
+			.thenReturn(new ScriptedStreamResponse(completedEvents(search)),
+					new ScriptedStreamResponse(completedEvents(functionCall)),
+					new ScriptedStreamResponse(completedEvents(answer)));
+		var options = OpenAiResponsesChatOptions.builder()
+			.model("gpt-5.4")
+			.hostedTools(new HostedTool.Raw(Map.of("type", "tool_search", "execution", "client", "description",
+					"Find the relevant local tool", "parameters",
+					Map.of("type", "object", "properties", Map.of("goal", Map.of("type", "string")), "required",
+							List.of("goal"), "additionalProperties", false))))
+			.clientToolSearchHandler(arguments -> List.of("getCurrentWeather"))
+			.build();
+		var weatherTool = new WeatherTool();
+		var client = ChatClient.builder(model(options)).defaultAdvisors(ToolCallingAdvisor.builder().build()).build();
+		List<String> chunks = client.prompt()
+			.user("Weather in Paris?")
+			.tools(weatherTool)
+			.stream()
+			.content()
+			.collectList()
+			.block();
+
+		assertThat(chunks).isNotNull();
+		assertThat(String.join("", chunks)).isEqualTo("It is 18 degrees in Paris.");
+		assertThat(weatherTool.calls).hasValue(1);
+		ArgumentCaptor<ResponseCreateParams> requests = ArgumentCaptor.forClass(ResponseCreateParams.class);
+		verify(this.responseServiceAsync, times(3)).createStreaming(requests.capture(), any(RequestOptions.class));
+		var first = ObjectMappers.jsonMapper()
+			.readTree(ObjectMappers.jsonMapper().writeValueAsString(requests.getAllValues().get(0)._body()));
+		var third = ObjectMappers.jsonMapper()
+			.readTree(ObjectMappers.jsonMapper().writeValueAsString(requests.getAllValues().get(2)._body()));
+		assertThat(third.get("tools")).isEqualTo(first.get("tools"));
+		assertThat(third.get("input").toString()).contains("tool_search_call", "tool_search_output",
+				"function_call_output", "search_1");
+	}
+
+	private static List<ResponseStreamEvent> completedEvents(Response response) {
+		return List.of(
+				ResponseStreamEvent
+					.ofCreated(ResponseCreatedEvent.builder().response(response).sequenceNumber(0).build()),
+				ResponseStreamEvent
+					.ofCompleted(ResponseCompletedEvent.builder().response(response).sequenceNumber(1).build()));
 	}
 
 	private void givenResponse(String fixture) {
@@ -243,6 +441,18 @@ class OpenAiResponsesChatModelTests {
 		when(this.openAiClientAsync.responses()).thenReturn(this.responseServiceAsync);
 		when(this.responseServiceAsync.createStreaming(any(ResponseCreateParams.class), any(RequestOptions.class)))
 			.thenReturn(new ScriptedStreamResponse(events));
+	}
+
+	static class WeatherTool {
+
+		final AtomicInteger calls = new AtomicInteger();
+
+		@Tool(name = "getCurrentWeather", description = "Get the current weather")
+		public String weather(String location) {
+			this.calls.incrementAndGet();
+			return "18 degrees";
+		}
+
 	}
 
 	/**

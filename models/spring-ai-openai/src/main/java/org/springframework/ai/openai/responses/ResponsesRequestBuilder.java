@@ -243,17 +243,30 @@ final class ResponsesRequestBuilder {
 
 	private static List<Tool> tools(OpenAiResponsesChatOptions options, ToolCallingManager toolCallingManager) {
 		List<Tool> tools = new ArrayList<>();
-		// Tool definitions only; the loop itself belongs to ToolCallingAdvisor
-		for (ToolDefinition toolDefinition : toolCallingManager.resolveToolDefinitions(options)) {
-			tools.add(Tool.ofFunction(functionTool(toolDefinition, options.getStrict())));
+		// In client search mode, local definitions are returned in a search output
+		// item at the end of the transcript, not in the cache-sensitive tools prefix.
+		if (options.getClientToolSearchHandler() == null) {
+			for (ToolDefinition toolDefinition : toolCallingManager.resolveToolDefinitions(options)) {
+				tools.add(Tool.ofFunction(functionTool(toolDefinition, options.getStrict(), false)));
+			}
 		}
 		if (options.getHostedTools() != null) {
 			options.getHostedTools().forEach(hostedTool -> tools.add(hostedTool.toTool()));
 		}
+		if (options.getClientToolSearchHandler() != null) {
+			Assert.isTrue(
+					options.getHostedTools() != null && options.getHostedTools()
+						.stream()
+						.anyMatch(hostedTool -> hostedTool instanceof HostedTool.Raw raw
+								&& "tool_search".equals(raw.tool().get("type"))
+								&& "client".equals(raw.tool().get("execution"))),
+					"Client tool search requires a tool_search declaration with execution=client in hostedTools");
+		}
 		return tools;
 	}
 
-	private static FunctionTool functionTool(ToolDefinition toolDefinition, @Nullable Boolean configuredStrict) {
+	static FunctionTool functionTool(ToolDefinition toolDefinition, @Nullable Boolean configuredStrict,
+			boolean deferLoading) {
 		// See the class javadoc: explicit false, not "let the provider decide"
 		boolean strict = configuredStrict != null && configuredStrict;
 		FunctionTool.Parameters.Builder parameters = FunctionTool.Parameters.builder();
@@ -271,12 +284,15 @@ final class ResponsesRequestBuilder {
 						+ ": " + toolDefinition.inputSchema(), ex);
 			}
 		}
-		return FunctionTool.builder()
+		FunctionTool.Builder function = FunctionTool.builder()
 			.name(toolDefinition.name())
 			.description(toolDefinition.description())
 			.parameters(parameters.build())
-			.strict(strict)
-			.build();
+			.strict(strict);
+		if (deferLoading) {
+			function.deferLoading(true);
+		}
+		return function.build();
 	}
 
 	/**
