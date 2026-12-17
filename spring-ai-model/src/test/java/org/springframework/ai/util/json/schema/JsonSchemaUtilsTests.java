@@ -44,6 +44,31 @@ class JsonSchemaUtilsTests {
 
 	private static final JsonHelper jsonHelper = new JsonHelper();
 
+	@Test
+	void hoistingPropagatesRenamesThroughSharedDefinitionsRegardlessOfOrder() {
+		ObjectNode root = jsonHelper.fromJson("""
+				{
+					"$defs": {
+						"Outer": {"$ref": "#/$defs/Inner"},
+						"Inner": {"$ref": "#/$defs/Value"},
+						"Value": {"type": "string"},
+						"Shared": {"type": "boolean"}
+					}
+				}
+				""", ObjectNode.class);
+		ObjectNode incoming = root.deepCopy();
+		incoming.put("$ref", "#/$defs/Outer");
+		((ObjectNode) incoming.at("/$defs/Value")).put("type", "integer");
+
+		JsonSchemaUtils.hoistDefsToRoot(root, incoming);
+
+		assertThat(incoming.get("$ref").asString()).isEqualTo("#/$defs/Outer_2");
+		assertThat(root.at("/$defs/Outer_2/$ref").asString()).isEqualTo("#/$defs/Inner_2");
+		assertThat(root.at("/$defs/Inner_2/$ref").asString()).isEqualTo("#/$defs/Value_2");
+		assertThat(root.at("/$defs/Inner/$ref").asString()).isEqualTo("#/$defs/Value");
+		assertThat(root.at("/$defs").has("Shared_2")).isFalse();
+	}
+
 	/**
 	 * Test that a schema with only "type": "object" and no "properties" field is
 	 * normalized to include an empty "properties" field.
