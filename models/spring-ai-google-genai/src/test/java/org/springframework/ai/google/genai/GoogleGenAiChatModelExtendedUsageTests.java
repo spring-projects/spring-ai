@@ -32,6 +32,7 @@ import com.google.genai.types.GenerateContentResponseUsageMetadata;
 import com.google.genai.types.MediaModality;
 import com.google.genai.types.ModalityTokenCount;
 import com.google.genai.types.Part;
+import com.google.genai.types.ServiceTier;
 import com.google.genai.types.TrafficType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -88,6 +89,25 @@ public class GoogleGenAiChatModelExtendedUsageTests {
 			.build();
 
 		this.chatModel = new TestGoogleGenAiGeminiChatModel(this.mockClient, options, this.retryTemplate);
+	}
+
+	@Test
+	void preservesServiceTierInNativeUsage() {
+		GenerateContentResponse response = GenerateContentResponse.fromJson("""
+				{
+					"candidates": [{"content": {"parts": [{"text": "ok"}]}}],
+					"usageMetadata": {"serviceTier": "priority", "promptTokenCount": 3,
+						"candidatesTokenCount": 2, "totalTokenCount": 5}
+				}
+				""");
+		this.chatModel.setMockGenerateContentResponse(response);
+
+		Usage usage = this.chatModel.call(new Prompt("hi")).getMetadata().getUsage();
+
+		assertThat(usage.getTotalTokens()).isEqualTo(5);
+		assertThat(usage.getNativeUsage()).isInstanceOfSatisfying(GenerateContentResponseUsageMetadata.class,
+				nativeUsage -> assertThat(nativeUsage.serviceTier())
+					.contains(new ServiceTier(ServiceTier.Known.PRIORITY)));
 	}
 
 	@Test
