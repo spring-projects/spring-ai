@@ -30,6 +30,9 @@ import com.openai.core.ClientOptions;
 import com.openai.credential.Credential;
 import com.openai.models.ChatModel;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -40,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * Unit tests for {@link OpenAiSetup}.
  *
  * @author Jewoo Shin
+ * @author Victor Colin Amador
  */
 public class OpenAiSetupTests {
 
@@ -63,6 +67,33 @@ public class OpenAiSetupTests {
 				"https://example.openai.azure.com", null, null);
 
 		assertEquals(OpenAiSetup.ModelProvider.MICROSOFT_FOUNDRY, result);
+	}
+
+	@Test
+	void detectModelProvider_returnsMicrosoftFoundry_whenBaseUrlHasPath() {
+		OpenAiSetup.ModelProvider result = OpenAiSetup.detectModelProvider(false, false,
+				"https://my-resource.openai.azure.com/openai/v1", null, null);
+
+		assertEquals(OpenAiSetup.ModelProvider.MICROSOFT_FOUNDRY, result);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "https://my-resource.openai.azure.com/openai/v1",
+			"https://my-resource.cognitiveservices.azure.com",
+			"https://my-resource.services.ai.azure.com/openai/deployments/my-deployment",
+			"https://MY-RESOURCE.OPENAI.AZURE.COM/openai/v1", " https://my-resource.services.ai.azure.com/openai/v1 " })
+	void isMicrosoftFoundryOrAzureOpenAiUrl_returnsTrue_whenHostIsRecognized(String baseUrl) {
+		assertThat(OpenAiSetup.isMicrosoftFoundryOrAzureOpenAiUrl(baseUrl)).isTrue();
+	}
+
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ValueSource(strings = { " ", "https://my-resource.openai.azure.com.example.com/openai/v1",
+			"https://evilopenai.azure.com", "https://example.com/my-resource.openai.azure.com",
+			"https://my-apim.azure-api.net/openai/v1", "https://my-resource.openai.azure.us/openai/v1",
+			"my-resource.openai.azure.com", "https://my resource.openai.azure.com" })
+	void isMicrosoftFoundryOrAzureOpenAiUrl_returnsFalse_whenHostIsNotRecognized(String baseUrl) {
+		assertThat(OpenAiSetup.isMicrosoftFoundryOrAzureOpenAiUrl(baseUrl)).isFalse();
 	}
 
 	@Test
