@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.FluxSink;
 
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
@@ -34,6 +35,7 @@ import org.springframework.ai.chat.messages.part.StreamingParts;
 import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.messages.part.UnknownPart;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.EmptyRateLimit;
 import org.springframework.ai.chat.metadata.RateLimit;
@@ -49,6 +51,39 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Christian Tzolov
  */
 class MessageAggregatorTests {
+
+	@Test
+	void overlappingSubscriptionsAggregateOnlyTheirOwnChunks() {
+		List<FluxSink<ChatResponse>> sources = new ArrayList<>();
+		List<String> completed = new ArrayList<>();
+		Flux<ChatResponse> responses = new MessageAggregator().aggregate(Flux.create(sources::add),
+				response -> completed.add(response.getResult().getOutput().getText()));
+
+		responses.subscribe();
+		sources.get(0).next(chunk("A1", new EmptyRateLimit()));
+		responses.subscribe();
+		sources.get(1).next(chunk("B1", new EmptyRateLimit()));
+		sources.get(0).next(chunk("A2", new EmptyRateLimit())).complete();
+		sources.get(1).next(chunk("B2", new EmptyRateLimit())).complete();
+
+		assertThat(completed).containsExactly("A1A2", "B1B2");
+	}
+
+	@Test
+	void resubscriptionDoesNotInheritThePreviousFinishReason() {
+		ChatGenerationMetadata metadata = ChatGenerationMetadata.builder().finishReason("STOP").build();
+		ChatResponse first = new ChatResponse(List.of(new Generation(new AssistantMessage("first"), metadata)));
+		ChatResponse second = chunk("second", new EmptyRateLimit());
+		var responses = List.of(first, second).iterator();
+		List<ChatResponse> completed = new ArrayList<>();
+
+		new MessageAggregator().aggregate(Flux.defer(() -> Flux.just(responses.next())), completed::add)
+			.repeat(1)
+			.blockLast();
+
+		assertThat(completed.get(0).getResult().getMetadata().getFinishReason()).isEqualTo("STOP");
+		assertThat(completed.get(1).getResult().getMetadata().getFinishReason()).isNull();
+	}
 
 	@Test
 	void rateLimitFromStreamedChunkSurvivesAggregation() {
