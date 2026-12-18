@@ -159,18 +159,14 @@ public final class JsonSchemaGenerator {
 			if (KotlinDetector.isSuspendingFunction(method) && i == method.getParameterCount() - 1) {
 				continue;
 			}
-			if (isMethodParameterRequired(method, i)) {
+			boolean parameterRequired = isMethodParameterRequired(method, i);
+			if (parameterRequired) {
 				required.add(parameterName);
 			}
 			ObjectNode parameterNode = generateSchema(subtypeSchemaGenerator, parameterType);
-			// victools generates self-contained schemas where $defs and the $ref
-			// pointers into them are rooted at the sub-schema. Inlining the
-			// sub-schema under properties.<paramName> re-parents existing
-			// "#/$defs/<Name>" refs to the outer root, leaving them unresolvable.
-			// Hoist $defs to the outer root so those refs resolve again.
-			JsonSchemaUtils.hoistDefsToRoot(schema, parameterNode);
 			// Remove OpenAPI format as some LLMs (like Mistral) don't handle them.
 			parameterNode.remove("format");
+			JsonSchemaUtils.resolveParameterReferences(schema, parameterName, parameterNode, parameterRequired);
 			String parameterDescription = getMethodParameterDescription(method, i);
 			if (StringUtils.hasText(parameterDescription)) {
 				parameterNode.put("description", parameterDescription);

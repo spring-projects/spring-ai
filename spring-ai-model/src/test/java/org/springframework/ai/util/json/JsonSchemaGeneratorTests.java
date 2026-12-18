@@ -793,6 +793,26 @@ class JsonSchemaGeneratorTests {
 		assertThat(schemaJson).as("no $defs placeholder must appear for non-recursive types").doesNotContain("$defs");
 	}
 
+	@Test
+	void generateSchemaForMethodWithDirectlyRecursiveParameter() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("filterMethod", RecursiveFilter.class,
+				RecursiveFilter.class);
+
+		String schema = JsonSchemaGenerator.generateForMethodInput(method);
+		JsonNode schemaNode = jsonHelper.fromJson(schema, JsonNode.class);
+
+		JsonNode filter = schemaNode.at("/properties/filter");
+		String childRef = filter.at("/properties/filters/items/$ref").asString();
+		assertThat(childRef).startsWith("#/");
+		assertThat(schemaNode.at(childRef.substring(1))).isEqualTo(filter);
+		JsonNode optional = schemaNode.at("/properties/optional");
+		String optionalChildRef = optional.at("/properties/filters/items/$ref").asString();
+		JsonNode childType = schemaNode.at(optionalChildRef.substring(1));
+		assertThat(childType).isNotSameAs(optional);
+		assertThat(childType.at("/properties/field/type").asString()).isEqualTo("string");
+		assertThat(childType.at("/properties/filters/items/$ref").asString()).isEqualTo(optionalChildRef);
+	}
+
 	// gh-5888: when a method parameter type transitively contains a recursive type,
 	// victools emits $defs nested inside the parameter sub-schema while $ref values
 	// remain root-relative ("#/$defs/<Name>"). Inlining the sub-schema under
@@ -1018,6 +1038,9 @@ class JsonSchemaGeneratorTests {
 		}
 
 		public void contextMethod(String deliveryStatus, LocalDateTime expectedDelivery, ToolContext toolContext) {
+		}
+
+		public void filterMethod(RecursiveFilter filter, @ToolParam(required = false) RecursiveFilter optional) {
 		}
 
 		public void searchBooksMethod(SearchRequest request) {
