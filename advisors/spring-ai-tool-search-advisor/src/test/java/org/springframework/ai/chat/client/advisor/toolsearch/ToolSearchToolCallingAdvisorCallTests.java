@@ -770,6 +770,41 @@ public class ToolSearchToolCallingAdvisorCallTests {
 			.containsExactlyInAnyOrder("toolSearchTool", "weather", "clothing");
 	}
 
+	/**
+	 * A toolSearchTool error response (e.g. the plain-text per-tool call limit
+	 * message returned with RETURN_ERROR_RESPONSE) is not a JSON array of tool
+	 * names. It must be skipped instead of failing the turn, while names from
+	 * an earlier successful search in the same conversation are retained.
+	 */
+	@Test
+	void testErrorToolSearchResponseIsSkippedAndEarlierReferencesRetained() {
+		ToolSearchToolCallingAdvisor advisor = ToolSearchToolCallingAdvisor.builder()
+			.toolCallingManager(this.toolCallingManager)
+			.toolIndex(this.toolIndex)
+			.referenceToolNameAccumulation(true)
+			.build();
+
+		when(this.toolCallingManager.resolveToolDefinitions(any(ToolCallingChatOptions.class))).thenReturn(List.of());
+
+		TestToolCallingChatOptions toolOptions = new TestToolCallingChatOptions();
+		toolOptions.setToolCallbacks(List.of(mockCallback("weather"), mockCallback("clothing")));
+
+		ToolResponseMessage turn1 = ToolResponseMessage.builder()
+			.responses(List.of(new ToolResponseMessage.ToolResponse("id1", "toolSearchTool", "[\"weather\"]")))
+			.build();
+		ToolResponseMessage turn2 = ToolResponseMessage.builder()
+			.responses(List.of(new ToolResponseMessage.ToolResponse("id2", "toolSearchTool",
+					"Tool 'toolSearchTool' has reached the maximum number of calls (1) for this turn.")))
+			.build();
+
+		ToolCallingChatOptions captured = captureToolOptionsForPrompt(advisor,
+				List.of(new UserMessage("test"), turn1, AssistantMessage.builder().content("again").build(), turn2),
+				toolOptions);
+
+		assertThat(captured.getToolCallbacks()).extracting(cb -> cb.getToolDefinition().name())
+			.containsExactlyInAnyOrder("toolSearchTool", "weather");
+	}
+
 	// Helper methods
 
 	private ToolCallback mockCallback(String name) {

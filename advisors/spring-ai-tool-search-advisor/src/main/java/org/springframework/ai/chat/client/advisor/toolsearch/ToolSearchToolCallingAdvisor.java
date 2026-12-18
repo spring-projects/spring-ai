@@ -312,12 +312,32 @@ public class ToolSearchToolCallingAdvisor extends ToolCallingAdvisor {
 		List<List<ToolResponse>> selectedTurns = this.referenceToolNameAccumulation ? toolSearchResponsesPerTurn
 				: List.of(toolSearchResponsesPerTurn.get(toolSearchResponsesPerTurn.size() - 1));
 
-		return selectedTurns.stream()
-			.flatMap(List::stream)
-			.map(r -> jsonHelper.fromJson(r.responseData(), new ParameterizedTypeReference<List<String>>() {
-			}))
-			.flatMap(List::stream)
-			.toList();
+		return selectedTurns.stream().flatMap(List::stream).flatMap(r -> parseToolNames(r).stream()).toList();
+	}
+
+	/**
+	 * Parses the tool names from a single toolSearchTool response. A successful
+	 * search returns a JSON array of tool names, but an error response (for
+	 * example the plain-text message produced when the per-tool call limit is
+	 * exceeded with {@code RETURN_ERROR_RESPONSE}, or an argument conversion
+	 * error) is not a JSON array. Such responses discover no tools and must be
+	 * skipped so the error can reach the model instead of failing the turn
+	 * while the next prompt is being prepared.
+	 */
+	private List<String> parseToolNames(ToolResponse response) {
+		String responseData = response.responseData();
+		if (!StringUtils.hasText(responseData) || !responseData.stripLeading().startsWith("[")) {
+			return List.of();
+		}
+		try {
+			List<String> toolNames = jsonHelper.fromJson(responseData,
+					new ParameterizedTypeReference<List<String>>() {
+					});
+			return toolNames != null ? toolNames : List.of();
+		}
+		catch (RuntimeException ex) {
+			return List.of();
+		}
 	}
 
 	private String getSessionId(Map<String, @Nullable Object> context) {
