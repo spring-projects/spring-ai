@@ -37,6 +37,14 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 public class TokenTextSplitterTest {
 
 	@Test
+	void splitsLiteralSpecialTokenNamesAsText() {
+		String text = "The marker <|endoftext|> appears in the tokenizer documentation.";
+		var splitter = TokenTextSplitter.builder().withMinChunkLengthToEmbed(0).build();
+
+		assertThat(splitter.split(new Document(text))).extracting(Document::getText).containsExactly(text);
+	}
+
+	@Test
 	public void testTokenTextSplitterBuilderWithDefaultValues() {
 
 		var contentFormatter1 = DefaultContentFormatter.defaultConfig();

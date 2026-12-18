@@ -62,7 +62,7 @@ public class JTokkitTokenCountEstimator implements TokenCountEstimator {
 		if (text == null) {
 			return 0;
 		}
-		return this.estimator.countTokens(text);
+		return this.estimator.countTokensOrdinary(text);
 	}
 
 	@Override
