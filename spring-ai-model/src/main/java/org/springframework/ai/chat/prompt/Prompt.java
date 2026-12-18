@@ -264,13 +264,11 @@ public class Prompt implements ModelRequest<List<Message>> {
 			Message message = messagesCopy.get(i);
 			if (message instanceof UserMessage userMessage) {
 				messagesCopy.set(i, userMessageAugmenter.apply(userMessage));
-				break;
-			}
-			if (i == 0) {
-				messagesCopy.add(userMessageAugmenter.apply(new UserMessage("")));
+				return new Prompt(messagesCopy, this.chatOptions);
 			}
 		}
 
+		messagesCopy.add(userMessageAugmenter.apply(new UserMessage("")));
 		return new Prompt(messagesCopy, this.chatOptions);
 	}
 

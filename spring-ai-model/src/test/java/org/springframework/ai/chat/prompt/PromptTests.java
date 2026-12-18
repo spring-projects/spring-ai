@@ -156,6 +156,18 @@ class PromptTests {
 	}
 
 	@Test
+	void augmentUserMessageWhenPromptIsEmpty() {
+		ChatOptions options = ChatOptions.builder().model("test-model").build();
+		Prompt prompt = Prompt.builder().messages(List.of()).chatOptions(options).build();
+
+		Prompt copy = prompt.augmentUserMessage("How are you?");
+
+		assertThat(copy.getInstructions()).containsExactly(new UserMessage("How are you?"));
+		assertThat(copy.getOptions()).isSameAs(options);
+		assertThat(prompt.getInstructions()).isEmpty();
+	}
+
+	@Test
 	void getSystemMessageWhenSingle() {
 		Prompt prompt = Prompt.builder().messages(new SystemMessage("Hello")).build();
 
