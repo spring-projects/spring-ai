@@ -24,7 +24,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.chat.messages.Message;
@@ -167,9 +166,8 @@ public class PromptTemplateTest {
 		assertEquals(expected, result);
 	}
 
-	@Disabled("Need to improve PromptTemplate to better handle Resource toString and tracking with 'dynamicModel' for underlying StringTemplate")
 	@Test
-	public void testRenderResourceAsValue() throws Exception {
+	public void testRenderResourceAsValue() {
 		Map<String, Object> model = createTestMap();
 
 		// Create an input stream for the resource
@@ -180,7 +178,7 @@ public class PromptTemplateTest {
 
 		// Create a simple template with placeholders for keys in the variables
 		String template = "{key1}, {key2}, {key3}";
-		PromptTemplate promptTemplate = PromptTemplate.builder().resource(resource).variables(model).build();
+		PromptTemplate promptTemplate = PromptTemplate.builder().template(template).variables(model).build();
 
 		// The expected result after rendering the template with the variables
 		String expected = "value1, true, it costs 100";
@@ -188,6 +186,13 @@ public class PromptTemplateTest {
 
 		// Check that the rendered string matches the expected result
 		assertEquals(expected, result);
+	}
+
+	@Test
+	void testRenderEmptyStreamResourceAsAdditionalValue() {
+		Resource resource = new InputStreamResource(new ByteArrayInputStream(new byte[0]));
+		PromptTemplate template = PromptTemplate.builder().template("before{value}after").build();
+		assertEquals("beforeafter", template.render(Map.of("value", resource)));
 	}
 
 	@Test

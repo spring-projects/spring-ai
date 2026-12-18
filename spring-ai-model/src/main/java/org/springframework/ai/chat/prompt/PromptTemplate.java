@@ -153,8 +153,8 @@ public class PromptTemplate implements PromptTemplateActions, PromptTemplateMess
 			if (resource instanceof ByteArrayResource byteArrayResource) {
 				return new String(byteArrayResource.getByteArray(), StandardCharsets.UTF_8);
 			}
-			// If the resource exists but is empty
-			if (!resource.exists() || resource.contentLength() == 0) {
+			// Do not probe an already-open stream: reading its length may consume it.
+			if (!resource.isOpen() && (!resource.exists() || resource.contentLength() == 0)) {
 				return "";
 			}
 			// For other Resource types or as fallback
