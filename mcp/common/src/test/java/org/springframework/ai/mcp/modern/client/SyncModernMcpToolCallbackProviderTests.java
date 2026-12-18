@@ -63,6 +63,7 @@ import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.mcp.modern.InMemorySyncToolRepository;
@@ -178,7 +179,9 @@ class SyncModernMcpToolCallbackProviderTests {
 		assertThat(callbacks[0].getToolDefinition().name()).isEqualTo("my_tickets_echo");
 		assertThat(callbacks[0].getToolDefinition().description()).isEqualTo("Echoes the text");
 		assertThat(((SyncModernMcpToolCallback) callbacks[0]).getOriginalToolName()).isEqualTo("echo");
-		assertThat(callbacks[0].call("{\"text\":\"hi\"}")).contains("echo:hi");
+		String response = callbacks[0].call("{\"text\":\"hi\"}");
+		assertThat(JsonMapper.shared().readValue(response, Object.class))
+			.isEqualTo(List.of(Map.of("type", "text", "text", "echo:hi")));
 	}
 
 	@Test
@@ -190,7 +193,8 @@ class SyncModernMcpToolCallbackProviderTests {
 
 		String response = provider.getToolCallbacks()[0].call("{}");
 
-		assertThat(response).contains("\"structuredContent\"").contains("\"temperature\":21").contains("sunny");
+		assertThat(JsonMapper.shared().readValue(response, Object.class)).isEqualTo(Map.of("content",
+				List.of(Map.of("type", "text", "text", "sunny")), "structuredContent", Map.of("temperature", 21)));
 	}
 
 	@Test
