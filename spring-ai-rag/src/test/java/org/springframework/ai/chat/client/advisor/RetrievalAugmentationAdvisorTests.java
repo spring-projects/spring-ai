@@ -16,13 +16,16 @@
 
 package org.springframework.ai.chat.client.advisor;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -37,6 +40,7 @@ import org.springframework.ai.rag.retrieval.search.DocumentRetriever;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.list;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -63,6 +67,31 @@ class RetrievalAugmentationAdvisorTests {
 		assertThatThrownBy(() -> RetrievalAugmentationAdvisor.builder().documentRetriever(null).build())
 			.isInstanceOf(IllegalStateException.class)
 			.hasMessageContaining("documentRetriever cannot be null");
+	}
+
+	@Test
+	void whenExpandedQueriesContainDuplicatesThenRetrieveEachDistinctQueryOnce() {
+		var retrievedContexts = new ArrayList<Map<String, Object>>();
+		Map<String, Object> secondaryContext = Map.of("source", "secondary");
+		var primaryDocument = new Document("Primary document");
+		var secondaryDocument = new Document("Secondary document");
+		var advisor = RetrievalAugmentationAdvisor.builder()
+			.queryExpander(
+					query -> List.of(query, query.mutate().build(), query.mutate().context(secondaryContext).build()))
+			.documentRetriever(query -> {
+				retrievedContexts.add(Map.copyOf(query.context()));
+				return query.context().isEmpty() ? List.of(primaryDocument) : List.of(secondaryDocument);
+			})
+			.taskExecutor(Runnable::run)
+			.build();
+		var request = ChatClientRequest.builder().prompt(new Prompt("What changed?")).build();
+
+		var result = advisor.before(request, null);
+
+		assertThat(retrievedContexts).containsExactly(Map.of(), secondaryContext);
+		assertThat(result.context().get(RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT))
+			.asInstanceOf(list(Document.class))
+			.containsExactlyInAnyOrder(primaryDocument, secondaryDocument);
 	}
 
 	@Test
