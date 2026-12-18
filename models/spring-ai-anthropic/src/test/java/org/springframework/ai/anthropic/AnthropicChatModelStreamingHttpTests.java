@@ -54,6 +54,8 @@ import org.junit.jupiter.api.Test;
 import reactor.core.Disposable;
 import reactor.core.publisher.Hooks;
 
+import org.springframework.ai.chat.messages.part.TextPart;
+import org.springframework.ai.chat.messages.part.UnknownPart;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.observation.DefaultChatModelObservationConvention;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -149,6 +151,35 @@ class AnthropicChatModelStreamingHttpTests {
 
 		assertThat(responses).isNotEmpty();
 		assertHttpObservationIsChildOfChatObservation();
+	}
+
+	@Test
+	void unknownBlockDoesNotInterruptTheFollowingText() {
+		String block = """
+				event: content_block_start
+				data: {"type":"content_block_start","index":0,"content_block":{"type":"future_block","value":"abc"}}
+
+				event: content_block_stop
+				data: {"type":"content_block_stop","index":0}
+
+				""";
+		String stream = STREAM_RESPONSE.replace("\"index\":0", "\"index\":1");
+		this.server.enqueue(streamResponse()
+			.setBody(stream.replace("event: content_block_start", block + "event: content_block_start")));
+
+		List<ChatResponse> responses = this.chatModel.stream(new Prompt("hi")).collectList().block();
+
+		assertThat(responses).isNotEmpty();
+		var parts = responses.stream()
+			.flatMap(response -> response.getResults().stream())
+			.flatMap(generation -> generation.getOutput().getParts().stream())
+			.toList();
+		assertThat(parts).filteredOn(UnknownPart.class::isInstance).singleElement().satisfies(part -> {
+			UnknownPart unknown = (UnknownPart) part;
+			assertThat(unknown.kind()).isEqualTo("future_block");
+			assertThat(unknown.rawJson()).contains("abc");
+		});
+		assertThat(parts).anyMatch(part -> part instanceof TextPart text && text.text().equals("ok"));
 	}
 
 	@Test
