@@ -46,6 +46,12 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.GuardrailRefusal;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.ai.converter.CompositeResponseTextCleaner;
+import org.springframework.ai.converter.MarkdownCodeBlockCleaner;
+import org.springframework.ai.converter.ResponseTextCleaner;
+import org.springframework.ai.converter.ThinkingTagCleaner;
+import org.springframework.ai.converter.WhitespaceCleaner;
 import org.springframework.ai.util.JacksonUtils;
 import org.springframework.ai.util.json.schema.JsonSchemaGenerator;
 import org.springframework.core.ParameterizedTypeReference;
@@ -64,14 +70,34 @@ import org.springframework.util.StringUtils;
  * {@link GuardrailRefusal}). A response that a safety filter or a refusal of the model
  * stopped is validated, and returned without another attempt when it is not valid.
  * <p>
+ * Before validation, the output is cleaned the same way {@link BeanOutputConverter}
+ * cleans it by default: thinking tags and a surrounding markdown code block are removed
+ * and whitespace is trimmed. Output that the converter would parse is therefore not
+ * rejected, and the model is not called again for it.
+ * <p>
+ * Only the first generation is validated, as it is the one that
+ * {@code ChatClient.entity(...)} converts.
+ * <p>
  * Streaming responses are not supported.
  *
  * @author Christian Tzolov
  * @author Jewoo Shin
+ * @author Filipe Linemburger
  */
 public final class StructuredOutputValidationAdvisor implements CallAdvisor, StreamAdvisor {
 
 	private static final Log logger = LogFactory.getLog(StructuredOutputValidationAdvisor.class);
+
+	/**
+	 * Cleans the output before validation, with the same cleaners, in the same order, as
+	 * the default text cleaner of {@link BeanOutputConverter}.
+	 */
+	private static final ResponseTextCleaner TEXT_CLEANER = CompositeResponseTextCleaner.builder()
+		.addCleaner(new WhitespaceCleaner())
+		.addCleaner(new ThinkingTagCleaner())
+		.addCleaner(new MarkdownCodeBlockCleaner())
+		.addCleaner(new WhitespaceCleaner())
+		.build();
 
 	private final int advisorOrder;
 
@@ -220,8 +246,14 @@ public final class StructuredOutputValidationAdvisor implements CallAdvisor, Str
 			return SchemaValidation.failed("Missing required json output for validation.");
 		}
 
-		// TODO: should we consider validation for multiple results?
-		String json = chatClientResponse.chatResponse().getResult().getOutput().getText();
+		// Only the first generation is validated, as it is the one that
+		// ChatClient.entity(...) converts.
+		String text = chatClientResponse.chatResponse().getResult().getOutput().getText();
+
+		// Clean the text as BeanOutputConverter does by default, so that output it
+		// would parse, such as JSON in a markdown code block, is not rejected. The
+		// cleaners return a non-null text for a non-null one.
+		String json = Objects.requireNonNull(TEXT_CLEANER.clean(text));
 
 		if (logger.isDebugEnabled()) {
 			logger.debug("Validating JSON output against schema. Attempts left: " + leftAttemptsCounter);

@@ -1004,6 +1004,147 @@ class StructuredOutputValidationAdvisorTests {
 		assertThat(advisor.getName()).isEqualTo("Structured Output Validation Advisor");
 	}
 
+	@Test
+	void adviseCallAcceptsJsonInMarkdownCodeBlockWithoutRepeating() {
+		assertValidOnFirstAttempt("```json\n{\"name\":\"John Doe\",\"age\":30}\n```");
+	}
+
+	@Test
+	void adviseCallAcceptsJsonInMarkdownCodeBlockWithoutLanguageWithoutRepeating() {
+		assertValidOnFirstAttempt("```\n{\"name\":\"John Doe\",\"age\":30}\n```");
+	}
+
+	@Test
+	void adviseCallAcceptsJsonInSingleLineMarkdownCodeBlockWithoutRepeating() {
+		assertValidOnFirstAttempt("```{\"name\":\"John Doe\",\"age\":30}```");
+	}
+
+	@Test
+	void adviseCallAcceptsJsonAfterThinkingTagsWithoutRepeating() {
+		assertValidOnFirstAttempt("<think>The user wants a person.</think>\n{\"name\":\"John Doe\",\"age\":30}");
+	}
+
+	@Test
+	void adviseCallAcceptsJsonWithSurroundingWhitespaceWithoutRepeating() {
+		assertValidOnFirstAttempt("\n\n  {\"name\":\"John Doe\",\"age\":30}  \n");
+	}
+
+	@Test
+	void adviseCallRepeatsWhenJsonInMarkdownCodeBlockIsInvalid() {
+		StructuredOutputValidationAdvisor advisor = StructuredOutputValidationAdvisor.builder()
+			.outputType(new TypeReference<Person>() {
+			})
+			.maxRepeatAttempts(1)
+			.build();
+
+		ChatClientRequest request = createMockRequest();
+		// Missing required 'age' field: cleaning must not hide a schema violation
+		ChatClientResponse invalidResponse = createMockResponse("```json\n{\"name\":\"John Doe\"}\n```");
+		ChatClientResponse validResponse = createMockResponse("{\"name\":\"John Doe\",\"age\":30}");
+
+		int[] callCount = { 0 };
+		CallAdvisor terminalAdvisor = terminalAdvisor((req, chain) -> {
+			callCount[0]++;
+			return callCount[0] == 1 ? invalidResponse : validResponse;
+		});
+
+		CallAdvisorChain realChain = DefaultAroundAdvisorChain.builder(ObservationRegistry.NOOP)
+			.pushAll(List.of(advisor, terminalAdvisor))
+			.build();
+
+		ChatClientResponse result = realChain.nextCall(request);
+
+		assertThat(result).isEqualTo(validResponse);
+		assertThat(callCount[0]).isEqualTo(2);
+	}
+
+	@Test
+	void adviseCallRepeatsWhenOnlyAnEmptyMarkdownCodeBlockIsReturned() {
+		StructuredOutputValidationAdvisor advisor = StructuredOutputValidationAdvisor.builder()
+			.outputType(new TypeReference<Person>() {
+			})
+			.maxRepeatAttempts(1)
+			.build();
+
+		ChatClientRequest request = createMockRequest();
+		ChatClientResponse emptyResponse = createMockResponse("```json\n```");
+		ChatClientResponse validResponse = createMockResponse("{\"name\":\"John Doe\",\"age\":30}");
+
+		List<ChatClientRequest> modelRequests = new ArrayList<>();
+		CallAdvisor terminalAdvisor = terminalAdvisor((req, chain) -> {
+			modelRequests.add(req);
+			return modelRequests.size() == 1 ? emptyResponse : validResponse;
+		});
+
+		CallAdvisorChain realChain = DefaultAroundAdvisorChain.builder(ObservationRegistry.NOOP)
+			.pushAll(List.of(advisor, terminalAdvisor))
+			.build();
+
+		ChatClientResponse result = realChain.nextCall(request);
+
+		assertThat(result).isEqualTo(validResponse);
+		assertThat(modelRequests).hasSize(2);
+		assertThat(modelRequests.get(1).prompt().getUserMessage().getText())
+			.contains("Output JSON validation failed because of:");
+	}
+
+	@Test
+	void adviseCallValidatesOnlyTheFirstGeneration() {
+		StructuredOutputValidationAdvisor advisor = StructuredOutputValidationAdvisor.builder()
+			.outputType(new TypeReference<Person>() {
+			})
+			.maxRepeatAttempts(3)
+			.build();
+
+		ChatClientRequest request = createMockRequest();
+		ChatResponse chatResponse = new ChatResponse(
+				List.of(new Generation(new AssistantMessage("{\"name\":\"John Doe\",\"age\":30}")),
+						new Generation(new AssistantMessage("not json"))));
+		ChatClientResponse response = ChatClientResponse.builder().chatResponse(chatResponse).build();
+
+		int[] callCount = { 0 };
+		CallAdvisor terminalAdvisor = terminalAdvisor((req, chain) -> {
+			callCount[0]++;
+			return response;
+		});
+
+		CallAdvisorChain realChain = DefaultAroundAdvisorChain.builder(ObservationRegistry.NOOP)
+			.pushAll(List.of(advisor, terminalAdvisor))
+			.build();
+
+		ChatClientResponse result = realChain.nextCall(request);
+
+		assertThat(result.chatResponse().getResults()).hasSize(2);
+		assertThat(result.chatResponse().getResult().getOutput().getText()).contains("John Doe");
+		assertThat(callCount[0]).isEqualTo(1);
+	}
+
+	private void assertValidOnFirstAttempt(String modelOutput) {
+		StructuredOutputValidationAdvisor advisor = StructuredOutputValidationAdvisor.builder()
+			.outputType(new TypeReference<Person>() {
+			})
+			.maxRepeatAttempts(3)
+			.build();
+
+		ChatClientRequest request = createMockRequest();
+		ChatClientResponse response = createMockResponse(modelOutput);
+
+		int[] callCount = { 0 };
+		CallAdvisor terminalAdvisor = terminalAdvisor((req, chain) -> {
+			callCount[0]++;
+			return response;
+		});
+
+		CallAdvisorChain realChain = DefaultAroundAdvisorChain.builder(ObservationRegistry.NOOP)
+			.pushAll(List.of(advisor, terminalAdvisor))
+			.build();
+
+		ChatClientResponse result = realChain.nextCall(request);
+
+		assertThat(result).isEqualTo(response);
+		assertThat(callCount[0]).isEqualTo(1);
+	}
+
 	// Helper methods
 
 	private ChatClientRequest createMockRequest() {
