@@ -28,8 +28,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectReader;
 
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
@@ -39,7 +44,8 @@ import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
-import org.springframework.ai.chat.messages.ToolResponseMessage.ToolResponse;
+import org.springframework.ai.chat.messages.part.ToolResultPart;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionEligibilityChecker;
@@ -52,8 +58,7 @@ import org.springframework.ai.tool.toolsearch.eviction.CompositeEvictionStrategy
 import org.springframework.ai.tool.toolsearch.eviction.LruEvictionStrategy;
 import org.springframework.ai.tool.toolsearch.eviction.ToolIndexEvictionStrategy;
 import org.springframework.ai.tool.toolsearch.eviction.TtlEvictionStrategy;
-import org.springframework.ai.util.JsonHelper;
-import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.ai.util.JacksonUtils;
 import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
@@ -75,7 +80,9 @@ import org.springframework.util.StringUtils;
  */
 public class ToolSearchToolCallingAdvisor extends ToolCallingAdvisor {
 
-	private static final JsonHelper jsonHelper = new JsonHelper();
+	private static final ObjectReader SEARCH_RESULT_READER = JacksonUtils.getDefaultJsonMapper()
+		.reader()
+		.with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
 	private static final String CACHED_TOOL_CALLBACKS_KEY = ToolSearchToolCallingAdvisor.class.getName()
 			+ ".cachedToolCallbacks";
@@ -229,9 +236,11 @@ public class ToolSearchToolCallingAdvisor extends ToolCallingAdvisor {
 		chatClientRequest.context().put(CACHED_TOOL_CALLBACKS_KEY, cachedResolvedToolCallbacks);
 		chatClientRequest.context().put(ToolSearchTool.TOOL_SEARCH_TOOL_SESSION_ID_KEY, sessionId);
 
-		return chatClientRequest.mutate()
+		// Augmenting already creates a new prompt. Copying through the text-only
+		// response view first would discard the tool result's error flag.
+		return ChatClientRequest.builder()
+			.context(chatClientRequest.context())
 			.prompt(chatClientRequest.prompt()
-				.copy()
 				.augmentSystemMessage(systemMessage -> systemMessage.copy()
 					.mutate()
 					.text(systemMessage.getText() + this.systemMessageSuffix)
@@ -266,8 +275,9 @@ public class ToolSearchToolCallingAdvisor extends ToolCallingAdvisor {
 							chatClientRequest.context().get(ToolSearchTool.TOOL_SEARCH_TOOL_SESSION_ID_KEY)))
 			.build();
 
-		return chatClientRequest.mutate()
-			.prompt(chatClientRequest.prompt().mutate().chatOptions(toolOptionsCopy).build())
+		return ChatClientRequest.builder()
+			.context(chatClientRequest.context())
+			.prompt(new Prompt(chatClientRequest.prompt().getInstructions(), toolOptionsCopy))
 			.build();
 	}
 
@@ -293,11 +303,12 @@ public class ToolSearchToolCallingAdvisor extends ToolCallingAdvisor {
 		// Group toolSearchTool responses per tool-response message, i.e. per assistant
 		// turn. A single turn may contain several parallel toolSearchTool calls, all of
 		// which arrive within one ToolResponseMessage.
-		List<List<ToolResponse>> toolSearchResponsesPerTurn = messages.stream()
+		String searchToolName = this.toolSearchToolCallback.getToolDefinition().name();
+		List<List<ToolResultPart>> toolSearchResponsesPerTurn = messages.stream()
 			.filter(m -> m.getMessageType() == MessageType.TOOL)
-			.map(m -> ((ToolResponseMessage) m).getResponses()
+			.map(m -> ((ToolResponseMessage) m).getResults()
 				.stream()
-				.filter(r -> r.name().equalsIgnoreCase(this.toolSearchToolCallback.getToolDefinition().name()))
+				.filter(r -> searchToolName.equalsIgnoreCase(r.name()))
 				.toList())
 			.filter(responses -> !responses.isEmpty())
 			.toList();
@@ -309,15 +320,32 @@ public class ToolSearchToolCallingAdvisor extends ToolCallingAdvisor {
 		// When accumulation is disabled only the most recent search turn is honored, but
 		// that turn may contain multiple parallel toolSearchTool calls that must all be
 		// kept.
-		List<List<ToolResponse>> selectedTurns = this.referenceToolNameAccumulation ? toolSearchResponsesPerTurn
+		List<List<ToolResultPart>> selectedTurns = this.referenceToolNameAccumulation ? toolSearchResponsesPerTurn
 				: List.of(toolSearchResponsesPerTurn.get(toolSearchResponsesPerTurn.size() - 1));
 
 		return selectedTurns.stream()
 			.flatMap(List::stream)
-			.map(r -> jsonHelper.fromJson(r.responseData(), new ParameterizedTypeReference<List<String>>() {
-			}))
-			.flatMap(List::stream)
+			.filter(result -> !result.isError())
+			.flatMap(result -> toolNames(result.toToolResponse().responseData()))
 			.toList();
+	}
+
+	// The tool manager also reports limits and argument errors as unflagged text.
+	// Leave the result in the prompt, but only discover tools from a string array.
+	private static Stream<String> toolNames(@Nullable String data) {
+		if (!StringUtils.hasText(data)) {
+			return Stream.empty();
+		}
+		try {
+			JsonNode names = SEARCH_RESULT_READER.readTree(data);
+			if (names.isArray() && names.valueStream().allMatch(JsonNode::isString)) {
+				return names.valueStream().map(JsonNode::asString);
+			}
+			return Stream.empty();
+		}
+		catch (JacksonException ex) {
+			return Stream.empty();
+		}
 	}
 
 	private String getSessionId(Map<String, @Nullable Object> context) {
