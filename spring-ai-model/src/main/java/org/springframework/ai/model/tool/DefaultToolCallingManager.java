@@ -341,8 +341,9 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 							partialToolExecutionResult);
 				}
 
-				// ToolCallLimitBehavior.RETURN_ERROR_RESPONSE: skip invoking this tool
-				// call but keep processing the rest of the batch.
+				// The model must see the limit error even if every executed tool returns
+				// directly.
+				returnDirect = false;
 				continue;
 			}
 
