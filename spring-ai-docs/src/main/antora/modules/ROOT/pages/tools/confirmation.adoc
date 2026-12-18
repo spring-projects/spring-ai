@@ -84,6 +84,10 @@ It sees the tool call, with its name and arguments, and the metadata of the tool
 | Calls of the named tools, whatever their metadata says.
 Useful for tools you do not own, such as MCP tools.
 
+| `ToolCallConfirmationPolicy.allExcept("flightStatus", "weather")`
+| Calls of all tools except the named ones.
+A misspelled name, or a tool added or renamed later, leads to an extra confirmation rather than an unconfirmed call.
+
 | `ToolCallConfirmationPolicy.none()`
 | No calls.
 
@@ -130,6 +134,20 @@ spring.ai.tools.confirmation.tools=deleteFile,transferMoney
 ----
 
 Use the names the model sees, including any prefix, since a name that matches no tool has no effect.
+For example, when two MCP servers offer a `deleteFile` tool, the second is renamed to `alt_1_deleteFile` by default, which the property above does not cover.
+
+To be safe against such mismatches, name the tools that may run without confirmation instead:
+
+[source,properties]
+----
+spring.ai.tools.confirmation.all-except=flightStatus,weather
+----
+
+The calls of all other tools then need confirmation.
+An empty value exempts no tool.
+
+NOTE: A name does not identify who provides the tool.
+With several MCP servers, one you do not trust can offer a tool with an exempted name.
 
 For rules that look at the call itself, declare `ToolCallConfirmationPolicy` beans:
 
@@ -142,7 +160,7 @@ ToolCallConfirmationPolicy largeTransfers() {
 }
 ----
 
-The auto-configuration combines the flag, the property and every policy bean with `or`: a call needs confirmation when any of them says so.
+The auto-configuration combines the flag, the properties and every policy bean with `or`: a call needs confirmation when any of them says so.
 A property or a bean can therefore only add calls that need confirmation, never remove them.
 The one way to stop honoring the `requiresConfirmation` flag is to disable it explicitly, which logs a warning at startup:
 
@@ -152,13 +170,14 @@ spring.ai.tools.confirmation.enabled=false
 ----
 
 Do that only where nobody can confirm, such as tests or batch jobs.
-The listed tools and the policy beans still apply.
+The `tools` and `all-except` properties and the policy beans still apply.
 
 [cols="5,4,1", stripes=even]
 |====
 | Property | Description | Default
 | `spring.ai.tools.confirmation.enabled` | Whether calls of tools marked `requiresConfirmation` need a person's confirmation. | `true`
 | `spring.ai.tools.confirmation.tools` | Names of tools whose calls need confirmation, whatever their metadata says. | —
+| `spring.ai.tools.confirmation.all-except` | Requires confirmation for the calls of all tools except the named ones. Other settings can still require it for a named tool. | —
 |====
 
 To take full control of the policy, declare your own `ToolCallingManager` bean, which replaces the auto-configured one.
