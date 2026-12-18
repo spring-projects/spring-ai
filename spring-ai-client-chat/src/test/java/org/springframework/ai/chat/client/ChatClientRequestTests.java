@@ -17,10 +17,14 @@
 package org.springframework.ai.chat.client;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.messages.part.TextPart;
+import org.springframework.ai.chat.messages.part.ToolResultPart;
 import org.springframework.ai.chat.prompt.Prompt;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,6 +76,19 @@ class ChatClientRequestTests {
 
 		copy.context().put("key", "newValue");
 		assertThat(request.context()).isEqualTo(Map.of("key", "value"));
+	}
+
+	@Test
+	void whenMutatingContextThenPreserveToolError() {
+		ToolResultPart error = new ToolResultPart("call-1", "report", List.of(TextPart.of("failed")), true, null,
+				Map.of());
+		ToolResponseMessage message = ToolResponseMessage.builder().result(error).build();
+		ChatClientRequest request = new ChatClientRequest(new Prompt(message), Map.of());
+
+		ChatClientRequest updated = request.mutate().context("tag", "demo").build();
+
+		ToolResponseMessage copied = (ToolResponseMessage) updated.prompt().getInstructions().get(0);
+		assertThat(copied.getResults()).containsExactly(error);
 	}
 
 	@Test
