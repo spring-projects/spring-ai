@@ -3,6 +3,13 @@
 [[upgrading-to-2-1-1]]
 == Upgrading to 2.1.1
 
+=== Structured Output Conversion Failures
+
+`BeanOutputConverter` now wraps JSON parsing and mapping failures in `StructuredOutputConversionException`.
+Its `getText()` accessor provides the complete input before response cleaning, and `getCause()` preserves the original Jackson exception.
+Code that catches Jackson exceptions directly around `BeanOutputConverter.convert()` or `ChatClient` entity conversion should catch `StructuredOutputConversionException` instead.
+See xref:structured-output/converters.adoc[Output Converters].
+
 === Google GenAI Java SDK 2.x
 
 The Google GenAI modules now use version 2.x of the https://github.com/googleapis/java-genai[Google GenAI Java SDK], up from 1.x.
