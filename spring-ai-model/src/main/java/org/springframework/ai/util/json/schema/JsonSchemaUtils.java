@@ -17,10 +17,8 @@
 package org.springframework.ai.util.json.schema;
 
 import java.lang.reflect.Type;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -81,8 +79,9 @@ public final class JsonSchemaUtils {
 	/**
 	 * Moves any {@code $defs} block found on {@code subSchema} into the {@code $defs}
 	 * block of {@code rootSchema}, creating one on the root if needed. On key collisions
-	 * the existing root entry is reused when the two definitions are structurally equal;
-	 * otherwise the incoming entry is renamed with a numeric suffix and every
+	 * the existing root entry is reused when the two definitions are structurally equal
+	 * after resolving references to other definitions in the same batch; otherwise the
+	 * incoming entry is renamed with a numeric suffix and every
 	 * {@code "#/$defs/<oldKey>"} reference inside the inlined sub-schema and inside every
 	 * definition inserted by this call is rewritten to point at the new key.
 	 * <p>
@@ -95,45 +94,53 @@ public final class JsonSchemaUtils {
 	 * @param subSchema the per-parameter sub-schema whose {@code $defs} block is consumed
 	 */
 	public static void hoistDefsToRoot(ObjectNode rootSchema, ObjectNode subSchema) {
-		JsonNode nestedDefs = subSchema.remove("$defs");
-		if (nestedDefs == null || !nestedDefs.isObject()) {
+		if (!(subSchema.remove("$defs") instanceof ObjectNode nestedDefs)) {
 			return;
 		}
 		ObjectNode rootDefs = rootSchema.has("$defs") ? (ObjectNode) rootSchema.get("$defs")
 				: rootSchema.putObject("$defs");
-		// Collect all keys from this batch upfront so uniqueDefsKey can avoid claiming
-		// a suffix that another pending entry in the same batch already occupies.
-		Set<String> batchKeys = new HashSet<>();
-		((ObjectNode) nestedDefs).properties().forEach(e -> batchKeys.add(e.getKey()));
-		Map<String, String> renames = new LinkedHashMap<>();
-		List<String> insertedKeys = new ArrayList<>();
-		((ObjectNode) nestedDefs).properties().forEach(entry -> {
-			String key = entry.getKey();
-			JsonNode value = entry.getValue();
+		Map<String, String> renames = resolveDefinitionRenames(rootDefs, nestedDefs);
+		if (!renames.isEmpty()) {
+			rewriteDefsRefs(subSchema, renames);
+		}
+		// Never rewrite definitions already used by earlier parameters.
+		nestedDefs.properties().forEach(entry -> {
+			String key = renames.getOrDefault(entry.getKey(), entry.getKey());
 			if (!rootDefs.has(key)) {
+				JsonNode value = entry.getValue();
+				if (!renames.isEmpty()) {
+					rewriteDefsRefs(value, renames);
+				}
 				rootDefs.set(key, value);
-				insertedKeys.add(key);
-				return;
 			}
-			if (rootDefs.get(key).equals(value)) {
-				return;
-			}
-			String renamed = uniqueDefsKey(rootDefs, key, batchKeys);
-			rootDefs.set(renamed, value);
-			renames.put(key, renamed);
-			insertedKeys.add(renamed);
 		});
-		if (renames.isEmpty()) {
-			return;
+	}
+
+	private static Map<String, String> resolveDefinitionRenames(ObjectNode rootDefs, ObjectNode nestedDefs) {
+		Set<String> batchKeys = new HashSet<>(nestedDefs.propertyNames());
+		Map<String, String> renames = new LinkedHashMap<>();
+		// A renamed dependency can make previously identical definitions differ.
+		// Revisit collisions until no more names change, including in recursive schemas.
+		int previousSize;
+		do {
+			previousSize = renames.size();
+			for (var entry : nestedDefs.properties()) {
+				String key = entry.getKey();
+				if (!rootDefs.has(key) || renames.containsKey(key)) {
+					continue;
+				}
+				JsonNode candidate = entry.getValue();
+				if (!renames.isEmpty()) {
+					candidate = candidate.deepCopy();
+					rewriteDefsRefs(candidate, renames);
+				}
+				if (!candidate.equals(rootDefs.get(key))) {
+					renames.put(key, uniqueDefsKey(rootDefs, key, batchKeys));
+				}
+			}
 		}
-		rewriteDefsRefs(subSchema, renames);
-		// Only rewrite $refs inside the definitions inserted by THIS call. Entries added
-		// to rootDefs by earlier hoistDefsToRoot calls have already had their own renames
-		// applied; rewriting them again with the current batch's rename map would corrupt
-		// any $refs that legitimately point at the original (pre-rename) keys.
-		for (String insertedKey : insertedKeys) {
-			rewriteDefsRefs(rootDefs.get(insertedKey), renames);
-		}
+		while (renames.size() != previousSize);
+		return renames;
 	}
 
 	private static String uniqueDefsKey(ObjectNode rootDefs, String base, Set<String> batchKeys) {

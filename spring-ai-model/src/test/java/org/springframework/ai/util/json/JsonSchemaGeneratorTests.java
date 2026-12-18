@@ -898,6 +898,21 @@ class JsonSchemaGeneratorTests {
 			.isEqualTo("#/$defs/Filter_2");
 	}
 
+	@Test
+	void generateSchemaForMethodKeepsIdenticalWrappersSeparateWhenTheirFiltersDiffer() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("wrappedFilters", PeerA.WrappedRequest.class,
+				PeerB.SearchRequest.class);
+
+		String schema = JsonSchemaGenerator.generateForMethodInput(method);
+		JsonNode root = jsonHelper.fromJson(schema, JsonNode.class);
+
+		assertThat(root.at("/properties/a/properties/wrapper/$ref").asString()).isEqualTo("#/$defs/Wrapper");
+		assertThat(root.at("/properties/b/properties/wrapper/$ref").asString()).isEqualTo("#/$defs/Wrapper_2");
+		assertThat(root.at("/$defs/Wrapper/properties/filters/items/$ref").asString()).isEqualTo("#/$defs/Filter");
+		assertThat(root.at("/$defs/Wrapper_2/properties/filters/items/$ref").asString()).isEqualTo("#/$defs/Filter_2");
+		assertThat(root.at("/$defs/Wrapper_2/properties/nested/items/$ref").asString()).isEqualTo("#/$defs/Wrapper_2");
+	}
+
 	// gh-5888: forbidAdditionalProperties walks the whole schema tree including the
 	// hoisted $defs block, so each definition that has a "properties" key must also
 	// receive "additionalProperties": false.
@@ -1032,6 +1047,9 @@ class JsonSchemaGeneratorTests {
 		public void peerReferenceMethod(PeerA.SearchRequest a, PeerB.SearchRequest b) {
 		}
 
+		public void wrappedFilters(PeerA.WrappedRequest a, PeerB.SearchRequest b) {
+		}
+
 	}
 
 	record RecursiveFilter(String field, String operator, List<RecursiveFilter> filters) {
@@ -1063,6 +1081,12 @@ class JsonSchemaGeneratorTests {
 	static class PeerA {
 
 		record Filter(String label, List<Filter> children) {
+		}
+
+		record Wrapper(List<Filter> filters, List<Wrapper> nested) {
+		}
+
+		record WrappedRequest(Wrapper wrapper) {
 		}
 
 		record SearchRequest(List<Filter> filters) {
