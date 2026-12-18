@@ -267,6 +267,8 @@ Use `unlimitedCallsPerTool()` / `unlimitedTotalToolCalls()` to disable a cap ent
 ==== Counting
 
 Counts are scoped to the current turn only: only `ToolResponseMessage` entries from the last `UserMessage` onward are tallied, so history replayed by a `ChatMemory` advisor outside the loop never inflates the count for a new turn.
+A call denied during confirmation does not count toward either limit, even in later rounds of the same turn.
+If your application stores and replays tool responses, preserve the message metadata and response order so the manager can identify denied calls.
 Nothing is cached on the manager itself — counts are recomputed from `prompt.getInstructions()` on every call, so a single `ToolCallingManager` instance stays safe to share across concurrent requests.
 This also means disabling `ToolCallingAdvisor`'s internal conversation history (see xref:tools/loop.adoc#inside-the-loop[Inside the Loop]) has no effect on limit counting — it always sees the complete turn history regardless of what's trimmed for the rest of the chain.
 
