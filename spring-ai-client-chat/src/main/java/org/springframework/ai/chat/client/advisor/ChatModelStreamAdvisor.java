@@ -24,6 +24,7 @@ import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.UserMessageReplay;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.core.Ordered;
 import org.springframework.util.Assert;
@@ -49,10 +50,11 @@ public final class ChatModelStreamAdvisor implements StreamAdvisor {
 			StreamAdvisorChain streamAdvisorChain) {
 		Assert.notNull(chatClientRequest, "the chatClientRequest cannot be null");
 
-		return this.chatModel.stream(chatClientRequest.prompt())
+		ChatClientRequest modelRequest = UserMessageReplay.prepare(chatClientRequest);
+		return this.chatModel.stream(modelRequest.prompt())
 			.map(chatResponse -> ChatClientResponse.builder()
 				.chatResponse(chatResponse)
-				.context(chatClientRequest.context())
+				.context(modelRequest.context())
 				.build())
 			.publishOn(Schedulers.boundedElastic()); // TODO add option to disable
 	}

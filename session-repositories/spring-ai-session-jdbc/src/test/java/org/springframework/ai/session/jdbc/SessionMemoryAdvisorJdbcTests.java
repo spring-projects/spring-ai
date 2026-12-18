@@ -24,7 +24,11 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import reactor.core.publisher.Flux;
 
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.AdvisorChain;
@@ -33,13 +37,19 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.document.Document;
+import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 import org.springframework.ai.session.DefaultSessionService;
 import org.springframework.ai.session.EventFilter;
+import org.springframework.ai.session.SessionEvent;
 import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.advisor.SessionAdvisors;
 import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
+import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
@@ -84,6 +94,56 @@ class SessionMemoryAdvisorJdbcTests {
 	@AfterEach
 	void tearDown() {
 		this.database.shutdown();
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void replaysThePreviousAugmentedUserMessageFromJdbc(boolean streaming) {
+		List<Prompt> modelRequests = new ArrayList<>();
+		List<List<Message>> retrievalHistory = new ArrayList<>();
+		ChatModel model = new ChatModel() {
+			@Override
+			public ChatResponse call(Prompt prompt) {
+				modelRequests.add(prompt);
+				return new ChatResponse(List.of(new Generation(new AssistantMessage("Answer"))));
+			}
+
+			@Override
+			public Flux<ChatResponse> stream(Prompt prompt) {
+				return Flux.just(call(prompt));
+			}
+		};
+		var rag = RetrievalAugmentationAdvisor.builder().documentRetriever(query -> {
+			retrievalHistory.add(query.history());
+			return List.of(new Document("Reference for " + query.text()));
+		}).taskExecutor(new SyncTaskExecutor()).build();
+		ChatClient client = ChatClient.builder(model)
+			.defaultAdvisors(SessionAdvisors.builder(this.sessionService).build())
+			.defaultAdvisors(rag)
+			.build();
+
+		for (int turn = 1; turn <= 5; turn++) {
+			var request = client.prompt().user("Question " + turn).advisors(SessionAdvisors.session(this.sessionId));
+			if (streaming) {
+				request.stream().chatResponse().then().block();
+			}
+			else {
+				request.call().chatResponse();
+			}
+		}
+
+		assertThat(modelRequests).hasSize(5);
+		UserMessage previousUserMessage = modelRequests.get(3).getUserMessage();
+		assertThat(previousUserMessage.getText()).contains("Reference for Question 4");
+		assertThat(modelRequests.get(4).getInstructions().get(6)).isInstanceOfSatisfying(UserMessage.class,
+				replayed -> assertThat(replayed.getText()).isEqualTo(previousUserMessage.getText()));
+		assertThat(modelRequests.get(4).getUserMessage().getText()).contains("Reference for Question 5");
+		assertThat(retrievalHistory.get(4).get(6).getText()).isEqualTo("Question 4");
+		assertThat(this.sessionService.getEvents(this.sessionId, EventFilter.all())
+			.stream()
+			.filter(event -> event.getMessageType() == MessageType.USER)
+			.map(SessionEvent::getMessage)).extracting(Message::getText)
+			.containsExactly("Question 1", "Question 2", "Question 3", "Question 4", "Question 5");
 	}
 
 	@Test

@@ -18,8 +18,10 @@ package org.springframework.ai.session.advisor;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -27,6 +29,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.springframework.ai.chat.client.advisor.api.UserMessageReplay;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
@@ -54,6 +57,10 @@ import org.springframework.ai.session.SessionEvent;
  */
 record PromptHistory(List<Message> system, List<Message> conversation) {
 
+	static final String REPLAY_USER_EVENT_ID = "replayUserEventId";
+
+	static final String REPLAY_USER_TEXT = "replayUserText";
+
 	// The advisor's category, so its logging configuration keeps applying
 	private static final Logger logger = LoggerFactory.getLogger(SessionMemoryAdvisor.class);
 
@@ -76,9 +83,21 @@ record PromptHistory(List<Message> system, List<Message> conversation) {
 			system.add(systemPrompt);
 		}
 		List<Message> conversation = new ArrayList<>();
+		Map<String, String> replayTextByEvent = new HashMap<>();
+		for (SessionEvent event : events) {
+			if (event.getMetadata().get(REPLAY_USER_EVENT_ID) instanceof String eventId
+					&& event.getMetadata().get(REPLAY_USER_TEXT) instanceof String text) {
+				replayTextByEvent.put(eventId, text);
+			}
+		}
 		for (SessionEvent event : events) {
 			if (event.getMessageType() != MessageType.SYSTEM) {
-				conversation.add(event.getMessage());
+				Message message = event.getMessage();
+				String text = replayTextByEvent.get(event.getId());
+				if (text != null && message instanceof UserMessage user) {
+					message = UserMessageReplay.withModelText(user, text);
+				}
+				conversation.add(message);
 			}
 			else if (event.isSynthetic()) {
 				system.add(event.getMessage());
