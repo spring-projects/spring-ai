@@ -85,7 +85,7 @@ public final class ExtractedTextFormatter {
 	 * @return Returns the same text but with blank lines trimmed.
 	 */
 	public static String trimAdjacentBlankLines(String pageText) {
-		return collapseBlankLineRuns(pageText.replaceAll("(?m)(^ *\n)", "\n"), true);
+		return collapseBlankLineRuns(pageText.replaceAll("(?m)^ +(?=[\r\n])", ""), true);
 	}
 
 	/**

@@ -21,6 +21,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -31,6 +32,15 @@ import static org.assertj.core.api.Assertions.assertThatCode;
  * @author Dimitar Proynov
  */
 class ExtractedTextFormatterTests {
+
+	@ParameterizedTest
+	@ValueSource(strings = { "\n", "\r\n", "\r" })
+	void trimsSpaceOnlyLinesWithoutChangingLineEndingsOrIndentation(String separator) {
+		String text = String.join(separator, "first", "  ", " ", "  last");
+
+		assertThat(ExtractedTextFormatter.defaults().format(text))
+			.isEqualTo("first" + separator + separator + "  last");
+	}
 
 	static Stream<Arguments> blankLineCases() {
 		return Stream.of(Arguments.of("a\n\n\nb", "a\n\nb", "a\nb"), Arguments.of("a\n\nb", "a\n\nb", "a\nb"),
