@@ -16,6 +16,7 @@
 
 package org.springframework.ai.chat.client.advisor;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -250,15 +251,7 @@ public class ToolCallingAdvisor implements CallAdvisor, StreamAdvisor, ToolAdvis
 	protected List<Message> doGetNextInstructionsForToolCall(ChatClientRequest chatClientRequest,
 			ChatClientResponse chatClientResponse, ToolExecutionResult toolExecutionResult) {
 
-		if (!this.conversationHistoryEnabled) {
-			List<Message> history = toolExecutionResult.conversationHistory();
-			if (history.isEmpty()) {
-				return history;
-			}
-			return List.of(chatClientRequest.prompt().getSystemMessage(), history.get(history.size() - 1));
-		}
-
-		return toolExecutionResult.conversationHistory();
+		return nextInstructions(chatClientRequest.prompt(), toolExecutionResult.conversationHistory());
 	}
 
 	protected ChatClientResponse doFinalizeLoop(ChatClientResponse chatClientResponse,
@@ -508,15 +501,20 @@ public class ToolCallingAdvisor implements CallAdvisor, StreamAdvisor, ToolAdvis
 	protected List<Message> doGetNextInstructionsForToolCallStream(ChatClientRequest chatClientRequest,
 			ChatClientResponse chatClientResponse, ToolExecutionResult toolExecutionResult) {
 
-		if (!this.conversationHistoryEnabled) {
-			List<Message> history = toolExecutionResult.conversationHistory();
-			if (history.isEmpty()) {
-				return history;
-			}
-			return List.of(chatClientRequest.prompt().getSystemMessage(), history.get(history.size() - 1));
-		}
+		return nextInstructions(chatClientRequest.prompt(), toolExecutionResult.conversationHistory());
+	}
 
-		return toolExecutionResult.conversationHistory();
+	private List<Message> nextInstructions(Prompt prompt, List<Message> history) {
+		if (this.conversationHistoryEnabled || history.isEmpty()) {
+			return history;
+		}
+		List<Message> instructions = new ArrayList<>(prompt.getSystemMessages());
+		if (instructions.isEmpty()) {
+			// Preserve the empty system message for prompts without one.
+			instructions.add(prompt.getSystemMessage());
+		}
+		instructions.add(history.get(history.size() - 1));
+		return instructions;
 	}
 
 	// -------------------------------------------------------------------------
