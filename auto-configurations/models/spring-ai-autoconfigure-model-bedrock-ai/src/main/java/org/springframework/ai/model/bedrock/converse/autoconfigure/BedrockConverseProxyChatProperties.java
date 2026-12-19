@@ -67,8 +67,8 @@ public class BedrockConverseProxyChatProperties {
 	private @Nullable BedrockCacheProperties cacheOptions;
 
 	/**
-	 * The ID or the ARN of the guardrail to apply. A guardrail is applied only when both
-	 * the ID and the version are set.
+	 * The ID or the ARN of the guardrail to apply. It must be set together with the
+	 * version: a request with only one of them fails.
 	 */
 	private @Nullable String guardrailId;
 

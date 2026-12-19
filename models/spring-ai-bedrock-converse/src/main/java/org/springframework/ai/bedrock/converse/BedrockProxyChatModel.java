@@ -475,8 +475,13 @@ public class BedrockProxyChatModel implements ChatModel {
 			.requestMetadata(requestMetadata)
 			.outputConfig(buildOutputConfig(options));
 
-		if (StringUtils.hasText(bedrockOptions.getGuardrailId())
-				&& StringUtils.hasText(bedrockOptions.getGuardrailVersion())) {
+		boolean hasGuardrailId = StringUtils.hasText(bedrockOptions.getGuardrailId());
+		boolean hasGuardrailVersion = StringUtils.hasText(bedrockOptions.getGuardrailVersion());
+		// A guardrail is a safety control: sending the request without it would hide a
+		// misconfiguration
+		Assert.isTrue(hasGuardrailId == hasGuardrailVersion,
+				"Both the guardrail ID and the guardrail version must be set to apply a guardrail");
+		if (hasGuardrailId) {
 			converseRequestBuilder.guardrailConfig(GuardrailConfiguration.builder()
 				.guardrailIdentifier(bedrockOptions.getGuardrailId())
 				.guardrailVersion(bedrockOptions.getGuardrailVersion())
