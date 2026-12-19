@@ -174,6 +174,24 @@ class McpServerModernWebFluxAutoConfigurationIT {
 	}
 
 	@Test
+	void allowedOriginsAndHostsProperties() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.mcp.server.modern.allowed-origins=https://app.example.com",
+					"spring.ai.mcp.server.modern.allowed-hosts=mcp.example.com")
+			.run(context -> {
+				ServerHttpHeaderValidator validator = headerValidator(context.getBean(WebFluxMcpTransport.class));
+				assertThatCode(() -> validator
+					.validate(headers("Origin", "https://app.example.com", "Host", "mcp.example.com")))
+					.doesNotThrowAnyException();
+				assertThatThrownBy(
+						() -> validator.validate(headers("Origin", "http://localhost:6274", "Host", "mcp.example.com")))
+					.isInstanceOf(ServerTransportSecurityException.class);
+				assertThatThrownBy(() -> validator.validate(headers("Host", "evil.example"))).isInstanceOfSatisfying(
+						ServerTransportSecurityException.class, ex -> assertThat(ex.getStatusCode()).isEqualTo(421));
+			});
+	}
+
+	@Test
 	void userHeaderValidatorReplacesTheDefault() {
 		this.contextRunner.withUserConfiguration(HeaderValidatorConfiguration.class)
 			.run(context -> assertThat(headerValidator(context.getBean(WebFluxMcpTransport.class)))

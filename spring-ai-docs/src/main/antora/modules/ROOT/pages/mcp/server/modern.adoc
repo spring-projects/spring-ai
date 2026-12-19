@@ -86,7 +86,7 @@ The common properties (`spring.ai.mcp.server.name`, `version`, `instructions`, `
 It does not affect `@McpTool`, `@McpResource`, `@McpPrompt` or `@McpComplete` methods, which are controlled by the annotation scanner property `spring.ai.mcp.server.annotation-scanner.enabled`.
 `spring.ai.mcp.server.expose-mcp-client-tools=true` re-exposes the tools of the application's MCP clients; for modern client connections, see the xref:mcp/client/modern.adoc#mcp-modern-re-exposed-tools[warning about re-exposed tools] first.
 The following properties are specific to the modern server.
-`mcp-endpoint`, `keep-alive-interval` and `max-request-size` apply to the WebMVC and WebFlux transports only, not to STDIO.
+`mcp-endpoint`, `keep-alive-interval`, `max-request-size`, `allowed-origins` and `allowed-hosts` apply to the WebMVC and WebFlux transports only, not to STDIO.
 
 [cols="3,4,2"]
 |===
@@ -130,6 +130,17 @@ Zero disables keep-alives.
 |`spring.ai.mcp.server.modern.max-request-size`
 |Maximum accepted request body size.
 |`16MB`
+
+|`spring.ai.mcp.server.modern.allowed-origins`
+|Origin patterns accepted by the default header validator, for example `https://app.example.com` or `http://localhost:*`.
+Setting it replaces the default list.
+|localhost, `127.0.0.1` and `[::1]`, over HTTP or HTTPS, on any port
+
+|`spring.ai.mcp.server.modern.allowed-hosts`
+|Host patterns accepted by the default header validator, for example `mcp.example.com` or `localhost:*`.
+Requests with another `Host` header get `421`.
+Empty means the `Host` header is not restricted.
+|-
 
 |`spring.ai.mcp.server.modern.request-state-secret`
 |The secret used to seal the multi round-trip `requestState`, at least 32 bytes.
@@ -521,7 +532,8 @@ A repository that implements one of the asynchronous SDK interfaces (`McpAsyncTo
 * Transport builders can be customized using `McpServerCustomizer<WebMvcModernServerTransport.Builder>` and `McpServerCustomizer<WebFluxMcpTransport.Builder>`.
 * All matching customizer beans are applied, ordered by `@Order` or `Ordered`.
 * A `RequestStateCodec` bean replaces the HMAC codec configured from the properties.
-* The HTTP transports validate the headers of every request with the SDK's `DefaultServerTransportSecurityValidator` by default, which allows only localhost origins (`localhost`, `127.0.0.1` and `[::1]`, over HTTP or HTTPS, on any port), as the MCP specification requires to prevent DNS rebinding attacks. It answers `403` to a request that carries any other `Origin` header, for example a request from a remote browser page, and does not restrict the `Host` header.
+* The HTTP transports validate the headers of every request with the SDK's `DefaultServerTransportSecurityValidator` by default, which by default allows only localhost origins (`localhost`, `127.0.0.1` and `[::1]`, over HTTP or HTTPS, on any port), as the MCP specification requires to prevent DNS rebinding attacks. It answers `403` to a request that carries any other `Origin` header, for example a request from a remote browser page, and does not restrict the `Host` header.
+  The `allowed-origins` and `allowed-hosts` properties change the accepted origins and hosts without replacing the validator.
   A `ServerHttpHeaderValidator` bean replaces it, for example a `DefaultServerTransportSecurityValidator` built with the allowed origins and hosts, or `ServerHttpHeaderValidator.NOOP` to turn the check off.
 * The `McpTransportContext` that handlers, repositories and `ToolCallback`s see is empty by default: no request header, cookie or credential reaches them unless the application puts it there.
 A `McpTransportContextExtractor<ServerRequest>` bean derives the context from the incoming request; `McpTransportContexts.fromHeaders(names, request.headers().asHttpHeaders()::get)` copies named headers under `McpTransportContexts.HEADERS`, where `McpTransportContexts.header(ctx, name)` reads them.

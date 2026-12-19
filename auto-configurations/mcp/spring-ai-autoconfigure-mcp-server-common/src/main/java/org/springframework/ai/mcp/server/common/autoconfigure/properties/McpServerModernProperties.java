@@ -114,6 +114,22 @@ public class McpServerModernProperties {
 	 */
 	private boolean resourceSubscribe = false;
 
+	/**
+	 * Origin patterns accepted by the default header validator, such as
+	 * {@code https://app.example.com} or {@code http://localhost:*}. Requests carrying
+	 * another {@code Origin} are rejected with 403. Defaults to localhost, 127.0.0.1 and
+	 * [::1] over HTTP or HTTPS on any port.
+	 */
+	private List<String> allowedOrigins = new ArrayList<>(List.of("http://localhost:*", "https://localhost:*",
+			"http://127.0.0.1:*", "https://127.0.0.1:*", "http://[::1]:*", "https://[::1]:*"));
+
+	/**
+	 * Host patterns accepted by the default header validator, such as
+	 * {@code mcp.example.com} or {@code localhost:*}. Requests with another {@code Host}
+	 * are rejected with 421. When empty, the {@code Host} header is not restricted.
+	 */
+	private List<String> allowedHosts = new ArrayList<>();
+
 	public String getMcpEndpoint() {
 		return this.mcpEndpoint;
 	}
@@ -225,6 +241,22 @@ public class McpServerModernProperties {
 
 	public void setResourceSubscribe(boolean resourceSubscribe) {
 		this.resourceSubscribe = resourceSubscribe;
+	}
+
+	public List<String> getAllowedOrigins() {
+		return this.allowedOrigins;
+	}
+
+	public void setAllowedOrigins(List<String> allowedOrigins) {
+		this.allowedOrigins = allowedOrigins;
+	}
+
+	public List<String> getAllowedHosts() {
+		return this.allowedHosts;
+	}
+
+	public void setAllowedHosts(List<String> allowedHosts) {
+		this.allowedHosts = allowedHosts;
 	}
 
 }
