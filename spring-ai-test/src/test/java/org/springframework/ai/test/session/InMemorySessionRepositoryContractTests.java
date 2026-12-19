@@ -36,7 +36,8 @@ class InMemorySessionRepositoryContractTests extends AbstractSessionRepositoryCo
 
 	@Test
 	void searchValidatesArgumentsEvenWhenSessionIsMissing() {
-		assertThatIllegalArgumentException().isThrownBy(() -> this.repository.searchEvents(" ", EventQuery.keyword("a")))
+		assertThatIllegalArgumentException()
+			.isThrownBy(() -> this.repository.searchEvents(" ", EventQuery.keyword("a")))
 			.withMessageContaining("sessionId");
 		assertThatIllegalArgumentException().isThrownBy(() -> this.repository.searchEvents("missing", null))
 			.withMessageContaining("query");
