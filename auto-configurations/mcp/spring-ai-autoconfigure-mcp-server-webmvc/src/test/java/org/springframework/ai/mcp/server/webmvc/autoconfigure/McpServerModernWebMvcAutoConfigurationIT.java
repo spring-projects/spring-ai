@@ -29,6 +29,9 @@ import io.modelcontextprotocol.modern.JsonRpc.JSONRPCRequest;
 import io.modelcontextprotocol.modern.McpSchema;
 import io.modelcontextprotocol.modern.McpSchema.MetaKeys;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
+import io.modelcontextprotocol.server.transport.HeaderAccessor;
+import io.modelcontextprotocol.server.transport.ServerHttpHeaderValidator;
+import io.modelcontextprotocol.server.transport.ServerTransportSecurityException;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
@@ -58,6 +61,8 @@ import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * @author Christian Tzolov
@@ -129,6 +134,47 @@ class McpServerModernWebMvcAutoConfigurationIT {
 	}
 
 	@Test
+	void defaultHeaderValidatorAcceptsLocalhostOrigins() {
+		this.contextRunner.run(context -> {
+			ServerHttpHeaderValidator validator = headerValidator(context.getBean(WebMvcModernServerTransport.class));
+			for (String origin : List.of("http://localhost", "http://localhost:6274", "https://localhost:8443",
+					"http://127.0.0.1:3000", "http://[::1]:8080")) {
+				assertThatCode(() -> validator.validate(headers("Origin", origin, "Host", "localhost:8080"))).as(origin)
+					.doesNotThrowAnyException();
+			}
+		});
+	}
+
+	@Test
+	void defaultHeaderValidatorRejectsOtherOrigins() {
+		this.contextRunner.run(context -> {
+			ServerHttpHeaderValidator validator = headerValidator(context.getBean(WebMvcModernServerTransport.class));
+			for (String origin : List.of("http://evil.example", "http://localhost.evil.example",
+					"http://evil.example:8080", "null")) {
+				assertThatThrownBy(() -> validator.validate(headers("Origin", origin, "Host", "localhost:8080")))
+					.as(origin)
+					.isInstanceOfSatisfying(ServerTransportSecurityException.class,
+							ex -> assertThat(ex.getStatusCode()).isEqualTo(403));
+			}
+		});
+	}
+
+	@Test
+	void defaultHeaderValidatorDoesNotRestrictHostOrRequestsWithoutOrigin() {
+		this.contextRunner.run(context -> {
+			ServerHttpHeaderValidator validator = headerValidator(context.getBean(WebMvcModernServerTransport.class));
+			assertThatCode(() -> validator.validate(headers("Host", "mcp.example.com"))).doesNotThrowAnyException();
+		});
+	}
+
+	@Test
+	void userHeaderValidatorReplacesTheDefault() {
+		this.contextRunner.withUserConfiguration(HeaderValidatorConfiguration.class)
+			.run(context -> assertThat(headerValidator(context.getBean(WebMvcModernServerTransport.class)))
+				.isSameAs(context.getBean(ServerHttpHeaderValidator.class)));
+	}
+
+	@Test
 	void multipleCustomizersAreAppliedInOrder() {
 		this.contextRunner.withUserConfiguration(OrderedCustomizersConfiguration.class)
 			.run(context -> assertThat(context.getBean("customizerInvocations", List.class)).containsExactly("first",
@@ -183,6 +229,30 @@ class McpServerModernWebMvcAutoConfigurationIT {
 		}
 	}
 
+	private static ServerHttpHeaderValidator headerValidator(WebMvcModernServerTransport transport) {
+		return (ServerHttpHeaderValidator) ReflectionTestUtils.getField(transport, "httpHeaderValidator");
+	}
+
+	private static HeaderAccessor headers(String... namesAndValues) {
+		Map<String, List<String>> headers = new HashMap<>();
+		for (int i = 0; i < namesAndValues.length; i += 2) {
+			headers.put(namesAndValues[i], List.of(namesAndValues[i + 1]));
+		}
+		return new HeaderAccessor() {
+
+			@Override
+			public List<String> getHeader(String name) {
+				return headers.get(name);
+			}
+
+			@Override
+			public List<String> getHeaderNames() {
+				return List.copyOf(headers.keySet());
+			}
+
+		};
+	}
+
 	@Configuration
 	static class AsyncToolsConfiguration {
 
@@ -198,6 +268,17 @@ class McpServerModernWebMvcAutoConfigurationIT {
 		@McpTool(name = "greet", description = "Greets")
 		public Mono<String> greet(@McpToolParam(description = "name") String name) {
 			return Mono.just("Hello " + name);
+		}
+
+	}
+
+	@Configuration
+	static class HeaderValidatorConfiguration {
+
+		@Bean
+		ServerHttpHeaderValidator headerValidator() {
+			return headerAccessor -> {
+			};
 		}
 
 	}
