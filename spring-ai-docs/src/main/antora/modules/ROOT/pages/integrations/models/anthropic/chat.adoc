@@ -66,6 +66,13 @@ Can be overridden per call via `AnthropicChatOptions.timeout()` set on a `ChatCl
 | `spring.ai.anthropic.chat.temperature` | Deprecated and ignored with a `WARN` log; remove this property. | -
 | `spring.ai.anthropic.chat.top-p` | Deprecated and ignored with a `WARN` log; remove this property. | -
 | `spring.ai.anthropic.chat.top-k` | Deprecated and ignored with a `WARN` log; remove this property. | -
+| `spring.ai.anthropic.chat.thinking.type` | How Claude thinks before it answers: `enabled` (with a thinking budget), `adaptive` or `disabled`. The configurations a model accepts depend on the model; see Extended Thinking. | -
+| `spring.ai.anthropic.chat.thinking.budget-tokens` | Thinking budget in tokens when `thinking.type` is `enabled`: at least 1024 and less than `max-tokens` | -
+| `spring.ai.anthropic.chat.thinking.display` | How thinking appears in the response when `thinking.type` is `enabled` or `adaptive`: `summarized` or `omitted` | -
+| `spring.ai.anthropic.chat.tool-choice.type` | How Claude uses the tools it is given: `auto`, `any`, `tool` or `none`. See Tool Choice Options. | -
+| `spring.ai.anthropic.chat.tool-choice.name` | Name of the tool Claude must use when `tool-choice.type` is `tool` | -
+| `spring.ai.anthropic.chat.output-config.effort` | Effort level: `low`, `medium`, `high`, `xhigh` or `max`. The levels a model accepts depend on the model; see Effort Control. | -
+| `spring.ai.anthropic.chat.metadata.user-id` | External identifier of the user the request is made for, such as a UUID or a hash. Do not use a name, an email address or a phone number. | -
 | `spring.ai.anthropic.chat.cache-options.strategy` | Caching strategy to use | `NONE`
 | `spring.ai.anthropic.chat.cache-options.multi-block-system-caching` | Use separate blocks for each system message | `false`
 | `spring.ai.anthropic.chat.http-headers` | Per-request HTTP headers to pass to individual API calls. | -
@@ -353,6 +360,14 @@ See link:https://platform.claude.com/docs/en/build-with-claude/thinking[Thinking
 
 To enable thinking, use adaptive thinking or set a thinking budget, depending on the model.
 The `budgetTokens` of a thinking budget must be >= 1024 and less than `maxTokens`.
+
+To configure thinking for every request, set the `spring.ai.anthropic.chat.thinking.*` properties:
+
+[source,properties]
+----
+spring.ai.anthropic.chat.thinking.type=enabled
+spring.ai.anthropic.chat.thinking.budget-tokens=10000
+----
 
 === Convenience Builder Methods
 
