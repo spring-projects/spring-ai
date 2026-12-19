@@ -187,6 +187,16 @@ public final class InMemorySessionRepository implements SessionRepository {
 		return (data != null) ? filter.apply(data.events()) : List.of();
 	}
 
+	@Override
+	public List<SessionEvent> searchEvents(String sessionId, EventQuery query) {
+		Assert.hasText(sessionId, "sessionId must not be null or empty");
+		Assert.notNull(query, "query must not be null");
+
+		// Search the snapshot directly so the query can stop as soon as the page is full.
+		SessionData data = this.store.get(sessionId);
+		return (data != null) ? query.apply(data.events()) : List.of();
+	}
+
 	private record SessionData(Session session, List<SessionEvent> events, long version) {
 
 		SessionData withEvents(List<SessionEvent> newEvents) {
