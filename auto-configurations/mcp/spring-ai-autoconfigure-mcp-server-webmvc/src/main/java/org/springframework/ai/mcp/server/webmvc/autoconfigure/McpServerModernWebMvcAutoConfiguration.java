@@ -16,9 +16,12 @@
 
 package org.springframework.ai.mcp.server.webmvc.autoconfigure;
 
+import java.util.List;
+
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.modern.server.McpServer;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
+import io.modelcontextprotocol.server.transport.DefaultServerTransportSecurityValidator;
 import io.modelcontextprotocol.server.transport.ServerHttpHeaderValidator;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -48,10 +51,12 @@ import org.springframework.web.servlet.function.ServerResponse;
  * stdio is disabled.
  * <p>
  * A {@link ServerHttpHeaderValidator} bean, when present, validates Origin and Host
- * headers. A {@code McpTransportContextExtractor<ServerRequest>} bean, when present,
- * derives the transport context from the request; otherwise the transport context is
- * empty. Every {@code McpServerCustomizer<WebMvcModernServerTransport.Builder>} bean is
- * applied, in order, to the transport builder.
+ * headers; otherwise only localhost origins are allowed, as required by the MCP
+ * specification to prevent DNS rebinding attacks. A
+ * {@code McpTransportContextExtractor<ServerRequest>} bean, when present, derives the
+ * transport context from the request; otherwise the transport context is empty. Every
+ * {@code McpServerCustomizer<WebMvcModernServerTransport.Builder>} bean is applied, in
+ * order, to the transport builder.
  *
  * @author Christian Tzolov
  * @since 2.1.0
@@ -63,6 +68,9 @@ import org.springframework.web.servlet.function.ServerResponse;
 @Conditional({ McpServerStdioDisabledCondition.class,
 		McpServerModernAutoConfiguration.EnabledModernServerCondition.class })
 public class McpServerModernWebMvcAutoConfiguration {
+
+	private static final List<String> LOCALHOST_ORIGINS = List.of("http://localhost:*", "https://localhost:*",
+			"http://127.0.0.1:*", "https://127.0.0.1:*", "http://[::1]:*", "https://[::1]:*");
 
 	@Bean
 	@ConditionalOnMissingBean
@@ -76,7 +84,8 @@ public class McpServerModernWebMvcAutoConfiguration {
 			.messageEndpoint(modernProperties.getMcpEndpoint())
 			.keepAliveInterval(modernProperties.effectiveKeepAliveInterval())
 			.maxRequestSize((int) Math.min(Integer.MAX_VALUE, modernProperties.getMaxRequestSize().toBytes()));
-		headerValidator.ifAvailable(builder::httpHeaderValidator);
+		builder.httpHeaderValidator(headerValidator.getIfAvailable(
+				() -> DefaultServerTransportSecurityValidator.builder().allowedOrigins(LOCALHOST_ORIGINS).build()));
 		contextExtractor.ifAvailable(builder::contextExtractor);
 		customizers.orderedStream().forEach(customizer -> customizer.customize(builder));
 		return builder.build();
