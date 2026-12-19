@@ -31,6 +31,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.AnthropicClientAsync;
 import com.anthropic.core.JsonValue;
@@ -76,6 +80,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.reactivestreams.Subscription;
+import org.slf4j.LoggerFactory;
 import reactor.core.Disposable;
 import reactor.core.publisher.BaseSubscriber;
 import reactor.core.publisher.SignalType;
@@ -975,6 +980,33 @@ class AnthropicChatModelTests {
 	}
 
 	@Test
+	void unparsableToolArgumentsAreNotLoggedAtWarnLevel() {
+		AssistantMessage assistant = AssistantMessage.builder()
+			.part(ToolCallPart
+				.of(new AssistantMessage.ToolCall("toolu_1", "function", "getWeather", "{\"city\":confidential")))
+			.build();
+
+		List<String> warnings = warningsLoggedBy(
+				() -> this.chatModel.createRequest(new Prompt(List.of(new UserMessage("Weather?"), assistant)), false));
+
+		assertThat(warnings).containsExactly("Failed to parse tool arguments JSON");
+	}
+
+	@Test
+	void unparsableStreamedBlockInputIsNotLoggedAtWarnLevel() throws Exception {
+		RawMessageStreamEvent serverToolUseStart = ObjectMappers.jsonMapper()
+			.readValue("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":"
+					+ SERVER_TOOL_USE_JSON.formatted("{}") + "}", RawMessageStreamEvent.class);
+		givenStream(List.of(messageStartEvent(), serverToolUseStart, inputJsonDeltaEvent("{\"query\":confidential", 0),
+				contentBlockStopEvent(0), messageDeltaEvent(StopReason.END_TURN)));
+
+		List<String> warnings = warningsLoggedBy(
+				() -> this.chatModel.stream(new Prompt("Search it")).collectList().block());
+
+		assertThat(warnings).containsExactly("Failed to parse streamed block input JSON");
+	}
+
+	@Test
 	void streamingServerToolBlocksBecomeUnknownPartsWithTheStreamedInput() throws Exception {
 		RawMessageStreamEvent serverToolUseStart = ObjectMappers.jsonMapper()
 			.readValue("{\"type\":\"content_block_start\",\"index\":0,\"content_block\":"
@@ -1143,6 +1175,29 @@ class AnthropicChatModelTests {
 		List<ContentBlockParam> blocks = assistantBlockParams(captor.getValue());
 		assertThat(blocks).hasSize(1);
 		assertThat(blocks.get(0).isText()).isTrue();
+	}
+
+	/**
+	 * The warnings and errors the chat model logs while the action runs, each followed by
+	 * the message of its exception when it has one.
+	 */
+	private static List<String> warningsLoggedBy(Runnable action) {
+		Logger logger = (Logger) LoggerFactory.getLogger(AnthropicChatModel.class);
+		ListAppender<ILoggingEvent> appender = new ListAppender<>();
+		appender.start();
+		logger.addAppender(appender);
+		try {
+			action.run();
+		}
+		finally {
+			logger.detachAppender(appender);
+		}
+		return appender.list.stream()
+			.filter(event -> event.getLevel().isGreaterOrEqual(Level.WARN))
+			.map(event -> (event.getThrowableProxy() != null)
+					? event.getFormattedMessage() + ": " + event.getThrowableProxy().getMessage()
+					: event.getFormattedMessage())
+			.toList();
 	}
 
 	@SuppressWarnings("unchecked")

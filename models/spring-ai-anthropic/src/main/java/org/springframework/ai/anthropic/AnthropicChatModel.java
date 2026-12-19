@@ -1582,8 +1582,12 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 			return jsonMapper.readValue(json, Object.class);
 		}
 		catch (Exception e) {
+			// The input and the parser message quote model output: only at debug level.
 			if (logger.isWarnEnabled()) {
-				logger.warn("Failed to parse streamed block input JSON: " + json, e);
+				logger.warn("Failed to parse streamed block input JSON");
+			}
+			if (logger.isDebugEnabled()) {
+				logger.debug("Streamed block input JSON that failed to parse: " + json, e);
 			}
 			return json;
 		}
@@ -1655,8 +1659,13 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 				arguments.forEach((key, value) -> inputBuilder.putAdditionalProperty(key, JsonValue.from(value)));
 			}
 			catch (Exception e) {
+				// The arguments and the parser message quote model output: only at debug
+				// level.
 				if (logger.isWarnEnabled()) {
-					logger.warn("Failed to parse tool arguments JSON: " + argumentsJson, e);
+					logger.warn("Failed to parse tool arguments JSON");
+				}
+				if (logger.isDebugEnabled()) {
+					logger.debug("Tool arguments JSON that failed to parse: " + argumentsJson, e);
 				}
 			}
 		}

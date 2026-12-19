@@ -149,8 +149,13 @@ public class AsyncMcpToolCallback implements ToolCallback {
 		Assert.notNull(response, "response was null");
 
 		if (response.isError() != null && response.isError()) {
+			// The content comes from the MCP server and may hold user data: only at
+			// debug level.
 			if (logger.isErrorEnabled()) {
-				logger.error("Error calling tool: " + response.content());
+				logger.error("Error calling tool: " + this.tool.name());
+			}
+			if (logger.isDebugEnabled()) {
+				logger.debug("Error content returned by tool " + this.tool.name() + ": " + response.content());
 			}
 			throw new ToolExecutionException(this.getToolDefinition(),
 					new IllegalStateException("Error calling tool: " + response.content()));
