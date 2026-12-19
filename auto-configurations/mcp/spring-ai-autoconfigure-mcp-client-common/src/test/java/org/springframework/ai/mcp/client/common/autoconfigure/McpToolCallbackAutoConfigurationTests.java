@@ -32,10 +32,12 @@ import org.springframework.ai.mcp.McpToolFilter;
 import org.springframework.ai.mcp.McpToolNamePrefixGenerator;
 import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
 import org.springframework.ai.mcp.ToolContextToMcpMetaConverter;
+import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -209,6 +211,49 @@ public class McpToolCallbackAutoConfigurationTests {
 	}
 
 	@Test
+	void severalMcpToolFiltersFailTheStartupUnlessOneIsPrimary() {
+		// Falling back to the default filter would expose all tools.
+		this.applicationContext.withUserConfiguration(TwoToolFiltersConfig.class)
+			.run(context -> assertThat(context).getFailure()
+				.rootCause()
+				.isInstanceOf(NoUniqueBeanDefinitionException.class)
+				.hasMessageContaining("McpToolFilter"));
+
+		this.applicationContext.withUserConfiguration(TwoToolFiltersConfig.class)
+			.withPropertyValues("spring.ai.mcp.client.type=ASYNC")
+			.run(context -> assertThat(context).getFailure()
+				.rootCause()
+				.isInstanceOf(NoUniqueBeanDefinitionException.class)
+				.hasMessageContaining("McpToolFilter"));
+
+		this.applicationContext.withUserConfiguration(PrimaryToolFilterConfig.class)
+			.run(context -> assertThat(context.getBean(SyncMcpToolCallbackProvider.class)).extracting("toolFilter")
+				.isSameAs(context.getBean("primaryToolFilter")));
+
+		this.applicationContext.withUserConfiguration(PrimaryToolFilterConfig.class)
+			.withPropertyValues("spring.ai.mcp.client.type=ASYNC")
+			.run(context -> assertThat(context.getBean(AsyncMcpToolCallbackProvider.class)).extracting("toolFilter")
+				.isSameAs(context.getBean("primaryToolFilter")));
+	}
+
+	@Test
+	void severalToolContextToMcpMetaConvertersFailTheStartup() {
+		// Falling back to the default converter would send every tool context entry.
+		this.applicationContext.withUserConfiguration(TwoConvertersConfig.class)
+			.run(context -> assertThat(context).getFailure()
+				.rootCause()
+				.isInstanceOf(NoUniqueBeanDefinitionException.class)
+				.hasMessageContaining("ToolContextToMcpMetaConverter"));
+
+		this.applicationContext.withUserConfiguration(TwoConvertersConfig.class)
+			.withPropertyValues("spring.ai.mcp.client.type=ASYNC")
+			.run(context -> assertThat(context).getFailure()
+				.rootCause()
+				.isInstanceOf(NoUniqueBeanDefinitionException.class)
+				.hasMessageContaining("ToolContextToMcpMetaConverter"));
+	}
+
+	@Test
 	void providersCreatedWithMcpClients() {
 		// Test SYNC mode with MCP clients
 		this.applicationContext.withUserConfiguration(McpSyncClientConfig.class).run(context -> {
@@ -288,6 +333,37 @@ public class McpToolCallbackAutoConfigurationTests {
 	}
 
 	@Configuration
+	static class TwoToolFiltersConfig {
+
+		@Bean
+		public McpToolFilter firstToolFilter() {
+			return new CustomToolFilter();
+		}
+
+		@Bean
+		public McpToolFilter secondToolFilter() {
+			return new CustomToolFilter();
+		}
+
+	}
+
+	@Configuration
+	static class PrimaryToolFilterConfig {
+
+		@Bean
+		@Primary
+		public McpToolFilter primaryToolFilter() {
+			return new CustomToolFilter();
+		}
+
+		@Bean
+		public McpToolFilter otherToolFilter() {
+			return new CustomToolFilter();
+		}
+
+	}
+
+	@Configuration
 	static class CustomConverterConfig {
 
 		@Bean
@@ -303,6 +379,21 @@ public class McpToolCallbackAutoConfigurationTests {
 		public Map<String, Object> convert(ToolContext toolContext) {
 			// Custom conversion logic
 			return Map.of("custom", "metadata");
+		}
+
+	}
+
+	@Configuration
+	static class TwoConvertersConfig {
+
+		@Bean
+		public ToolContextToMcpMetaConverter firstConverter() {
+			return new CustomToolContextToMcpMetaConverter();
+		}
+
+		@Bean
+		public ToolContextToMcpMetaConverter secondConverter() {
+			return new CustomToolContextToMcpMetaConverter();
 		}
 
 	}

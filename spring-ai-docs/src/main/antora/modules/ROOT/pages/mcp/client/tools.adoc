@@ -52,6 +52,7 @@ The filter is automatically detected and applied to both synchronous and asynchr
 If no custom filter is provided, all discovered tools are included by default.
 
 Note: Only one `McpToolFilter` bean should be defined in the application context.
+With several such beans and no primary one, the application fails to start.
 If multiple filters are needed, combine them into a single composite filter implementation.
 
 [[mcp-tool-name-prefix-generation]]
