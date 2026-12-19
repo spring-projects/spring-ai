@@ -290,12 +290,14 @@ public final class McpToolUtils {
 	/**
 	 * Retrieves the MCP exchange object from the provided tool context if it exists.
 	 * @param toolContext the tool context from which to retrieve the MCP exchange
-	 * @return the MCP exchange object, or null if not present in the context
+	 * @return the MCP exchange object, or empty if not present in the context or if the
+	 * context holds a different type, such as the {@code McpTransportContext} of a
+	 * stateless server
 	 */
 	public static Optional<McpSyncServerExchange> getMcpExchange(ToolContext toolContext) {
-		if (toolContext != null && toolContext.getContext().containsKey(TOOL_CONTEXT_MCP_EXCHANGE_KEY)) {
-			return Optional
-				.ofNullable((McpSyncServerExchange) toolContext.getContext().get(TOOL_CONTEXT_MCP_EXCHANGE_KEY));
+		if (toolContext != null && toolContext.getContext()
+			.get(TOOL_CONTEXT_MCP_EXCHANGE_KEY) instanceof McpSyncServerExchange exchange) {
+			return Optional.of(exchange);
 		}
 		return Optional.empty();
 	}
