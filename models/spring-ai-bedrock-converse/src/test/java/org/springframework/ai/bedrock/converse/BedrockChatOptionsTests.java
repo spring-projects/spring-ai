@@ -23,6 +23,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.services.bedrockruntime.model.GuardrailStreamProcessingMode;
 import software.amazon.awssdk.services.bedrockruntime.model.GuardrailTrace;
+import software.amazon.awssdk.services.bedrockruntime.model.ToolChoice;
 
 import org.springframework.ai.bedrock.converse.BedrockChatOptions.Builder;
 import org.springframework.ai.model.tool.StructuredOutputChatOptions;
@@ -218,6 +219,61 @@ class BedrockChatOptionsTests extends AbstractChatOptionsTests<BedrockChatOption
 		assertThat(merged.getGuardrailTrace()).isEqualTo(GuardrailTrace.ENABLED_FULL);
 		assertThat(merged.getGuardrailStreamProcessingMode()).isEqualTo(GuardrailStreamProcessingMode.ASYNC);
 		assertThat(merged.mutate().build()).isEqualTo(merged);
+	}
+
+	@Test
+	void testToolChoiceBuilder() {
+		ToolChoice toolChoice = ToolChoice.builder().auto(builder -> builder.build()).build();
+		BedrockChatOptions options = BedrockChatOptions.builder().toolChoice(toolChoice).build();
+
+		assertThat(options.getToolChoice()).isEqualTo(toolChoice);
+	}
+
+	@Test
+	void testToolChoiceDefaultIsNull() {
+		BedrockChatOptions options = BedrockChatOptions.builder().build();
+		assertThat(options.getToolChoice()).isNull();
+	}
+
+	@Test
+	void combineWithOverridesToolChoice() {
+		ToolChoice auto = ToolChoice.builder().auto(builder -> builder.build()).build();
+		ToolChoice any = ToolChoice.builder().any(builder -> builder.build()).build();
+		BedrockChatOptions base = BedrockChatOptions.builder().toolChoice(auto).build();
+		BedrockChatOptions override = BedrockChatOptions.builder().toolChoice(any).build();
+		BedrockChatOptions empty = BedrockChatOptions.builder().build();
+
+		assertThat(base.mutate().combineWith(override.mutate()).build().getToolChoice()).isEqualTo(any);
+		assertThat(base.mutate().combineWith(empty.mutate()).build().getToolChoice()).isEqualTo(auto);
+	}
+
+	@Test
+	void testToolChoiceCopied() {
+		ToolChoice toolChoice = ToolChoice.builder().auto(builder -> builder.build()).build();
+		BedrockChatOptions original = BedrockChatOptions.builder().model("test-model").toolChoice(toolChoice).build();
+
+		BedrockChatOptions copied = original.mutate().build();
+
+		assertThat(copied).isNotSameAs(original).isEqualTo(original);
+		assertThat(copied.getToolChoice()).isEqualTo(toolChoice);
+	}
+
+	@Test
+	void testToolChoiceIncludedInEquality() {
+		ToolChoice toolChoice = ToolChoice.builder().auto(builder -> builder.build()).build();
+		BedrockChatOptions with = BedrockChatOptions.builder().model("m").toolChoice(toolChoice).build();
+		BedrockChatOptions without = BedrockChatOptions.builder().model("m").build();
+
+		assertThat(with).isNotEqualTo(without);
+	}
+
+	@Test
+	void testToolChoiceIncludedInHashCode() {
+		ToolChoice toolChoice = ToolChoice.builder().auto(builder -> builder.build()).build();
+		BedrockChatOptions with = BedrockChatOptions.builder().toolChoice(toolChoice).build();
+		BedrockChatOptions without = BedrockChatOptions.builder().build();
+
+		assertThat(with.hashCode()).isNotEqualTo(without.hashCode());
 	}
 
 }
