@@ -16,8 +16,15 @@
 
 package org.springframework.ai.google.genai.tts;
 
+import java.util.Optional;
+
+import com.google.genai.ApiClient;
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
+import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.Test;
+
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -27,6 +34,7 @@ import static org.mockito.Mockito.mock;
  * Unit tests for {@link GoogleGenAiTextToSpeechConnectionDetails}.
  *
  * @author Olivier Le Quellec
+ * @author Christian Tzolov
  */
 class GoogleGenAiTextToSpeechConnectionDetailsTests {
 
@@ -98,6 +106,44 @@ class GoogleGenAiTextToSpeechConnectionDetailsTests {
 
 		assertThat(details.getGenAiClient().vertexAI()).isFalse();
 		assertThat(details.getGenAiClient().apiKey()).isEqualTo("test-api-key");
+	}
+
+	@Test
+	void apiKeyClientIsBuiltForTheBetaApiVersion() {
+		Client client = GoogleGenAiTextToSpeechConnectionDetails.builder().apiKey("test-key").build().getGenAiClient();
+		// The environment of the SDK can turn an API-key client into a Vertex AI one,
+		// or name another version.
+		Assumptions.assumeThat(client.vertexAI()).isFalse();
+		Assumptions.assumeThat(System.getenv("GOOGLE_GENAI_API_VERSION")).isNullOrEmpty();
+
+		// The SDK defaults to v1, which doesn't serve every model and feature.
+		assertThat(apiVersion(client)).contains("v1beta");
+	}
+
+	@Test
+	void apiKeyClientKeepsTheApiVersionOfTheBuilder() {
+		Client.Builder configured = Client.builder()
+			.apiKey("test-key")
+			.vertexAI(false)
+			.httpOptions(HttpOptions.builder().apiVersion("v1alpha").build());
+
+		assertThat(apiVersion(GoogleGenAiTextToSpeechConnectionDetails.apiKeyClient(configured))).contains("v1alpha");
+	}
+
+	@Test
+	void apiKeyClientForVertexAiKeepsTheApiVersionOfTheSdk() {
+		Client.Builder expressMode = Client.builder().apiKey("test-key").vertexAI(true);
+
+		Client client = GoogleGenAiTextToSpeechConnectionDetails.apiKeyClient(expressMode);
+
+		assertThat(client.vertexAI()).isTrue();
+		assertThat(apiVersion(client)).isEqualTo(apiVersion(expressMode.build()));
+	}
+
+	private static Optional<String> apiVersion(Client client) {
+		ApiClient apiClient = (ApiClient) ReflectionTestUtils.getField(client, "apiClient");
+		assertThat(apiClient).isNotNull();
+		return apiClient.httpOptions().apiVersion();
 	}
 
 }

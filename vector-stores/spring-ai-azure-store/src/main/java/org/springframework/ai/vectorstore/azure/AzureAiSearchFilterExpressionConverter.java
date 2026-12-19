@@ -53,6 +53,8 @@ public class AzureAiSearchFilterExpressionConverter extends AbstractFilterExpres
 	protected void doExpression(Expression expression, StringBuilder context) {
 		Assert.state(expression.right() != null, "expected expression to have a right operand");
 		if (expression.type() == ExpressionType.IN || expression.type() == ExpressionType.NIN) {
+			Assert.isTrue(!(expression.right() instanceof Filter.Value value) || value.value() instanceof List,
+					"IN and NIN expressions require a list value");
 			context.append(getOperationSymbol(expression));
 			context.append("(");
 			this.convertOperand(expression.left(), context);
@@ -140,18 +142,14 @@ public class AzureAiSearchFilterExpressionConverter extends AbstractFilterExpres
 
 	/**
 	 * Appends the content of one list element for search.in (no surrounding quotes). Used
-	 * so the list renders as 'val1,val2,val3' not 'val1','val2','val3'.
+	 * so the list renders as 'val1,val2,val3' not 'val1','val2','val3'. Azure AI Search
+	 * splits the list on the ',' delimiter and offers no way to escape it, so a value
+	 * containing a comma is rejected rather than split into several values.
 	 */
 	private void appendListElementContent(Object value, StringBuilder context) {
-		if (value instanceof Date date) {
-			context.append(this.dateFormat.format(date.toInstant()));
-		}
-		else if (value instanceof String text) {
-			appendODataStringContent(text, context);
-		}
-		else {
-			context.append(value);
-		}
+		String text = (value instanceof Date date) ? this.dateFormat.format(date.toInstant()) : String.valueOf(value);
+		Assert.isTrue(text.indexOf(',') < 0, "IN and NIN values must not contain ','");
+		appendODataStringContent(text, context);
 	}
 
 	@Override

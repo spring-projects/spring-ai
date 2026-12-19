@@ -31,6 +31,7 @@ import org.springframework.test.web.servlet.client.MockMvcWebTestClient;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -70,6 +71,30 @@ class WebMvcSseServerTransportProviderTests {
 			.expectBody(String.class)
 			.value(body -> assertThat(body).contains("Internal server error. Check server logs for details.")
 				.doesNotContain(sensitiveDetail));
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void oversizedRequestIsRejected() {
+		McpServerSession session = mock(McpServerSession.class);
+
+		WebMvcSseServerTransportProvider provider = WebMvcSseServerTransportProvider.builder()
+			.maxRequestSize(TOOL_CALL_REQUEST.length() - 1)
+			.build();
+		Map<String, McpServerSession> sessions = (Map<String, McpServerSession>) ReflectionTestUtils.getField(provider,
+				"sessions");
+		sessions.put("test-session", session);
+
+		WebTestClient client = MockMvcWebTestClient.bindToRouterFunction(provider.getRouterFunction()).build();
+
+		client.post()
+			.uri(uriBuilder -> uriBuilder.path("/mcp/message").queryParam("sessionId", "test-session").build())
+			.contentType(MediaType.APPLICATION_JSON)
+			.bodyValue(TOOL_CALL_REQUEST)
+			.exchange()
+			.expectStatus()
+			.isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
+		verifyNoInteractions(session);
 	}
 
 }

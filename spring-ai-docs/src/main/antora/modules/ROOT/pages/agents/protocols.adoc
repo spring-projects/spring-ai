@@ -1,0 +1,68 @@
+[[protocols]]
+= Protocols
+
+An agent rarely works alone.
+Three open protocols connect it to the rest of the system: to its tools, to other agents, and to the editor or command line that a person works in.
+
+image::spring-ai-agentic-protocols.svg[An agent client talks ACP to several agents; the agents talk A2A to each other and MCP to their MCP servers,760]
+
+[cols="1,2,3", options="header"]
+|===
+| Protocol | Connects | In Spring AI
+
+| xref:mcp/index.adoc[Model Context Protocol (MCP)]
+| An agent and its tools, resources and prompts.
+| Part of Spring AI: MCP clients and servers, for both generations of the protocol.
+
+| https://a2a-protocol.org/[Agent2Agent (A2A)]
+| An agent and other agents, whatever framework or language they are built with.
+| Incubating: an xref:agents/foundations.adoc[`Agent<I, O>`] calls remote A2A agents as agents, and any agent, including a `ChatClient`, is exposed as an A2A agent, see <<a2a>>.
+
+| https://agentclientprotocol.com[Agent Client Protocol (ACP)]
+| An editor or command-line client and the agents it drives.
+| Community projects: xref:integrations/community/index.adoc#acp[ACP Spring Boot Autoconfiguration] makes a Spring AI agent an ACP server, and the xref:integrations/community/index.adoc#acp-harness-client[Spring AI ACP Harness Client] lets a Spring application drive coding agents that speak ACP.
+|===
+
+The agents in the diagram can be Spring AI applications or agents built with other stacks: the protocols are what lets them work together.
+
+[[a2a]]
+== A2A
+
+include::partial$incubating-note.adoc[]
+
+Spring AI maps an xref:agents/foundations.adoc[`Agent<I, O>`] to an A2A agent in both directions, on top of the A2A Java SDK.
+
+[[a2a-client]]
+=== Calling a Remote Agent
+
+`A2ARemoteAgent`, in the `spring-ai-agent-a2a-client` module, exposes the remote agent of an `AgentCard` as an `Agent<I, O>`, named and described by its card.
+It runs as a xref:agents/subagents.adoc[subagent], a graph node or a tool, next to local agents:
+
+[source,java]
+----
+Agent<Trip, String> planner = A2ARemoteAgent.builder(agentCard)
+    .inputType(Trip.class)       // sent as a data part
+    .outputType(String.class)    // the text of the artifact of the task
+    .build();
+
+Graph<Trip, String> graph = Graph.sequence(AgentNodes.subAgent("plan", planner))
+    .then(AgentNodes.subAgent("review", reviewer))
+    .build();
+----
+
+An A2A task is a run: a task asking for input interrupts the run, and resuming the run sends the answer to the same task, which requires the `CheckpointFeature` on the top-level agent, see xref:agents/foundations.adoc#human-in-the-loop[Human in the Loop].
+
+[[a2a-server]]
+=== Exposing an Agent
+
+`ConvertingAgent` and `AgentExecutorAdapter`, in the `spring-ai-agent-a2a-server` module, expose any agent, including a xref:agents/chat-client.adoc[`ChatClient`] wrapped in a `ChatClientAgent`, as an A2A agent:
+
+[source,java]
+----
+Agent<List<Part<?>>, List<Artifact>> a2aTripPlanner = ConvertingAgent.builder(tripPlanner)  // any Agent<I, O>
+    .enable(new CheckpointFeature())                 // tasks asking for input are resumed
+    .enable(new SessionFeature(sessionService))      // the conversation is kept per A2A context id
+    .build();
+
+AgentExecutor executor = new AgentExecutorAdapter(a2aTripPlanner);  // given to the A2A SDK request handler
+----

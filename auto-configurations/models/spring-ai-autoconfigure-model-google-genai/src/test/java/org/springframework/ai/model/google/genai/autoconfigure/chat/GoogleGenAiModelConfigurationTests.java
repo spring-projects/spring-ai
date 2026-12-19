@@ -16,6 +16,11 @@
 
 package org.springframework.ai.model.google.genai.autoconfigure.chat;
 
+import java.util.Optional;
+
+import com.google.genai.ApiClient;
+import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
@@ -24,6 +29,7 @@ import org.springframework.ai.model.tool.autoconfigure.ToolCallingAutoConfigurat
 import org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * @author Ilayaperumal Gopinathan
  * @author Issam El-atif
+ * @author Christian Tzolov
  */
 class GoogleGenAiModelConfigurationTests {
 
@@ -97,6 +104,32 @@ class GoogleGenAiModelConfigurationTests {
 				assertThat(context.getBeansOfType(GoogleGenAiChatProperties.class)).isNotEmpty();
 				assertThat(context.getBeansOfType(GoogleGenAiChatModel.class)).isNotEmpty();
 			});
+	}
+
+	@Test
+	void apiKeyClientKeepsTheApiVersionOfTheBuilder() {
+		Client.Builder configured = Client.builder()
+			.apiKey("test-key")
+			.vertexAI(false)
+			.httpOptions(HttpOptions.builder().apiVersion("v1alpha").build());
+
+		assertThat(apiVersion(GoogleGenAiChatAutoConfiguration.apiKeyClient(configured))).contains("v1alpha");
+	}
+
+	@Test
+	void apiKeyClientForVertexAiKeepsTheApiVersionOfTheSdk() {
+		Client.Builder expressMode = Client.builder().apiKey("test-key").vertexAI(true);
+
+		Client client = GoogleGenAiChatAutoConfiguration.apiKeyClient(expressMode);
+
+		assertThat(client.vertexAI()).isTrue();
+		assertThat(apiVersion(client)).isEqualTo(apiVersion(expressMode.build()));
+	}
+
+	private static Optional<String> apiVersion(Client client) {
+		ApiClient apiClient = (ApiClient) ReflectionTestUtils.getField(client, "apiClient");
+		assertThat(apiClient).isNotNull();
+		return apiClient.httpOptions().apiVersion();
 	}
 
 }

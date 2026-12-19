@@ -120,6 +120,74 @@ public class AzureAiSearchFilterExpressionConverterTests {
 	}
 
 	@Test
+	public void testInRejectsValueContainingComma() {
+		FilterExpressionConverter converter = new AzureAiSearchFilterExpressionConverter(
+				List.of(MetadataField.text("tenant")));
+
+		// tenant in ["tenant-a,tenant-b"] would otherwise match two tenants
+		assertThatThrownBy(() -> converter
+			.convertExpression(new Expression(IN, new Key("tenant"), new Value(List.of("tenant-a,tenant-b")))))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("must not contain ','");
+	}
+
+	@Test
+	public void testNinRejectsValueContainingComma() {
+		FilterExpressionConverter converter = new AzureAiSearchFilterExpressionConverter(
+				List.of(MetadataField.text("tenant")));
+
+		assertThatThrownBy(() -> converter
+			.convertExpression(new Expression(NIN, new Key("tenant"), new Value(List.of("tenant-a,tenant-b")))))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("must not contain ','");
+	}
+
+	@Test
+	public void testInRejectsNonStringValueContainingComma() {
+		FilterExpressionConverter converter = new AzureAiSearchFilterExpressionConverter(
+				List.of(MetadataField.text("tenant")));
+
+		assertThatThrownBy(() -> converter.convertExpression(
+				new Expression(IN, new Key("tenant"), new Value(List.of(new StringBuilder("tenant-a,tenant-b"))))))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("must not contain ','");
+	}
+
+	@Test
+	public void testInRejectsScalarValue() {
+		FilterExpressionConverter converter = new AzureAiSearchFilterExpressionConverter(
+				List.of(MetadataField.text("tenant")));
+
+		assertThatThrownBy(() -> converter
+			.convertExpression(new Expression(IN, new Key("tenant"), new Value("tenant-a,tenant-b"))))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("require a list value");
+	}
+
+	@Test
+	public void testInValueQuotesAreEscaped() {
+		FilterExpressionConverter converter = new AzureAiSearchFilterExpressionConverter(
+				List.of(MetadataField.text("name")));
+
+		String vectorExpr = converter.convertExpression(
+				new Expression(IN, new Key("name"), new Value(List.of("O'Brien", new StringBuilder("a' or 'b")))));
+
+		assertThat(vectorExpr).isEqualTo(" search.in(meta_name, 'O''Brien,a'' or ''b', ',')");
+	}
+
+	@Test
+	public void testInWithDates() {
+		FilterExpressionConverter converter = new AzureAiSearchFilterExpressionConverter(
+				List.of(MetadataField.date("activationDate")));
+
+		String vectorExpr = converter.convertExpression(new Expression(IN, new Key("activationDate"),
+				new Value(List.of(new Date(2000), "1970-01-01T00:00:03Z"))));
+
+		assertThat(vectorExpr)
+			.isEqualTo(" search.in(meta_activationDate, '1970-01-01T00:00:02Z,1970-01-01T00:00:03Z', ',')");
+	}
+
+	@Test
 	public void testNe() {
 		FilterExpressionConverter converter = new AzureAiSearchFilterExpressionConverter(
 				List.of(MetadataField.text("city"), MetadataField.int64("year"), MetadataField.text("country")));

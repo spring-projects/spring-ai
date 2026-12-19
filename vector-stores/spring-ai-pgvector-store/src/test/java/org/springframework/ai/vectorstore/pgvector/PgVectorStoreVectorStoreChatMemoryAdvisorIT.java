@@ -176,7 +176,7 @@ public class PgVectorStoreVectorStoreChatMemoryAdvisorIT {
 			.build();
 
 		String answer = chatClient.prompt()
-			.user("Tell me about cars.")
+			.user("What do you remember about cars?")
 			.advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
 			.call()
 			.content();
@@ -393,7 +393,7 @@ public class PgVectorStoreVectorStoreChatMemoryAdvisorIT {
 		@Bean
 		public OpenAiChatModel openAiChatModel() {
 			return OpenAiChatModel.builder()
-				.options(OpenAiChatOptions.builder().apiKey(getApiKey()).model("gpt-4o-mini").build())
+				.options(OpenAiChatOptions.builder().apiKey(getApiKey()).model("gpt-5.4-mini").build())
 				.build();
 		}
 

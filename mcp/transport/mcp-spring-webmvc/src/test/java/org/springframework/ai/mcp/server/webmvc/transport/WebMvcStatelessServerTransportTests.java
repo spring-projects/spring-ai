@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.client.MockMvcWebTestClient;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -60,6 +61,27 @@ class WebMvcStatelessServerTransportTests {
 
 		testMessageDoesntRevealDetails(handler, NOTIFICATION,
 				"Failed to handle notification. Check server logs for details.");
+	}
+
+	@Test
+	void oversizedRequestIsRejected() {
+		McpStatelessServerHandler handler = mock(McpStatelessServerHandler.class);
+		WebMvcStatelessServerTransport transport = WebMvcStatelessServerTransport.builder()
+			.maxRequestSize(REQUEST.length() - 1)
+			.build();
+		transport.setMcpHandler(handler);
+
+		WebTestClient client = MockMvcWebTestClient.bindToRouterFunction(transport.getRouterFunction()).build();
+
+		client.post()
+			.uri("/mcp")
+			.contentType(MediaType.APPLICATION_JSON)
+			.accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+			.bodyValue(REQUEST)
+			.exchange()
+			.expectStatus()
+			.isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
+		verifyNoInteractions(handler);
 	}
 
 	private void testMessageDoesntRevealDetails(McpStatelessServerHandler handler, String body,

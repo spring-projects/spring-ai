@@ -1,17 +1,33 @@
 [[jinfer]]
-= Qxotic jinfer
+= Quixotic AI Jinfer
 :community-project: The jinfer Spring AI integration
 :community-docs: https://github.com/qxoticai/qxotic/tree/main/jinfer/jinfer-spring-ai
 :community-issues: https://github.com/qxoticai/qxotic/issues
 
 include::partial$community-note.adoc[]
 
-https://github.com/qxoticai/qxotic/tree/main/jinfer[jinfer] ("JVM inference") is a pure-JVM inference engine from the https://qxotic.ai[Qxotic AI] project.
+https://github.com/qxoticai/qxotic/tree/main/jinfer[jinfer] ("JVM inference") is a pure-JVM inference engine from the https://qxotic.ai[Quixotic AI] project.
 It runs GGUF models inside your application's JVM, without a separate inference server.
 
-The integration is maintained by the Qxotic AI project, and its artifacts are published to Maven Central under the `com.qxotic` group.
+The integration is maintained by the Quixotic AI project, and its artifacts are published to Maven Central under the `com.qxotic` group.
 
-* xref:integrations/models/jinfer/chat.adoc[Chat]
-* xref:integrations/models/jinfer/embeddings.adoc[Embeddings]
-* xref:integrations/models/jinfer/speech.adoc[Text to Speech]
-* xref:integrations/models/jinfer/transcription.adoc[Transcription]
+[cols="1,3", stripes=even]
+|====
+| Model type | What it covers
+
+| xref:integrations/models/jinfer/chat.adoc[Chat]
+| Chat with image, audio and video input, spoken replies, tool calling, grammar-constrained structured output, reasoning, prompt caching and speculative decoding.
+Start here: this page also covers the prerequisites, the model references and the setup that the other pages share.
+
+| xref:integrations/models/jinfer/embeddings.adoc[Embeddings]
+| Text and media embeddings, with query and document prompts applied for you, and reranking for RAG pipelines.
+
+| xref:integrations/models/jinfer/speech.adoc[Text to Speech]
+| Speech synthesis with Inflect and Kokoro, as WAV files or streamed PCM.
+
+| xref:integrations/models/jinfer/transcription.adoc[Transcription]
+| Speech recognition with NVIDIA Parakeet, with word timings and confidences.
+
+| xref:integrations/models/jinfer/decision.adoc[Decision]
+| Decisions with Liquid AI d1 and vLLM Semantic Router d3: yes or no, choice and score answers with their probabilities, without generating text.
+|====

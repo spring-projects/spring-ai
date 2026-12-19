@@ -16,6 +16,7 @@
 
 package org.springframework.ai.mcp.server.webflux.autoconfigure;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -83,6 +84,37 @@ class McpServerStreamableHttpWebFluxAutoConfigurationIT {
 				assertThat(context).hasSingleBean(WebFluxStreamableServerTransportProvider.class);
 				assertThat(context).hasSingleBean(RouterFunction.class);
 			});
+	}
+
+	@Test
+	void sessionLimitsHaveSafeDefaults() {
+		this.contextRunner.run(context -> assertThat(context.getBean(WebFluxStreamableServerTransportProvider.class))
+			.hasFieldOrPropertyWithValue("maxSessions", 10_000L)
+			.hasFieldOrPropertyWithValue("sessionIdleTimeout", Duration.ofMinutes(30)));
+	}
+
+	@Test
+	void sessionLimitsConfiguration() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.mcp.server.streamable-http.max-sessions=50",
+					"spring.ai.mcp.server.streamable-http.session-idle-timeout=PT5M")
+			.run(context -> assertThat(context.getBean(WebFluxStreamableServerTransportProvider.class))
+				.hasFieldOrPropertyWithValue("maxSessions", 50L)
+				.hasFieldOrPropertyWithValue("sessionIdleTimeout", Duration.ofMinutes(5)));
+	}
+
+	@Test
+	void zeroSessionIdleTimeoutDisablesIdleEviction() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.streamable-http.session-idle-timeout=0s")
+			.run(context -> assertThat(context.getBean(WebFluxStreamableServerTransportProvider.class))
+				.hasFieldOrPropertyWithValue("sessionIdleTimeout", null));
+	}
+
+	@Test
+	void defaultSessionIdleTimeoutAdaptsToLongKeepAliveInterval() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.streamable-http.keep-alive-interval=PT1H")
+			.run(context -> assertThat(context.getBean(WebFluxStreamableServerTransportProvider.class))
+				.hasFieldOrPropertyWithValue("sessionIdleTimeout", Duration.ofHours(2)));
 	}
 
 	@Test

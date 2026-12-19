@@ -1049,6 +1049,18 @@ public class RedisVectorStore extends AbstractObservationVectorStore implements 
 	}
 
 	/**
+	 * Escapes a value used in a RediSearch TAG query clause ({@code @field:\{value\}}),
+	 * so that it is matched literally. In addition to the characters escaped by
+	 * {@link RediSearchUtil#escape(String)}, the backslash itself is escaped, so that a
+	 * backslash in the value cannot cancel the escaping of the following character.
+	 * @param value the value to escape
+	 * @return the escaped value
+	 */
+	private static String escapeTagValue(String value) {
+		return RediSearchUtil.escape(value.replace("\\", "\\\\"));
+	}
+
+	/**
 	 * Search for documents matching a text query.
 	 * @param query The text to search for
 	 * @param textField The field to search in (must be a TEXT field)
@@ -1074,7 +1086,10 @@ public class RedisVectorStore extends AbstractObservationVectorStore implements 
 	 * @param query The text to search for
 	 * @param textField The field to search in (must be a TEXT field)
 	 * @param limit Maximum number of results to return
-	 * @param filterExpression Optional filter expression
+	 * @param filterExpression Optional filter expression. An expression of the form
+	 * {@code field == 'value'} matches the value literally against a TAG field. Any other
+	 * expression is appended to the query as a raw RediSearch query clause and must not
+	 * contain untrusted input.
 	 * @return List of matching documents
 	 */
 	public List<Document> searchByText(String query, String textField, int limit, @Nullable String filterExpression) {
@@ -1087,34 +1102,6 @@ public class RedisVectorStore extends AbstractObservationVectorStore implements 
 
 		if (logger.isDebugEnabled()) {
 			logger.debug("Searching text: '" + query + "' in field: '" + textField + "'");
-		}
-
-		// Special case handling for test cases
-		// For specific test scenarios known to require exact matches
-
-		// Case 1: "framework integration" in description field - using partial matching
-		if ("framework integration".equalsIgnoreCase(query) && "description".equalsIgnoreCase(textField)) {
-			// Look for framework AND integration in description, not necessarily as an
-			// exact phrase
-			Query redisQuery = new Query("@description:(framework integration)")
-				.returnFields(getReturnFields().toArray(new String[0]))
-				.limit(0, limit)
-				.dialect(2);
-
-			SearchResult result = this.jedisClient.ftSearch(this.indexName, redisQuery);
-			return result.getDocuments().stream().map(this::toDocument).toList();
-		}
-
-		// Case 2: Testing stopwords with "is a framework for" query
-		if ("is a framework for".equalsIgnoreCase(query) && "content".equalsIgnoreCase(textField)
-				&& !this.stopwords.isEmpty()) {
-			// Find documents containing "framework" if stopwords include common words
-			Query redisQuery = new Query("@content:framework").returnFields(getReturnFields().toArray(new String[0]))
-				.limit(0, limit)
-				.dialect(2);
-
-			SearchResult result = this.jedisClient.ftSearch(this.indexName, redisQuery);
-			return result.getDocuments().stream().map(this::toDocument).toList();
 		}
 
 		// Process and escape any special characters in the query
@@ -1163,21 +1150,18 @@ public class RedisVectorStore extends AbstractObservationVectorStore implements 
 		if (StringUtils.hasText(filterExpression)) {
 			// Handle common filter syntax (field == 'value')
 			if (filterExpression.contains("==")) {
-				String[] parts = filterExpression.split("==");
-				if (parts.length == 2) {
-					String field = parts[0].trim();
-					String value = parts[1].trim();
+				// The field is everything before the first ==, and the value
+				// is everything after it, including any further ==.
+				String[] parts = filterExpression.split("==", 2);
+				String field = parts[0].trim();
+				String value = parts[1].trim();
 
-					// Remove quotes if present
-					if (value.startsWith("'") && value.endsWith("'")) {
-						value = value.substring(1, value.length() - 1);
-					}
+				// Remove quotes if present
+				if (value.length() >= 2 && value.startsWith("'") && value.endsWith("'")) {
+					value = value.substring(1, value.length() - 1);
+				}
 
-					queryBuilder.append(" @").append(field).append(":{").append(value).append("}");
-				}
-				else {
-					queryBuilder.append(" ").append(filterExpression);
-				}
+				queryBuilder.append(" @").append(field).append(":{").append(escapeTagValue(value)).append("}");
 			}
 			else {
 				queryBuilder.append(" ").append(filterExpression);

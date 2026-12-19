@@ -116,7 +116,7 @@ public class OpenAiChatModelIT {
 	@Test
 	void reasoningContentTest() {
 		var promptOptions = OpenAiChatOptions.builder()
-			.model("gpt-5-mini")
+			.model("gpt-5.4-mini")
 			.reasoningEffort(ReasoningEffort.LOW.toString())
 			.build();
 
@@ -338,7 +338,7 @@ public class OpenAiChatModelIT {
 			.doOnComplete(() -> latch.countDown());
 		chatResponseFlux.subscribe();
 		assertThat(latch.await(120, TimeUnit.SECONDS)).isTrue();
-		assertThat(answer).contains("1st ");
+		assertThat(answer).contains("1st", "George Washington");
 	}
 
 	@Test
@@ -358,7 +358,7 @@ public class OpenAiChatModelIT {
 			.doOnComplete(() -> latch.countDown());
 		chatResponseFlux.subscribe();
 		assertThat(latch.await(120, TimeUnit.SECONDS)).isTrue();
-		assertThat(answer).contains("1st ");
+		assertThat(answer).contains("1st", "George Washington");
 	}
 
 	@Test
@@ -412,7 +412,7 @@ public class OpenAiChatModelIT {
 	void streamingWithTokenUsage() {
 		var promptOptions = OpenAiChatOptions.builder()
 			.streamOptions(StreamOptions.builder().includeUsage(true).build())
-			.reasoningEffort(ReasoningEffort.MINIMAL.toString())
+			.reasoningEffort(ReasoningEffort.NONE.toString())
 			.seed(1)
 			.build();
 
@@ -660,7 +660,7 @@ public class OpenAiChatModelIT {
 			.advisors(ToolCallingAdvisor.builder().build())
 			.options(OpenAiChatOptions.builder()
 				.streamOptions(StreamOptions.builder().includeUsage(true).build())
-				.reasoningEffort(ReasoningEffort.MINIMAL.toString()))
+				.reasoningEffort(ReasoningEffort.NONE.toString()))
 			.user("What's the weather like in San Francisco, Tokyo, and Paris? Answer in Celsius.")
 			.tools(weatherToolCallback)
 			.stream()
@@ -882,7 +882,7 @@ public class OpenAiChatModelIT {
 	@Test
 	void toolChoiceRequiredForcesToolCall() {
 		OpenAiChatOptions options = OpenAiChatOptions.builder()
-			.model("gpt-4o-mini")
+			.model("gpt-5.4-mini")
 			.toolChoice("required")
 			.toolCallbacks(List.of(FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
 				.description("Get the weather in location")
@@ -901,7 +901,7 @@ public class OpenAiChatModelIT {
 	@Test
 	void toolChoiceNonePreventsToolCall() {
 		OpenAiChatOptions options = OpenAiChatOptions.builder()
-			.model("gpt-4o-mini")
+			.model("gpt-5.4-mini")
 			.toolChoice("none")
 			.toolCallbacks(List.of(FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
 				.description("Get the weather in location")

@@ -48,6 +48,7 @@ import reactor.core.publisher.Mono;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.web.server.ContentTooLargeException;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.RouterFunctions;
 import org.springframework.web.servlet.function.ServerRequest;
@@ -138,6 +139,11 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 	private final @Nullable Duration sessionIdleTimeout;
 
 	/**
+	 * Maximum size, in bytes, of a single request body accepted by this transport.
+	 */
+	private final int maxRequestSize;
+
+	/**
 	 * Tracks the last access time per session id, used to evict idle sessions.
 	 */
 	private final ConcurrentHashMap<String, Instant> sessionLastAccessTimes = new ConcurrentHashMap<>();
@@ -159,16 +165,19 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 	 * @param maxSessions The maximum number of concurrent sessions supported.
 	 * @param sessionIdleTimeout The idle timeout after which sessions with no client
 	 * activity are evicted. If null, idle sessions are never evicted.
+	 * @param maxRequestSize The maximum size, in bytes, of a single request body. Must be
+	 * positive.
 	 * @throws IllegalArgumentException if any parameter is null
 	 */
 	private WebMvcStreamableServerTransportProvider(McpJsonMapper jsonMapper, String mcpEndpoint,
 			boolean disallowDelete, McpTransportContextExtractor<ServerRequest> contextExtractor,
 			@Nullable Duration keepAliveInterval, @Nullable Duration sessionIdleTimeout,
-			ServerTransportSecurityValidator securityValidator, long maxSessions) {
+			ServerTransportSecurityValidator securityValidator, long maxSessions, int maxRequestSize) {
 		Assert.notNull(jsonMapper, "McpJsonMapper must not be null");
 		Assert.notNull(mcpEndpoint, "MCP endpoint must not be null");
 		Assert.notNull(contextExtractor, "McpTransportContextExtractor must not be null");
 		Assert.notNull(securityValidator, "Security validator must not be null");
+		Assert.isTrue(maxRequestSize > 0, "maxRequestSize must be positive");
 
 		this.jsonMapper = jsonMapper;
 		this.mcpEndpoint = mcpEndpoint;
@@ -177,6 +186,7 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 		this.securityValidator = securityValidator;
 		this.maxSessions = maxSessions;
 		this.sessionIdleTimeout = sessionIdleTimeout;
+		this.maxRequestSize = maxRequestSize;
 		this.routerFunction = RouterFunctions.route()
 			.GET(this.mcpEndpoint, this::handleGet)
 			.POST(this.mcpEndpoint, this::handlePost)
@@ -443,7 +453,7 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 		McpTransportContext transportContext = this.contextExtractor.extract(request);
 
 		try {
-			String body = request.body(String.class);
+			String body = RequestBodyUtils.readBody(request, this.maxRequestSize);
 			McpSchema.JSONRPCMessage message = McpSchema.deserializeJsonRpcMessage(this.jsonMapper, body);
 
 			// Handle initialization request
@@ -520,6 +530,13 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 						.message("Unknown message type")
 						.build());
 			}
+		}
+		catch (ContentTooLargeException e) {
+			if (logger.isWarnEnabled()) {
+				logger.warn(
+						"Rejected request: body exceeds the maximum allowed size of " + this.maxRequestSize + " bytes");
+			}
+			return ServerResponse.status(HttpStatus.CONTENT_TOO_LARGE).build();
 		}
 		catch (IllegalArgumentException | IOException e) {
 			if (logger.isErrorEnabled()) {
@@ -865,6 +882,8 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 
 		private @Nullable Duration sessionIdleTimeout;
 
+		private int maxRequestSize = RequestBodyUtils.DEFAULT_MAX_REQUEST_SIZE;
+
 		/**
 		 * Sets the McpJsonMapper to use for JSON serialization/deserialization of MCP
 		 * messages.
@@ -943,6 +962,10 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 		/**
 		 * Sets the maximum supported sessions for this provider. If not set defaults to
 		 * 100_000.
+		 * <p>
+		 * Note that this default is higher than the one applied by the Spring AI MCP
+		 * server starters (10,000). When the provider is built programmatically, consider
+		 * setting a limit that fits the expected number of clients.
 		 * @param maxSessions - maximum allowed sessions for this provider
 		 * @return this builder instance
 		 * @throws IllegalArgumentException if maximum sessions is not positive number
@@ -966,12 +989,31 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 		 * {@code sessionIdleTimeout} must be greater than the keep-alive interval so that
 		 * a connected client answering pings is not evicted before it can respond;
 		 * otherwise {@link #build()} throws.
+		 * <p>
+		 * Idle eviction is disabled by default. Unlike the Spring AI MCP server starters,
+		 * which default to 30 minutes, a provider built programmatically keeps sessions
+		 * until the client sends a DELETE request, so abandoned sessions occupy slots
+		 * until {@link #maxSessions(long)} is reached. Configure a timeout unless clients
+		 * are trusted to terminate their sessions.
 		 * @param sessionIdleTimeout the maximum idle duration before eviction, or null to
 		 * disable idle eviction (the default)
 		 * @return this builder instance
 		 */
 		public Builder sessionIdleTimeout(@Nullable Duration sessionIdleTimeout) {
 			this.sessionIdleTimeout = sessionIdleTimeout;
+			return this;
+		}
+
+		/**
+		 * Sets the maximum size, in bytes, of a single request body accepted by this
+		 * transport. Requests whose body exceeds this size are rejected with a 413
+		 * (Content Too Large) response. Defaults to 16 MiB.
+		 * @param maxRequestSize The maximum request body size, in bytes. Must be
+		 * positive.
+		 * @return this builder instance
+		 */
+		public Builder maxRequestSize(int maxRequestSize) {
+			this.maxRequestSize = maxRequestSize;
 			return this;
 		}
 
@@ -991,7 +1033,7 @@ public final class WebMvcStreamableServerTransportProvider implements McpStreama
 			return new WebMvcStreamableServerTransportProvider(
 					this.jsonMapper == null ? McpJsonDefaults.getMapper() : this.jsonMapper, this.mcpEndpoint,
 					this.disallowDelete, this.contextExtractor, this.keepAliveInterval, this.sessionIdleTimeout,
-					this.securityValidator, this.maxSessions);
+					this.securityValidator, this.maxSessions, this.maxRequestSize);
 		}
 
 	}

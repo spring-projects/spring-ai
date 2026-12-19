@@ -61,7 +61,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledIfEnvironmentVariable(named = "OPENAI_API_KEY", matches = ".+")
 public class OpenAiChatModelHttpObservabilityIT {
 
-	private static final String TEST_MODEL = "gpt-4o-mini";
+	private static final String TEST_MODEL = "gpt-5.4-mini";
 
 	private static final String HTTP_OBSERVATION_NAME = "okhttp.requests";
 
@@ -81,7 +81,7 @@ public class OpenAiChatModelHttpObservabilityIT {
 
 	@Test
 	void httpObservationFiresAndIsParentedUnderChatObservationForSyncCall() {
-		var options = OpenAiChatOptions.builder().model(TEST_MODEL).maxTokens(128).build();
+		var options = OpenAiChatOptions.builder().model(TEST_MODEL).maxCompletionTokens(128).build();
 
 		ChatResponse response = this.chatModel.call(new Prompt("Say hi in one word.", options));
 		assertThat(response.getResult().getOutput().getText()).isNotEmpty();
@@ -101,7 +101,7 @@ public class OpenAiChatModelHttpObservabilityIT {
 	 */
 	@Test
 	void httpObservationFiresAndMetricsRecordedForStreamingCall() {
-		var options = OpenAiChatOptions.builder().model(TEST_MODEL).maxTokens(128).build();
+		var options = OpenAiChatOptions.builder().model(TEST_MODEL).maxCompletionTokens(128).build();
 
 		Flux<ChatResponse> flux = this.chatModel.stream(new Prompt("Say hi in one word.", options));
 		List<ChatResponse> responses = flux.collectList().block();

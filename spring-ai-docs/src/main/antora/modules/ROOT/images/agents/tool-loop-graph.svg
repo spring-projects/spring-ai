@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="background:#FFFFFF" viewBox="0 0 900 320" width="900" height="320" role="img" aria-label="The tool call loop as a graph">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#34302d"/></marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 17px; fill: #34302d; }
+    .m { font-size: 14.5px; fill: #6a6a6a; }
+    .c { font-family: Menlo, Consolas, monospace; font-size: 15.5px; }
+    .n { fill: #f1f8ec; stroke: #6db33f; stroke-width: 2; }
+    .e { stroke: #34302d; stroke-width: 1.8; fill: none; marker-end: url(#a); }
+  </style>
+  <circle class="n" cx="40" cy="130" r="10"/>
+  <rect class="n" x="90" y="100" width="200" height="60" rx="8"/>
+  <text class="c" x="190" y="125" text-anchor="middle">nodeSendInput</text><text class="m" x="190" y="146" text-anchor="middle">model call with the input</text>
+  <rect class="n" x="350" y="200" width="200" height="60" rx="8"/>
+  <text class="c" x="450" y="225" text-anchor="middle">nodeExecuteTool</text><text class="m" x="450" y="246" text-anchor="middle">runs the requested tools</text>
+  <rect class="n" x="610" y="100" width="200" height="60" rx="8"/>
+  <text class="c" x="710" y="125" text-anchor="middle">nodeSendToolResult</text><text class="m" x="710" y="146" text-anchor="middle">model call with the results</text>
+  <circle cx="860" cy="130" r="12" fill="#fff" stroke="#6db33f" stroke-width="2"/><circle cx="860" cy="130" r="7" fill="#6db33f"/>
+  <path class="e" d="M50,130 L90,130"/>
+  <path class="e" d="M240,160 C260,200 300,230 350,230"/><text class="m" x="250" y="205" text-anchor="end">tool calls</text>
+  <path class="e" d="M550,222 C600,222 640,200 660,160"/><text class="m" x="568" y="190" text-anchor="start">results</text>
+  <path class="e" d="M730,160 C730,262 640,270 550,250"/><text class="m" x="745" y="290" text-anchor="middle">more tool calls</text>
+  <path class="e" d="M810,130 L846,130"/>
+  <path class="e" d="M190,100 C190,35 860,20 860,116"/><text class="m" x="520" y="34" text-anchor="middle">no tool calls: answer</text>
+  <text class="m" x="270" y="300" text-anchor="middle">A cycle, bounded by the iteration budget (100 node executions by default).</text>
+</svg>

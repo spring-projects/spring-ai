@@ -1,25 +1,33 @@
-= Qxotic jinfer Transcriptions
+= Quixotic AI Transcriptions
 :page-aliases: api/audio/transcriptions/jinfer-transcriptions.adoc
 
-https://github.com/qxoticai/qxotic/tree/main/jinfer[jinfer] is a pure-JVM inference engine from the https://qxotic.ai[Qxotic AI] project.
+https://github.com/qxoticai/qxotic/tree/main/jinfer[jinfer] is a pure-JVM inference engine from the https://qxotic.ai[Quixotic AI] project.
 `JinferTranscriptionModel` implements Spring AI's `TranscriptionModel`.
 It transcribes speech locally from a GGUF model inside your application's JVM, without an API key or external service.
 On a CPU, it transcribes faster than real time.
 
-NOTE: The jinfer Spring AI integration is an external module maintained by the Qxotic AI project, not part of the Spring AI repository.
+NOTE: The jinfer Spring AI integration is an external module maintained by the Quixotic AI project, not part of the Spring AI repository.
 Its artifacts are published to Maven Central under the `com.qxotic` group.
 
 == Prerequisites
 
-* The same Java 25, JVM flag and Spring Boot requirements as the xref:integrations/models/jinfer/chat.adoc#_prerequisites[jinfer chat model].
+* The same Java 25, JVM flags and Spring Boot requirements as xref:integrations/models/jinfer/chat.adoc#_prerequisites[Quixotic AI Chat].
 * A transcription model family on the classpath.
 https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3[NVIDIA Parakeet] models are provided by `jinfer-parakeet`.
+
+The supported checkpoints are `parakeet-tdt-0.6b-v3`, which is multilingual and needs no language option, and the English-only `parakeet-tdt-0.6b-v2`, `parakeet-tdt-1.1b`, `parakeet-tdt_ctc-1.1b` and `parakeet-tdt_ctc-110m`.
+Their GGUF files are in the https://huggingface.co/mudler/parakeet-cpp-gguf[mudler/parakeet-cpp-gguf] repository, in `Q4_K`, `Q5_K`, `Q6_K`, `Q8_0` and `F16`.
+That repository holds several checkpoints, so reference the file by name, for example `mudler/parakeet-cpp-gguf/tdt-0.6b-v3-q8_0.gguf`.
 
 == Auto-configuration
 
 Add the jinfer Spring Boot starter and the Parakeet model family.
-Import both BOMs as shown in the xref:integrations/models/jinfer/chat.adoc#_auto_configuration[jinfer chat model] documentation.
+Import both BOMs as shown in xref:integrations/models/jinfer/chat.adoc#_auto_configuration[Quixotic AI Chat].
 
+[tabs]
+======
+Maven::
++
 [source,xml]
 ----
 <dependency>
@@ -32,8 +40,8 @@ Import both BOMs as shown in the xref:integrations/models/jinfer/chat.adoc#_auto
 </dependency>
 ----
 
-or, for Gradle:
-
+Gradle::
++
 [source,groovy]
 ----
 dependencies {
@@ -41,11 +49,13 @@ dependencies {
     implementation 'com.qxotic:jinfer-parakeet'
 }
 ----
+======
 
 === Transcription Properties
 
 The `JinferTranscriptionModel` bean is created when `spring.ai.jinfer.transcription.model` is set.
-It does not use the `spring.ai.model.audio.transcription` selection property.
+It is not created when `spring.ai.model.audio.transcription` selects another provider, or `none`.
+Spring AI's other transcription providers are also enabled by default, so set `spring.ai.model.audio.transcription=jinfer` to use only jinfer.
 
 [cols="3,5,1", stripes=even]
 |====
@@ -70,11 +80,11 @@ A per-request `model` option is rejected with an `UnsupportedOperationException`
 == Audio Input
 
 The `Resource` passed to the model is decoded locally to 16 kHz mono audio.
-On a JVM, decoding uses `javax.sound`, which handles WAV, AIFF and AU.
-Other formats, such as MP3, M4A or OGG, automatically fall back to `ffmpeg`, which must be on the `PATH`.
+jinfer decodes with `ffmpeg` when it is on the `PATH`, which reads MP3, M4A, OGG and most other formats.
+Without `ffmpeg`, a JVM uses `javax.sound`, which reads only WAV, AIFF and AU, and rejects other formats.
 To always use one decoder, set `-Djinfer.audioDecoder=ffmpeg` or `-Djinfer.audioDecoder=javasound`.
 Audio is limited to 60 minutes by default.
-Raise the limit with `-Djinfer.codecs.maxAudioMinutes`.
+Change the limit with `-Djinfer.codecs.maxAudioMinutes`, from 1 to 559.
 
 [source,java]
 ----
@@ -93,8 +103,18 @@ Transcription transcription = jinferTranscriptionModel.transcribe(Path.of("speec
 System.out.println(transcription.text());
 ----
 
+== Observability
+
+`JinferTranscriptionModel` records Spring AI's standard transcription model observations, using the `jinfer` provider name.
+The auto-configuration uses the application's `ObservationRegistry` and an optional `TranscriptionModelObservationConvention` bean.
+See xref:observability/index.adoc#_transcription_model[Transcription Model observability].
+
+== Concurrency and Resources
+
 `JinferTranscriptionModel` is thread-safe.
 Concurrent requests use independent states and can run in parallel.
+
+`close()` blocks until in-flight transcriptions have finished, then frees the model weights.
 
 == Manual Configuration
 
@@ -110,4 +130,8 @@ try (var transcriber = JinferTranscriptionModel.builder()
 }
 ----
 
-`close()` blocks until in-flight transcriptions have finished, then frees the model weights.
+== Related Pages
+
+* xref:integrations/models/jinfer/chat.adoc[Quixotic AI Chat]
+* xref:integrations/models/jinfer/speech.adoc[Quixotic AI Text-to-Speech]
+* xref:models/audio/transcription.adoc[Transcription API]

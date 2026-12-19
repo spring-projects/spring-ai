@@ -140,8 +140,6 @@ public class OracleVectorStore extends AbstractObservationVectorStore implements
 
 	private final OracleJsonFactory osonFactory = new OracleJsonFactory();
 
-	private final ByteArrayOutputStream out = new ByteArrayOutputStream();
-
 	/**
 	 * Protected constructor that accepts a builder instance. This is the preferred way to
 	 * create new OracleVectorStore instances.
@@ -210,9 +208,9 @@ public class OracleVectorStore extends AbstractObservationVectorStore implements
 	 * @param m map of metadata
 	 * @return the binary JSON ready to be inserted
 	 */
-	private byte[] toJson(final Map<String, Object> m) {
-		this.out.reset();
-		try (OracleJsonGenerator gen = this.osonFactory.createJsonBinaryGenerator(this.out)) {
+	byte[] toJson(final Map<String, Object> m) {
+		final ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try (OracleJsonGenerator gen = this.osonFactory.createJsonBinaryGenerator(out)) {
 			gen.writeStartObject();
 			for (String key : m.keySet()) {
 				final Object o = m.get(key);
@@ -235,7 +233,7 @@ public class OracleVectorStore extends AbstractObservationVectorStore implements
 			gen.writeEnd();
 		}
 
-		return this.out.toByteArray();
+		return out.toByteArray();
 	}
 
 	/**

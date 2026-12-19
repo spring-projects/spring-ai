@@ -27,6 +27,14 @@ on:
   schedule:
     - cron: '0 4 * * 1,3,5'  # Mon, Wed, Fri at 4 AM UTC
 
+env:
+  MAVEN_CONFIG: "-ntp -s commercial-settings.xml"
+  MAVEN_ARGS: "-ntp -s commercial-settings.xml"
+  COMMERCIAL_ARTIFACTORY_USERNAME: "${{ secrets.COMMERCIAL_ARTIFACTORY_USERNAME }}"
+  COMMERCIAL_ARTIFACTORY_PASSWORD: "${{ secrets.COMMERCIAL_ARTIFACTORY_PASSWORD }}"
+  COMMERCIAL_SNAPSHOT_REPO_URL: "${{ vars.COMMERCIAL_SNAPSHOT_REPO_URL }}"
+  COMMERCIAL_RELEASE_REPO_URL: "${{ vars.COMMERCIAL_RELEASE_REPO_URL }}"
+
 jobs:
 
   build-all:

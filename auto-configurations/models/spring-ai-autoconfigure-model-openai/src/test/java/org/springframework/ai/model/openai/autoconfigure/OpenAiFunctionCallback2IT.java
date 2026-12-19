@@ -51,7 +51,7 @@ public class OpenAiFunctionCallback2IT {
 	void functionCallTest() {
 		this.contextRunner
 			.withPropertyValues("spring.ai.openai.chat.temperature=0.1",
-					"spring.ai.openai.chat.model=" + ChatModel.GPT_4O_MINI.asString())
+					"spring.ai.openai.chat.model=" + ChatModel.GPT_5_4_MINI.asString())
 			.run(context -> {
 
 				OpenAiChatModel chatModel = context.getBean(OpenAiChatModel.class);
@@ -79,7 +79,7 @@ public class OpenAiFunctionCallback2IT {
 	void streamFunctionCallTest() {
 		this.contextRunner
 			.withPropertyValues("spring.ai.openai.chat.temperature=0.2",
-					"spring.ai.openai.chat.model=" + ChatModel.GPT_4O_MINI.asString())
+					"spring.ai.openai.chat.model=" + ChatModel.GPT_5_4_MINI.asString())
 			.run(context -> {
 
 				OpenAiChatModel chatModel = context.getBean(OpenAiChatModel.class);

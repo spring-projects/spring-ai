@@ -37,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Default Credentials). Tests are skipped when the environment variable is absent.
  *
  * @author Olivier Le Quellec
+ * @author Christian Tzolov
  */
 class GoogleGenAiTranscriptionAutoConfigurationIT {
 
@@ -55,7 +56,7 @@ class GoogleGenAiTranscriptionAutoConfigurationIT {
 			GoogleGenAiTranscriptionModel transcriptionModel = context.getBean(GoogleGenAiTranscriptionModel.class);
 			AudioTranscriptionResponse response = transcriptionModel
 				.call(new AudioTranscriptionPrompt(new ClassPathResource("speech-mono.wav")));
-			assertThat(response.getResult().getOutput()).isNotNull();
+			assertThat(response.getResult().getOutput()).containsIgnoringCase("fellow Americans");
 		});
 	}
 

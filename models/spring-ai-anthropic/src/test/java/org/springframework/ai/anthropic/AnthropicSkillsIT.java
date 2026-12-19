@@ -64,7 +64,7 @@ class AnthropicSkillsIT {
 						+ "Add 5 sample rows of data. Generate the actual file using the xlsx skill.");
 
 		AnthropicChatOptions options = AnthropicChatOptions.builder()
-			.model(Model.CLAUDE_SONNET_4_5)
+			.model(Model.CLAUDE_SONNET_4_6)
 			.maxTokens(4096)
 			.skill(AnthropicSkill.XLSX)
 			.toolChoice(ToolChoice.ofAny(ToolChoiceAny.builder().build()))

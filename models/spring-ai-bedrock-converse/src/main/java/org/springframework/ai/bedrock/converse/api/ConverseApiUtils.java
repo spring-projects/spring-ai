@@ -64,6 +64,15 @@ public final class ConverseApiUtils {
 	 */
 	public static final String PAYLOAD_REDACTED_CONTENT = "redacted_content";
 
+	/**
+	 * The key of the {@link org.springframework.ai.chat.metadata.ChatResponseMetadata}
+	 * entry that holds the guardrail trace, a
+	 * {@link software.amazon.awssdk.services.bedrockruntime.model.GuardrailTraceAssessment},
+	 * when the trace of a guardrail is enabled.
+	 * @since 2.1.1
+	 */
+	public static final String GUARDRAIL_TRACE_METADATA_KEY = "bedrock.guardrailTrace";
+
 	private ConverseApiUtils() {
 	}
 

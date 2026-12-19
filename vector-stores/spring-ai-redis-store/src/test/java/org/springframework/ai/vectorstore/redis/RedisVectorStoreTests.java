@@ -78,6 +78,33 @@ class RedisVectorStoreTests {
 	}
 
 	@Test
+	void searchByTextAppliesFilterToMultiWordMetadataFieldQuery() {
+		RedisClient jedisClient = mockSearchingClient();
+		RedisVectorStore vectorStore = RedisVectorStore.builder(jedisClient, mock(EmbeddingModel.class))
+			.metadataFields(RedisVectorStore.MetadataField.tag("tenant"),
+					RedisVectorStore.MetadataField.text("description"))
+			.build();
+
+		vectorStore.searchByText("framework integration", "description", 10, "tenant == 'tenant-a'");
+
+		assertThat(capturedQueryString(jedisClient)).startsWith("@description:").endsWith(" @tenant:{tenant\\-a}");
+	}
+
+	@Test
+	void searchByTextAppliesFilterToQueryWithStopwords() {
+		RedisClient jedisClient = mockSearchingClient();
+		RedisVectorStore vectorStore = RedisVectorStore.builder(jedisClient, mock(EmbeddingModel.class))
+			.metadataFields(RedisVectorStore.MetadataField.tag("tenant"))
+			.stopwords(Set.of("is", "a", "for"))
+			.build();
+
+		vectorStore.searchByText("is a framework for", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+				"tenant == 'tenant-a'");
+
+		assertThat(capturedQueryString(jedisClient)).startsWith("@content:").endsWith(" @tenant:{tenant\\-a}");
+	}
+
+	@Test
 	void failedIndexReadRefusesTheWriteAndDoesNotPoisonLaterCalls() {
 		RedisClient jedisClient = mock(RedisClient.class);
 		EmbeddingModel embeddingModel = mock(EmbeddingModel.class);
@@ -145,15 +172,93 @@ class RedisVectorStoreTests {
 		verify(jedisClient, never()).ftInfo(anyString());
 	}
 
+	@Test
+	void searchByTextMatchesTagFilterValue() {
+		assertThat(searchByTextQueryString("country == 'US'")).isEqualTo("@content:seed @country:{US}");
+		assertThat(searchByTextQueryString("country == US")).isEqualTo("@content:seed @country:{US}");
+	}
+
+	@Test
+	void searchByTextEscapesTagFilterValue() {
+		assertThat(searchByTextQueryString("country == 'US} | @country:{BG'"))
+			.isEqualTo("@content:seed @country:{US\\} \\| \\@country\\:\\{BG}");
+		assertThat(searchByTextQueryString("tenant == 'tenant-a'")).isEqualTo("@content:seed @tenant:{tenant\\-a}");
+	}
+
+	@Test
+	void searchByTextEscapesBackslashInTagFilterValue() {
+		assertThat(searchByTextQueryString("country == 'US\\} | @country:{BG'"))
+			.isEqualTo("@content:seed @country:{US\\\\\\} \\| \\@country\\:\\{BG}");
+		assertThat(searchByTextQueryString("tenant == 'tenant\\-a'"))
+			.isEqualTo("@content:seed @tenant:{tenant\\\\\\-a}");
+	}
+
+	@Test
+	void searchByTextEscapesWildcardInTagFilterValue() {
+		assertThat(searchByTextQueryString("tenant == 'tenant*'")).isEqualTo("@content:seed @tenant:{tenant\\*}");
+	}
+
+	@Test
+	void searchByTextEscapesOperatorInTagFilterValue() {
+		assertThat(searchByTextQueryString("country == 'US} == {BG'"))
+			.isEqualTo("@content:seed @country:{US\\} \\=\\= \\{BG}");
+	}
+
+	@Test
+	void searchByTextEscapesOperatorInUnquotedTagFilterValue() {
+		assertThat(searchByTextQueryString("tenant == US == x | @tenant:{BG}"))
+			.isEqualTo("@content:seed @tenant:{US \\=\\= x \\| \\@tenant\\:\\{BG\\}}");
+		assertThat(searchByTextQueryString("tenant == x == | seed"))
+			.isEqualTo("@content:seed @tenant:{x \\=\\= \\| seed}");
+	}
+
+	@Test
+	void searchByTextEscapesSingleQuoteTagFilterValue() {
+		assertThat(searchByTextQueryString("country == '")).isEqualTo("@content:seed @country:{\\'}");
+	}
+
+	private static String searchByTextQueryString(String filterExpression) {
+		RedisClient jedisClient = mock(RedisClient.class);
+		SearchResult searchResult = mock(SearchResult.class);
+		when(searchResult.getDocuments()).thenReturn(List.of());
+		when(jedisClient.ftSearch(anyString(), any(Query.class))).thenReturn(searchResult);
+		RedisVectorStore vectorStore = RedisVectorStore.builder(jedisClient, mock(EmbeddingModel.class)).build();
+
+		vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10, filterExpression);
+
+		ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.forClass(Query.class);
+		verify(jedisClient).ftSearch(eq(RedisVectorStore.DEFAULT_INDEX_NAME), queryCaptor.capture());
+		return arguments(queryCaptor.getValue()).get(1);
+	}
+
+	private static RedisClient mockSearchingClient() {
+		RedisClient jedisClient = mock(RedisClient.class);
+		SearchResult searchResult = mock(SearchResult.class);
+		when(searchResult.getDocuments()).thenReturn(List.of());
+		when(jedisClient.ftSearch(anyString(), any(Query.class))).thenReturn(searchResult);
+		return jedisClient;
+	}
+
+	private static String capturedQueryString(RedisClient jedisClient) {
+		ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.forClass(Query.class);
+		verify(jedisClient).ftSearch(eq(RedisVectorStore.DEFAULT_INDEX_NAME), queryCaptor.capture());
+		// The query string is the first argument after the command name
+		return arguments(queryCaptor.getValue()).get(1);
+	}
+
 	private static List<String> returnFields(Query query) {
-		CommandArguments commandArguments = new CommandArguments(SearchCommand.SEARCH);
-		query.addParams(commandArguments);
-		List<String> arguments = StreamSupport.stream(commandArguments.spliterator(), false)
-			.map(argument -> new String(argument.getRaw(), StandardCharsets.UTF_8))
-			.toList();
+		List<String> arguments = arguments(query);
 		int returnIndex = arguments.indexOf("RETURN");
 		int returnFieldCount = Integer.parseInt(arguments.get(returnIndex + 1));
 		return arguments.subList(returnIndex + 2, returnIndex + 2 + returnFieldCount);
+	}
+
+	private static List<String> arguments(Query query) {
+		CommandArguments commandArguments = new CommandArguments(SearchCommand.SEARCH);
+		query.addParams(commandArguments);
+		return StreamSupport.stream(commandArguments.spliterator(), false)
+			.map(argument -> new String(argument.getRaw(), StandardCharsets.UTF_8))
+			.toList();
 	}
 
 }

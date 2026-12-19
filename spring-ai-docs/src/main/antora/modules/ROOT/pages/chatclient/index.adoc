@@ -44,3 +44,5 @@ The Reactor Scheduler used for the advisor streaming calls can be configured via
 * xref:chatclient/metadata.adoc[Message Metadata]
 * xref:chatclient/advisors.adoc[Advisors and Memory]
 * xref:chatclient/response-metadata.adoc[Response Metadata and Token Usage]
+
+To build an agent on a `ChatClient`, see xref:agents/chat-client.adoc[Agent with ChatClient], in the xref:agents/index.adoc[Agents] section.

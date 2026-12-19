@@ -9,7 +9,7 @@ This allows you to write portable code that works across different transcription
 
 - xref:integrations/models/openai/transcription.adoc[OpenAI's Whisper API]
 - xref:integrations/models/google-genai/transcription.adoc[Google GenAI Transcription API]
-- xref:integrations/models/jinfer/transcription.adoc[Qxotic jinfer Transcriptions (local, in-JVM)]
+- xref:integrations/models/jinfer/transcription.adoc[Quixotic AI Transcriptions (local, in-JVM)]
 
 == Common Interface
 

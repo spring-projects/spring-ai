@@ -1,0 +1,8 @@
+// A page that describes the incubating Agent<I, O> API includes this partial right after its title.
+.Incubating
+[IMPORTANT]
+====
+`Agent<I, O>` and the agents built on it incubate in the https://github.com/spring-projects-experimental/spring-ai-agent[spring-projects-experimental/spring-ai-agent] repository, and are planned to become part of Spring AI 3.0.
+Until then, they are released on their own schedule, with the `org.springframework.experimental.ai` group id, see xref:agents/foundations.adoc#dependencies[Dependencies].
+Their API can still change, and feedback on their design is welcome as https://github.com/spring-projects-experimental/spring-ai-agent/issues[issues].
+====

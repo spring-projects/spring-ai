@@ -17,6 +17,7 @@
 package org.springframework.ai.google.genai.client;
 
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import org.springframework.ai.chat.model.ChatModel;
@@ -39,7 +40,12 @@ class GoogleGenAiToolCallConfirmationIT extends AbstractToolCallConfirmationIT {
 
 	@Override
 	protected ChatModel getChatModel() {
-		Client genAiClient = Client.builder().apiKey(System.getenv("GOOGLE_API_KEY")).build();
+		Client genAiClient = Client.builder()
+			.apiKey(System.getenv("GOOGLE_API_KEY"))
+			// The SDK defaults to v1, which has no function calling and no preview
+			// models.
+			.httpOptions(HttpOptions.builder().apiVersion("v1beta").build())
+			.build();
 		return GoogleGenAiChatModel.builder()
 			.genAiClient(genAiClient)
 			.options(GoogleGenAiChatOptions.builder()

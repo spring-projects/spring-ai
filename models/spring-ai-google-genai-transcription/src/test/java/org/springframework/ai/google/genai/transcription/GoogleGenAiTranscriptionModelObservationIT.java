@@ -17,6 +17,7 @@
 package org.springframework.ai.google.genai.transcription;
 
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import io.micrometer.observation.tck.TestObservationRegistry;
 import io.micrometer.observation.tck.TestObservationRegistryAssert;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,13 +43,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Observation integration tests for {@link GoogleGenAiTranscriptionModel}.
  * <p>
- * Requires a {@code GOOGLE_GENAI_API_KEY} environment variable with a valid Gemini
- * Developer API key. The tests are skipped when the variable is not set.
+ * Requires a {@code GOOGLE_API_KEY} environment variable with a valid Gemini Developer
+ * API key. The tests are skipped when the variable is not set.
  *
  * @author Olivier Le Quellec
+ * @author Christian Tzolov
  */
 @SpringBootTest(classes = GoogleGenAiTranscriptionModelObservationIT.Config.class)
-@EnabledIfEnvironmentVariable(named = "GOOGLE_GENAI_API_KEY", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "GOOGLE_API_KEY", matches = ".+")
 class GoogleGenAiTranscriptionModelObservationIT {
 
 	@Value("classpath:/speech-mono.wav")
@@ -76,7 +78,7 @@ class GoogleGenAiTranscriptionModelObservationIT {
 			.call(new AudioTranscriptionPrompt(this.audioFile, options));
 
 		assertThat(response).isNotNull();
-		assertThat(response.getResult().getOutput()).isNotBlank();
+		assertThat(response.getResult().getOutput()).containsIgnoringCase("fellow Americans");
 
 		TestObservationRegistryAssert.assertThat(this.observationRegistry)
 			.doesNotHaveAnyRemainingCurrentObservation()
@@ -107,8 +109,13 @@ class GoogleGenAiTranscriptionModelObservationIT {
 
 		@Bean
 		GoogleGenAiTranscriptionModel googleGenAiTranscriptionModel(TestObservationRegistry observationRegistry) {
-			String apiKey = System.getenv("GOOGLE_GENAI_API_KEY");
-			Client client = Client.builder().apiKey(apiKey).build();
+			String apiKey = System.getenv("GOOGLE_API_KEY");
+			Client client = Client.builder()
+				.apiKey(apiKey)
+				// The SDK defaults to v1, which has no function calling and no preview
+				// models.
+				.httpOptions(HttpOptions.builder().apiVersion("v1beta").build())
+				.build();
 			GoogleGenAiTranscriptionConnectionDetails connectionDetails = GoogleGenAiTranscriptionConnectionDetails
 				.builder()
 				.client(client)
