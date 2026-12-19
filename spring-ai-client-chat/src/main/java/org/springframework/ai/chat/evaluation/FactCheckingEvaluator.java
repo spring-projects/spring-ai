@@ -139,8 +139,7 @@ public class FactCheckingEvaluator implements Evaluator {
 			.call()
 			.content();
 
-		String normalizedResponse = (evaluationResponse != null) ? evaluationResponse.strip() : "";
-		boolean passing = "yes".equalsIgnoreCase(normalizedResponse);
+		boolean passing = EvaluationVerdicts.isYes(evaluationResponse);
 		return new EvaluationResponse(passing, "", Collections.emptyMap());
 	}
 

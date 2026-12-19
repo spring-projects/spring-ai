@@ -80,8 +80,7 @@ public class RelevancyEvaluator implements Evaluator {
 
 		boolean passing = false;
 		float score = 0;
-		String normalizedResponse = (evaluationResponse != null) ? evaluationResponse.strip() : "";
-		if ("yes".equalsIgnoreCase(normalizedResponse)) {
+		if (EvaluationVerdicts.isYes(evaluationResponse)) {
 			passing = true;
 			score = 1;
 		}
