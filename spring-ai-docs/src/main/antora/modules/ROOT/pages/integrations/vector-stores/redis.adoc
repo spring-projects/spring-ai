@@ -192,6 +192,9 @@ is converted into the proprietary Redis filter format:
 @country:{UK | NL} @year:[2020 inf]
 ----
 
+For a metadata field declared as a tag, such as `MetadataField.tag("file_name")`, use a quoted string value in the filter expression, for example `file_name == 'note.pdf'`.
+The Redis converter escapes the period when generating the tag query.
+
 == Upsert support
 
 `RedisVectorStore` implements `upsert(List<EmbeddedDocument>)`, so you can write documents together with embeddings you computed elsewhere instead of having the store embed them.
