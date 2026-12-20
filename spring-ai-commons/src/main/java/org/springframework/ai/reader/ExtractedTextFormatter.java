@@ -240,14 +240,16 @@ public final class ExtractedTextFormatter {
 		if (!StringUtils.hasText(pageText)) {
 			return pageText;
 		}
-		int lineCount = 0;
-
 		int truncateIndex = 0;
-		int nextTruncateIndex = truncateIndex;
-		while (lineCount < numberOfLines && nextTruncateIndex >= 0) {
-			nextTruncateIndex = pageText.indexOf(lineSeparator, truncateIndex + 1);
-			truncateIndex = nextTruncateIndex < 0 ? truncateIndex : nextTruncateIndex;
-			lineCount++;
+		int searchFrom = 0;
+		for (int i = 0; i < numberOfLines; i++) {
+			int separatorIndex = pageText.indexOf(lineSeparator, searchFrom);
+			if (separatorIndex < 0) {
+				break;
+			}
+			searchFrom = separatorIndex + lineSeparator.length();
+			// Keep the separator after a non-empty header.
+			truncateIndex = (separatorIndex == truncateIndex) ? searchFrom : separatorIndex;
 		}
 		return pageText.substring(truncateIndex);
 	}
