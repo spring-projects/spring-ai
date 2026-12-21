@@ -29,8 +29,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import com.openai.errors.BadRequestException;
 import com.openai.models.ReasoningEffort;
 import org.assertj.core.data.Percentage;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -638,9 +640,20 @@ public class OpenAiChatModelIT {
 	void validateStoreAndMetadata() {
 		OpenAiChatOptions options = OpenAiChatOptions.builder().store(true).metadata(Map.of("type", "dev")).build();
 
-		ChatResponse response = this.chatModel.call(new Prompt("Tell me a joke", options));
+		ChatResponse response;
+		try {
+			response = this.chatModel.call(new Prompt("Tell me a joke", options));
+		}
+		catch (BadRequestException ex) {
+			// Organizations with Zero Data Retention never store completions, whatever
+			// the request says, so the API rejects any metadata. The mapping of both
+			// options onto the request is covered by OpenAiChatModelTests.
+			Assumptions.assumeFalse(String.valueOf(ex.getMessage()).contains("only allowed when 'store' is enabled"),
+					"The organization of the API key does not store completions");
+			throw ex;
+		}
 
-		assertThat(response).isNotNull();
+		assertThat(response.getResult().getOutput().getText()).isNotBlank();
 	}
 
 	@Test
