@@ -39,6 +39,76 @@ class DefaultToolCallingManagerDecisionsTests {
 	private final ToolCallingManager manager = ToolCallingManager.builder().build();
 
 	@Test
+	void deniedCallAndAllowedCallInSameBatch() {
+		ToolCallingManager limited = ToolCallingManager.builder().maxTotalToolCalls(1).build();
+		limited.executeToolCalls(prompt(), reply(toolCall("c1", "book_flight"), toolCall("c2", "weather")),
+				ToolCallDecisions.of(ToolCallDecision.deny("c1"), ToolCallDecision.allow("c2")));
+		assertThat(this.ran).containsExactly("weather");
+	}
+
+	@Test
+	void deniedCallAndAllowedCallInSeparateBatches() {
+		ToolCallingManager limited = ToolCallingManager.builder().maxTotalToolCalls(1).build();
+		ToolExecutionResult first = limited.executeToolCalls(prompt(), reply(toolCall("c1", "book_flight")),
+				ToolCallDecisions.of(ToolCallDecision.deny("c1")));
+		assertThat(this.ran).isEmpty();
+		limited.executeToolCalls(prompt(first.conversationHistory().toArray(Message[]::new)),
+				reply(toolCall("c2", "weather")), ToolCallDecisions.of(ToolCallDecision.allow("c2")));
+		assertThat(this.ran).containsExactly("weather");
+	}
+
+	@Test
+	void executedCallConsumesTheOnlySlotAcrossBatches() {
+		ToolCallingManager limited = ToolCallingManager.builder().maxTotalToolCalls(1).build();
+		ToolExecutionResult first = limited.executeToolCalls(prompt(), reply(toolCall("c1", "weather")));
+		Prompt next = prompt(first.conversationHistory().toArray(Message[]::new));
+		assertThatThrownBy(() -> limited.executeToolCalls(next, reply(toolCall("c2", "weather"))))
+			.isInstanceOf(ToolCallLimitExceededException.class);
+		assertThat(this.ran).containsExactly("weather");
+	}
+
+	@Test
+	void deniedCallDoesNotConsumePerToolSlotInLaterBatch() {
+		ToolCallingManager limited = ToolCallingManager.builder().maxCallsPerTool("book_flight", 1).build();
+		ToolExecutionResult first = limited.executeToolCalls(prompt(), reply(toolCall("c1", "book_flight")),
+				ToolCallDecisions.of(ToolCallDecision.deny("c1")));
+		assertThat(this.ran).isEmpty();
+		limited.executeToolCalls(prompt(first.conversationHistory().toArray(Message[]::new)),
+				reply(toolCall("c2", "book_flight")), ToolCallDecisions.of(ToolCallDecision.allow("c2")));
+		assertThat(this.ran).containsExactly("book_flight");
+	}
+
+	@Test
+	void newUserMessageStartsFreshTurn() {
+		ToolCallingManager limited = ToolCallingManager.builder().maxTotalToolCalls(1).build();
+		ToolExecutionResult first = limited.executeToolCalls(prompt(), reply(toolCall("c1", "book_flight")),
+				ToolCallDecisions.of(ToolCallDecision.deny("c1")));
+		List<Message> history = new ArrayList<>(first.conversationHistory());
+		history.add(new UserMessage("Weather?"));
+		limited.executeToolCalls(prompt(history.toArray(Message[]::new)), reply(toolCall("c2", "weather")));
+		assertThat(this.ran).containsExactly("weather");
+	}
+
+	@Test
+	void copiedMixedBatchCountsOnlyExecutedCallsEvenWithoutIds() {
+		ToolCallingManager limited = ToolCallingManager.builder()
+			.maxTotalToolCalls(2)
+			.onLimitExceeded(ToolCallLimitBehavior.RETURN_ERROR_RESPONSE)
+			.build();
+		ToolExecutionResult first = limited.executeToolCalls(prompt(),
+				reply(toolCall(null, "book_flight"), toolCall(null, "weather"), toolCall(null, "ticket")),
+				ToolCallDecisions.of(ToolCallDecision.deny("#0", "Later"), ToolCallDecision.allow("#1"),
+						ToolCallDecision.deny("#2")));
+		assertThat(this.ran).containsExactly("weather");
+		Prompt next = prompt(first.conversationHistory().toArray(Message[]::new)).copy();
+		ToolExecutionResult result = limited.executeToolCalls(next,
+				reply(toolCall("c4", "weather"), toolCall("c5", "weather")));
+		assertThat(this.ran).containsExactly("weather", "weather");
+		assertThat(responses(result).get(0)).isEqualTo("c4=\"sunny\"");
+		assertThat(responses(result).get(1)).startsWith("c5=Total tool call limit");
+	}
+
+	@Test
 	void callThatNeedsConfirmationPausesTheBatchBeforeAnythingRuns() {
 		ChatResponse reply = reply(toolCall("c1", "weather"), toolCall("c2", "book_flight"));
 
