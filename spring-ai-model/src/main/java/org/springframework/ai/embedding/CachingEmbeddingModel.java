@@ -26,17 +26,30 @@ import org.springframework.cache.Cache;
 import org.springframework.util.Assert;
 
 /**
- * An {@link EmbeddingModel} decorator that caches embeddings by input text, keyed on
- * model name, dimensions and the text itself, using Spring's {@link Cache} abstraction so
- * callers can pick Caffeine, Redis or any other {@link Cache} implementation.
+ * An {@link EmbeddingModel} decorator that caches embeddings by input text, keyed on a
+ * caller-supplied namespace plus the {@link EmbeddingOptions} model name, dimensions and
+ * the text itself, using Spring's {@link Cache} abstraction so callers can pick Caffeine,
+ * Redis or any other {@link Cache} implementation.
  *
  * <p>
  * Not wired by default: wrap a delegate {@link EmbeddingModel} explicitly to opt in.
  * {@link #call(EmbeddingRequest)} looks up each input text, sends only the cache misses
  * to the delegate in a single batch, and merges the results back in the original request
- * order. Including the model name and dimensions in the cache key means switching
- * {@link EmbeddingOptions} never returns a stale vector from a different model or
- * configuration.
+ * order.
+ *
+ * <p>
+ * The {@code namespace} passed to the constructor should identify the delegate and its
+ * configuration (for example {@code "openai:text-embedding-3-small"}). Requests that go
+ * through the convenience methods ({@link #embed(String)}, {@link #embed(List)},
+ * {@link #embedForResponse(List)}) carry no model or dimensions in their
+ * {@link EmbeddingOptions}, so without a namespace two decorators sharing one persistent
+ * {@link Cache} (for example a Redis-backed {@code CacheManager} bean with the same cache
+ * name) could return a stale vector from a different delegate or a previously configured
+ * default model. The namespace also does not cover provider-specific options beyond model
+ * and dimensions, such as Vertex AI's {@code taskType}; requests that only differ in such
+ * an option still collide on the same key, so give each distinct provider-option
+ * configuration its own namespace, or its own {@link Cache} instance, if that matters for
+ * the delegate in use.
  *
  * @author Mohammed Ashfaq
  * @since 2.2.0
@@ -47,16 +60,23 @@ public class CachingEmbeddingModel implements EmbeddingModel {
 
 	private final Cache cache;
 
+	private final String namespace;
+
 	/**
 	 * Create a caching decorator around the given delegate.
 	 * @param delegate the {@link EmbeddingModel} to call on a cache miss.
 	 * @param cache the {@link Cache} used to store and look up embeddings.
+	 * @param namespace identifies the delegate and its configuration, so that a
+	 * {@link Cache} shared across more than one delegate or configuration cannot return a
+	 * stale vector from a different one.
 	 */
-	public CachingEmbeddingModel(EmbeddingModel delegate, Cache cache) {
+	public CachingEmbeddingModel(EmbeddingModel delegate, Cache cache, String namespace) {
 		Assert.notNull(delegate, "delegate must not be null");
 		Assert.notNull(cache, "cache must not be null");
+		Assert.notNull(namespace, "namespace must not be null");
 		this.delegate = delegate;
 		this.cache = cache;
+		this.namespace = namespace;
 	}
 
 	@Override
@@ -73,7 +93,7 @@ public class CachingEmbeddingModel implements EmbeddingModel {
 			CacheKey key = cacheKey(inputs.get(i), options);
 			float[] cached = this.cache.get(key, float[].class);
 			if (cached != null) {
-				outputs[i] = cached;
+				outputs[i] = cached.clone();
 			}
 			else {
 				missIndexes.add(i);
@@ -92,7 +112,7 @@ public class CachingEmbeddingModel implements EmbeddingModel {
 			int targetIndex = missIndexes.get(i);
 			float[] output = missResults.get(i).getOutput();
 			outputs[targetIndex] = output;
-			this.cache.put(cacheKey(inputs.get(targetIndex), options), output);
+			this.cache.put(cacheKey(inputs.get(targetIndex), options), output.clone());
 		}
 
 		return toResponse(outputs, missResponse.getMetadata());
@@ -101,7 +121,7 @@ public class CachingEmbeddingModel implements EmbeddingModel {
 	@Override
 	public float[] embed(Document document) {
 		Assert.notNull(document, "document must not be null");
-		String text = getEmbeddingContent(document);
+		String text = this.delegate.getEmbeddingContent(document);
 		Assert.notNull(text, "document content to embed must not be null");
 		return embed(text);
 	}
@@ -109,7 +129,7 @@ public class CachingEmbeddingModel implements EmbeddingModel {
 	private CacheKey cacheKey(String text, @Nullable EmbeddingOptions options) {
 		String model = options != null ? options.getModel() : null;
 		Integer dimensions = options != null ? options.getDimensions() : null;
-		return new CacheKey(model, dimensions, text);
+		return new CacheKey(this.namespace, model, dimensions, text);
 	}
 
 	private EmbeddingResponse toResponse(float[][] outputs, EmbeddingResponseMetadata metadata) {
@@ -120,7 +140,7 @@ public class CachingEmbeddingModel implements EmbeddingModel {
 		return new EmbeddingResponse(embeddings, metadata);
 	}
 
-	private record CacheKey(@Nullable String model, @Nullable Integer dimensions, String text) {
+	private record CacheKey(String namespace, @Nullable String model, @Nullable Integer dimensions, String text) {
 
 	}
 

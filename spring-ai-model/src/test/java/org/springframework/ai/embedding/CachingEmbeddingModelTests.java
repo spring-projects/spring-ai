@@ -52,7 +52,7 @@ public class CachingEmbeddingModelTests {
 	@BeforeEach
 	void setUp() {
 		this.cache = new ConcurrentMapCache("embeddings");
-		this.cachingEmbeddingModel = new CachingEmbeddingModel(this.delegate, this.cache);
+		this.cachingEmbeddingModel = new CachingEmbeddingModel(this.delegate, this.cache, "test-model");
 	}
 
 	@Test
@@ -91,6 +91,30 @@ public class CachingEmbeddingModelTests {
 	}
 
 	@Test
+	void allCacheHitsReturnEmptyResponseMetadataWithoutCallingDelegate() {
+		given(this.delegate.call(any(EmbeddingRequest.class))).willReturn(responseFor(new float[] { 1f, 0f }));
+
+		this.cachingEmbeddingModel.call(new EmbeddingRequest(List.of("cached"), null));
+		EmbeddingResponse response = this.cachingEmbeddingModel.call(new EmbeddingRequest(List.of("cached"), null));
+
+		assertThat(response.getMetadata().isEmpty()).isTrue();
+		verify(this.delegate, times(1)).call(any(EmbeddingRequest.class));
+	}
+
+	@Test
+	void duplicateTextsWithinOneBatchBothGetTheDelegateResult() {
+		given(this.delegate.call(any(EmbeddingRequest.class)))
+			.willReturn(responseFor(new float[] { 1f, 0f }, new float[] { 1f, 0f }));
+
+		EmbeddingResponse response = this.cachingEmbeddingModel
+			.call(new EmbeddingRequest(List.of("same", "same"), null));
+
+		assertThat(response.getResults()).hasSize(2);
+		assertThat(response.getResults().get(0).getOutput()).isEqualTo(new float[] { 1f, 0f });
+		assertThat(response.getResults().get(1).getOutput()).isEqualTo(new float[] { 1f, 0f });
+	}
+
+	@Test
 	void changingModelOptionDoesNotReturnStaleVector() {
 		EmbeddingOptions modelA = EmbeddingOptions.builder().model("model-a").build();
 		EmbeddingOptions modelB = EmbeddingOptions.builder().model("model-b").build();
@@ -111,6 +135,21 @@ public class CachingEmbeddingModelTests {
 	}
 
 	@Test
+	void differentNamespacesSharingOneCacheDoNotCollideOnDefaultOptions() {
+		EmbeddingModel otherDelegate = org.mockito.Mockito.mock(EmbeddingModel.class);
+		CachingEmbeddingModel other = new CachingEmbeddingModel(otherDelegate, this.cache, "other-model");
+
+		given(this.delegate.call(any(EmbeddingRequest.class))).willReturn(responseFor(new float[] { 1f, 0f }));
+		given(otherDelegate.call(any(EmbeddingRequest.class))).willReturn(responseFor(new float[] { 0f, 1f }));
+
+		float[] fromFirst = this.cachingEmbeddingModel.embed("same text");
+		float[] fromOther = other.embed("same text");
+
+		assertThat(fromFirst).isEqualTo(new float[] { 1f, 0f });
+		assertThat(fromOther).isEqualTo(new float[] { 0f, 1f });
+	}
+
+	@Test
 	void repeatedCacheHitCallsDelegateOnlyOnce() {
 		given(this.delegate.call(any(EmbeddingRequest.class))).willReturn(responseFor(new float[] { 0.5f, 0.5f }));
 
@@ -122,11 +161,49 @@ public class CachingEmbeddingModelTests {
 	}
 
 	@Test
-	void embedDocumentUsesEmbeddingContentAndCaches() {
-		given(this.delegate.call(any(EmbeddingRequest.class)))
+	void mutatingAReturnedVectorDoesNotCorruptTheCache() {
+		given(this.delegate.call(any(EmbeddingRequest.class))).willReturn(responseFor(new float[] { 1f, 2f }));
+
+		float[] first = this.cachingEmbeddingModel.embed("hello");
+		first[0] = 999f;
+		float[] second = this.cachingEmbeddingModel.embed("hello");
+
+		assertThat(second).isEqualTo(new float[] { 1f, 2f });
+	}
+
+	@Test
+	void embedDocumentDelegatesGetEmbeddingContentToTheWrappedModelAndCaches() {
+		EmbeddingModel contentAwareDelegate = org.mockito.Mockito.mock(EmbeddingModel.class);
+		CachingEmbeddingModel decorator = new CachingEmbeddingModel(contentAwareDelegate, this.cache,
+				"content-aware-model");
+		Document document = new Document("doc text", Map.of("section", "intro"));
+
+		given(contentAwareDelegate.getEmbeddingContent(document)).willReturn("doc text [section: intro]");
+		given(contentAwareDelegate.call(any(EmbeddingRequest.class)))
 			.willReturn(responseFor(new float[] { 0.2f, 0.4f, 0.6f }));
 
+		float[] result = decorator.embed(document);
+
+		assertThat(result).isEqualTo(new float[] { 0.2f, 0.4f, 0.6f });
+		ArgumentCaptor<EmbeddingRequest> captor = ArgumentCaptor.forClass(EmbeddingRequest.class);
+		verify(contentAwareDelegate, times(1)).call(captor.capture());
+		assertThat(captor.getValue().getInstructions()).containsExactly("doc text [section: intro]");
+
+		float[] secondResult = decorator.embed("doc text [section: intro]");
+		assertThat(secondResult).isEqualTo(new float[] { 0.2f, 0.4f, 0.6f });
+		verify(contentAwareDelegate, times(1)).call(any(EmbeddingRequest.class));
+	}
+
+	@Test
+	void embedDocumentWithPlainDelegateUsesDefaultEmbeddingContent() {
 		Document document = new Document("doc text", Map.of("k", "v"));
+
+		// A bare Mockito mock does not invoke the interface's default
+		// getEmbeddingContent(Document) method, so stub it the way a delegate that
+		// hasn't overridden it (i.e. uses EmbeddingModel's default) would behave.
+		given(this.delegate.getEmbeddingContent(document)).willReturn(document.getText());
+		given(this.delegate.call(any(EmbeddingRequest.class)))
+			.willReturn(responseFor(new float[] { 0.2f, 0.4f, 0.6f }));
 
 		float[] result = this.cachingEmbeddingModel.embed(document);
 
