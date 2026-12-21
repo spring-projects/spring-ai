@@ -18,13 +18,25 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.DefaultToolCallingManager;
+import org.springframework.ai.model.tool.ToolCallConfirmationPolicy;
+import org.springframework.ai.model.tool.ToolCallConfirmationRequiredException;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.DefaultToolDefinition;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -112,6 +124,49 @@ class SyncMcpToolCallbackProviderTests {
 
 		assertThatThrownBy(() -> provider2.getToolCallbacks()).isInstanceOf(IllegalStateException.class)
 			.hasMessageContaining("Multiple tools with the same name");
+	}
+
+	@Test
+	void confirmationForAllExceptNamedToolsCoversRenamedDuplicateTool() {
+		McpSyncClient first = clientWithTool("first", "deleteFile");
+		McpSyncClient second = clientWithTool("second", "deleteFile");
+		ToolCallback[] callbacks = SyncMcpToolCallbackProvider.builder()
+			.mcpClients(first, second)
+			.build()
+			.getToolCallbacks();
+
+		ToolCallingManager allExcept = DefaultToolCallingManager.builder()
+			.toolCallConfirmationPolicy(ToolCallConfirmationPolicy.allExcept("getWeather"))
+			.build();
+
+		for (String toolName : List.of("deleteFile", "alt_1_deleteFile")) {
+			assertThatThrownBy(() -> executeToolCall(allExcept, callbacks, toolName))
+				.isInstanceOf(ToolCallConfirmationRequiredException.class);
+		}
+		verify(first, never()).callTool(any());
+		verify(second, never()).callTool(any());
+	}
+
+	private static McpSyncClient clientWithTool(String clientName, String toolName) {
+		Tool tool = mock(Tool.class);
+		when(tool.name()).thenReturn(toolName);
+		ListToolsResult listToolsResult = mock(ListToolsResult.class);
+		when(listToolsResult.tools()).thenReturn(List.of(tool));
+		McpSyncClient client = mock(McpSyncClient.class);
+		when(client.getClientInfo()).thenReturn(Implementation.builder(clientName, "1.0.0").build());
+		when(client.getClientCapabilities()).thenReturn(new ClientCapabilities(null, null, null, null));
+		when(client.listTools()).thenReturn(listToolsResult);
+		return client;
+	}
+
+	private static void executeToolCall(ToolCallingManager manager, ToolCallback[] callbacks, String toolName) {
+		AssistantMessage reply = AssistantMessage.builder()
+			.content("")
+			.toolCalls(List.of(new AssistantMessage.ToolCall("call_1", "function", toolName, "{}")))
+			.build();
+		Prompt prompt = new Prompt(List.of(new UserMessage("Clean up")),
+				ToolCallingChatOptions.builder().toolCallbacks(callbacks).build());
+		manager.executeToolCalls(prompt, new ChatResponse(List.of(new Generation(reply))));
 	}
 
 	@Test

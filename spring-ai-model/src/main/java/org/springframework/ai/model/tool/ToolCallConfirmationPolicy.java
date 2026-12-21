@@ -61,4 +61,15 @@ public interface ToolCallConfirmationPolicy {
 		return (toolCall, toolMetadata) -> names.contains(toolCall.name());
 	}
 
+	/**
+	 * The calls of all tools except the named ones. Unlike {@link #forTools}, a name that
+	 * matches no tool, or a tool added or renamed later, leads to an extra confirmation
+	 * rather than an unconfirmed call.
+	 * @since 2.1.1
+	 */
+	static ToolCallConfirmationPolicy allExcept(String... toolNames) {
+		Set<String> names = Set.of(toolNames);
+		return (toolCall, toolMetadata) -> !names.contains(toolCall.name());
+	}
+
 }

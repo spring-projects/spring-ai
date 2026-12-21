@@ -213,8 +213,9 @@ public class ToolCallingProperties {
 		/**
 		 * Whether calls of tools marked {@code requiresConfirmation} need a person's
 		 * confirmation. Disable only where nobody can confirm, such as tests or batch
-		 * jobs: those tools then run as soon as the model calls them. The tools listed in
-		 * {@code tools} and the {@code ToolCallConfirmationPolicy} beans still apply.
+		 * jobs: those tools then run as soon as the model calls them. {@code tools},
+		 * {@code all-except} and the {@code ToolCallConfirmationPolicy} beans still
+		 * apply.
 		 */
 		private boolean enabled = true;
 
@@ -224,6 +225,14 @@ public class ToolCallingProperties {
 		 * the names the model sees (including any prefix).
 		 */
 		private List<String> tools = new ArrayList<>();
+
+		/**
+		 * Requires a person's confirmation for the calls of all tools except the named
+		 * ones, with the names the model sees (including any prefix). An empty list
+		 * exempts no tool. Other settings can still require confirmation for a named
+		 * tool.
+		 */
+		private @Nullable List<String> allExcept;
 
 		public boolean isEnabled() {
 			return this.enabled;
@@ -239,6 +248,14 @@ public class ToolCallingProperties {
 
 		public void setTools(List<String> tools) {
 			this.tools = tools;
+		}
+
+		public @Nullable List<String> getAllExcept() {
+			return this.allExcept;
+		}
+
+		public void setAllExcept(@Nullable List<String> allExcept) {
+			this.allExcept = allExcept;
 		}
 
 	}

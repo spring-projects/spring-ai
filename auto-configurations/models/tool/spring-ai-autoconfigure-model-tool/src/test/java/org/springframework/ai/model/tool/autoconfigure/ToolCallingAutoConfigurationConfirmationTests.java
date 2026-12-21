@@ -70,6 +70,52 @@ class ToolCallingAutoConfigurationConfirmationTests {
 	}
 
 	@Test
+	void allToolsPauseExceptTheExempted() {
+		this.contextRunner.withPropertyValues("spring.ai.tools.confirmation.all-except=flightStatus,weather")
+			.run(context -> {
+				ToolCallingManager manager = context.getBean(ToolCallingManager.class);
+
+				assertRuns(manager, "flightStatus");
+				assertRuns(manager, "weather");
+				assertPauses(manager, "deleteFile");
+				assertPauses(manager, "cancelBooking");
+			});
+	}
+
+	@Test
+	void misspelledExemptionPauses() {
+		this.contextRunner.withPropertyValues("spring.ai.tools.confirmation.all-except=wether").run(context -> {
+			ToolCallingManager manager = context.getBean(ToolCallingManager.class);
+
+			assertPauses(manager, "weather");
+		});
+	}
+
+	@Test
+	void emptyExemptionsPauseAllTools() {
+		this.contextRunner.withPropertyValues("spring.ai.tools.confirmation.all-except=").run(context -> {
+			ToolCallingManager manager = context.getBean(ToolCallingManager.class);
+
+			assertPauses(manager, "weather");
+			assertPauses(manager, "deleteFile");
+		});
+	}
+
+	@Test
+	void exemptionCannotUngateMarkedOrListedTool() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.tools.confirmation.all-except=bookFlight,deleteFile,weather",
+					"spring.ai.tools.confirmation.tools=deleteFile")
+			.run(context -> {
+				ToolCallingManager manager = context.getBean(ToolCallingManager.class);
+
+				assertPauses(manager, "bookFlight");
+				assertPauses(manager, "deleteFile");
+				assertRuns(manager, "weather");
+			});
+	}
+
+	@Test
 	void policyBeansAddToTheProperties() {
 		this.contextRunner.withUserConfiguration(PolicyBeansConfig.class)
 			.withPropertyValues("spring.ai.tools.confirmation.tools=cancelBooking")
@@ -134,6 +180,7 @@ class ToolCallingAutoConfigurationConfirmationTests {
 				.getConfirmation();
 			assertThat(confirmation.isEnabled()).isTrue();
 			assertThat(confirmation.getTools()).isEmpty();
+			assertThat(confirmation.getAllExcept()).isNull();
 		});
 	}
 
