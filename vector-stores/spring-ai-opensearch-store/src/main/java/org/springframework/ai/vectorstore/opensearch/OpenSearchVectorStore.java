@@ -7,6 +7,7 @@ package org.springframework.ai.vectorstore.opensearch;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,9 @@ import org.jspecify.annotations.Nullable;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.json.JsonpMapper;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch._types.BuiltinScriptLanguage;
+import org.opensearch.client.opensearch._types.InlineScript;
+import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.SortOrder;
 import org.opensearch.client.opensearch._types.mapping.Property;
 import org.opensearch.client.opensearch._types.mapping.TypeMapping;
@@ -31,7 +35,11 @@ import org.opensearch.client.opensearch.core.bulk.BulkResponseItem;
 import org.opensearch.client.opensearch.core.search.Hit;
 import org.opensearch.client.opensearch.indices.CreateIndexRequest;
 import org.opensearch.client.opensearch.indices.CreateIndexResponse;
+import org.opensearch.client.opensearch.indices.GetIndexRequest;
 import org.opensearch.client.opensearch.indices.GetMappingResponse;
+import org.opensearch.client.opensearch.indices.IndexSettings;
+import org.opensearch.client.opensearch.indices.IndexState;
+import org.opensearch.client.opensearch.indices.IndexVersioning;
 import org.opensearch.client.opensearch.indices.get_mapping.IndexMappingRecord;
 import org.opensearch.client.transport.endpoints.BooleanResponse;
 
@@ -50,6 +58,7 @@ import org.springframework.ai.vectorstore.observation.AbstractObservationVectorS
 import org.springframework.ai.vectorstore.observation.VectorStoreObservationContext;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.util.Assert;
+import org.springframework.util.function.SingletonSupplier;
 
 /**
  * OpenSearch-based vector store implementation using OpenSearch's vector search
@@ -187,6 +196,8 @@ public class OpenSearchVectorStore extends AbstractObservationVectorStore implem
 
 	// Cache for vectorDimensions(); only a known size is stored.
 	private volatile int resolvedVectorDimensions = -1;
+
+	private final SingletonSupplier<CosineScoring> cosineScoring = SingletonSupplier.of(this::resolveCosineScoring);
 
 	/**
 	 * Creates a new OpenSearchVectorStore using the builder pattern.
@@ -394,23 +405,73 @@ public class OpenSearchVectorStore extends AbstractObservationVectorStore implem
 	}
 
 	private Query buildExactQuery(float[] embedding, Filter.@Nullable Expression filterExpression) {
-		return Query.of(queryBuilder -> queryBuilder.scriptScore(scriptScoreQueryBuilder -> {
-			scriptScoreQueryBuilder
-				.query(queryBuilder2 -> queryBuilder2.queryString(queryStringQuerybuilder -> queryStringQuerybuilder
-					.query(getOpenSearchQueryString(filterExpression))))
-				.script(scriptBuilder -> scriptBuilder
-					.inline(inlineScriptBuilder -> inlineScriptBuilder.source("knn_score")
-						.lang(langBuilder -> langBuilder.custom("knn"))
-						.params("field", JsonData.of("embedding"))
-						.params("query_value", JsonData.of(toFloatList(embedding)))
-						.params("space_type", JsonData.of(this.similarityFunction))));
-			// https://opensearch.org/docs/latest/search-plugins/knn/knn-score-script
-			// k-NN ensures non-negative scores by adding 1 to cosine similarity,
-			// extending OpenSearch scores to 0-2.
-			// A 0.5 boost normalizes to 0-1.
-			return this.similarityFunction.equals(COSINE_SIMILARITY_FUNCTION) ? scriptScoreQueryBuilder.boost(0.5f)
-					: scriptScoreQueryBuilder;
+		boolean cosine = COSINE_SIMILARITY_FUNCTION.equals(this.similarityFunction);
+		CosineScoring scoring = cosine ? this.cosineScoring.obtain() : CosineScoring.NATIVE;
+		var script = new InlineScript.Builder().params("field", JsonData.of("embedding"))
+			.params("query_value", JsonData.of(toFloatList(embedding)));
+		if (scoring == CosineScoring.SCRIPT) {
+			script.lang(lang -> lang.builtin(BuiltinScriptLanguage.Painless))
+				.source("doc[params.field].size() == 0 ? 0 : "
+						+ "Math.max(0.0, (1.0 + cosineSimilarity(params.query_value, doc[params.field])) * 0.5)");
+		}
+		else {
+			script.source("knn_score")
+				.lang(lang -> lang.custom("knn"))
+				.params("space_type", JsonData.of(this.similarityFunction));
+		}
+		return Query.of(q -> q.scriptScore(score -> {
+			score.query(query -> query.queryString(qs -> qs.query(getOpenSearchQueryString(filterExpression))))
+				.script(s -> s.inline(script.build()));
+			return scoring == CosineScoring.LEGACY ? score.boost(0.5f) : score;
 		}));
+	}
+
+	private CosineScoring resolveCosineScoring() {
+		IndexState state;
+		try {
+			var request = GetIndexRequest.of(r -> r.index(this.index).human(true));
+			state = this.openSearchClient.indices().get(request).get(this.index);
+		}
+		catch (OpenSearchException ex) {
+			if (ex.status() != 403) {
+				throw ex;
+			}
+			logger.debug("Index metadata is unavailable for cosine scoring", ex);
+			return CosineScoring.SCRIPT;
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+		// Aliases resolve to concrete names and can switch to a different index version.
+		if (state == null || state.mappings() == null) {
+			return CosineScoring.SCRIPT;
+		}
+		Property field = state.mappings().properties().get("embedding");
+		if (field == null || !field.isKnnVector()) {
+			return CosineScoring.SCRIPT;
+		}
+		// Only float vectors in indices created from 2.19 onwards use [0, 1] natively.
+		if ("byte".equals(field.knnVector().dataType())) {
+			return CosineScoring.LEGACY;
+		}
+		String created = Optional.ofNullable(state.settings())
+			.map(IndexSettings::index)
+			.map(IndexSettings::version)
+			.map(IndexVersioning::createdString)
+			.orElse(null);
+		if (created == null || !created.matches("\\d+\\.\\d+\\..+")) {
+			return CosineScoring.SCRIPT;
+		}
+		String[] version = created.split("\\.", 3);
+		int major = Integer.parseInt(version[0]);
+		return (major > 2 || (major == 2 && Integer.parseInt(version[1]) >= 19)) ? CosineScoring.NATIVE
+				: CosineScoring.LEGACY;
+	}
+
+	private enum CosineScoring {
+
+		LEGACY, NATIVE, SCRIPT
+
 	}
 
 	private List<Float> toFloatList(float[] array) {
