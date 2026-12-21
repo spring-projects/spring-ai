@@ -89,7 +89,50 @@ class WebMvcStatelessServerTransportTests {
 			.expectStatus()
 			.isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR)
 			.expectBody(String.class)
-			.value(response -> assertThat(response).contains(expectedMessage).doesNotContain(SENSITIVE_DETAIL));
+			.value(response -> assertThat(response).contains(expectedMessage)
+				.doesNotContain(SENSITIVE_DETAIL, "stackTrace", "suppressed"));
+	}
+
+	@Test
+	void invalidMessageErrorResponseDoesNotLeakStackTrace() {
+		McpStatelessServerHandler handler = mock(McpStatelessServerHandler.class);
+		WebMvcStatelessServerTransport transport = WebMvcStatelessServerTransport.builder().build();
+		transport.setMcpHandler(handler);
+
+		WebTestClient client = MockMvcWebTestClient.bindToRouterFunction(transport.getRouterFunction()).build();
+
+		client.post()
+			.uri("/mcp")
+			.contentType(MediaType.APPLICATION_JSON)
+			.accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+			.bodyValue("not json")
+			.exchange()
+			.expectStatus()
+			.isEqualTo(HttpStatus.BAD_REQUEST)
+			.expectBody(String.class)
+			.value(response -> assertThat(response).contains("\"code\":-32600", "Invalid message format")
+				.doesNotContain("stackTrace", "suppressed", "cause"));
+	}
+
+	@Test
+	void jsonRpcResponseMessageErrorResponseDoesNotLeakStackTrace() {
+		McpStatelessServerHandler handler = mock(McpStatelessServerHandler.class);
+		WebMvcStatelessServerTransport transport = WebMvcStatelessServerTransport.builder().build();
+		transport.setMcpHandler(handler);
+
+		WebTestClient client = MockMvcWebTestClient.bindToRouterFunction(transport.getRouterFunction()).build();
+
+		client.post()
+			.uri("/mcp")
+			.contentType(MediaType.APPLICATION_JSON)
+			.accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+			.bodyValue("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}")
+			.exchange()
+			.expectStatus()
+			.isEqualTo(HttpStatus.BAD_REQUEST)
+			.expectBody(String.class)
+			.value(response -> assertThat(response).contains("The server accepts either requests or notifications")
+				.doesNotContain("stackTrace", "suppressed", "cause"));
 	}
 
 }
