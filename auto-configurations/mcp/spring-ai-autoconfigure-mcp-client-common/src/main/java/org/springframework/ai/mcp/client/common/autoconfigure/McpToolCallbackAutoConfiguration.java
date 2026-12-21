@@ -66,12 +66,14 @@ public class McpToolCallbackAutoConfiguration {
 	 * <p>
 	 * These callbacks enable integration with Spring AI's tool execution framework,
 	 * allowing MCP tools to be used as part of AI interactions.
-	 * @param syncClientsToolFilter list of {@link McpToolFilter}s for the sync client to
-	 * filter the discovered tools
+	 * @param syncClientsToolFilter the {@link McpToolFilter} for the sync client to
+	 * filter the discovered tools. Several such beans without a primary one fail the
+	 * startup
 	 * @param syncMcpClients provider of MCP sync clients
 	 * @param mcpToolNamePrefixGenerator the tool name prefix generator
 	 * @param toolContextToMcpMetaConverter the converter of the tool context, used for
-	 * legacy and modern connections alike
+	 * legacy and modern connections alike. Several such beans without a primary one fail
+	 * the startup
 	 * @param modernMcpConnections the connections that speak the modern protocol, whose
 	 * tools the provider returns together with those of the legacy clients
 	 * @param modernToolFilter the filter of the modern connections' tools; required when
@@ -105,12 +107,16 @@ public class McpToolCallbackAutoConfiguration {
 
 		List<McpSyncClient> mcpClients = syncMcpClients.stream().flatMap(List::stream).toList();
 
+		// getIfAvailable, not getIfUnique: several beans without a primary one fail the
+		// startup. Falling back to the default would send every tool context entry.
 		ToolContextToMcpMetaConverter metaConverter = toolContextToMcpMetaConverter
-			.getIfUnique(() -> ToolContextToMcpMetaConverter.defaultConverter());
+			.getIfAvailable(() -> ToolContextToMcpMetaConverter.defaultConverter());
 
 		SyncMcpToolCallbackProvider.Builder builder = SyncMcpToolCallbackProvider.builder()
 			.mcpClients(mcpClients)
-			.toolFilter(syncClientsToolFilter.getIfUnique((() -> (McpSyncClient, tool) -> true)))
+			// getIfAvailable, for the same reason. Falling back to the default would
+			// expose all tools.
+			.toolFilter(syncClientsToolFilter.getIfAvailable((() -> (McpSyncClient, tool) -> true)))
 			.toolNamePrefixGenerator(
 					mcpToolNamePrefixGenerator.getIfUnique(() -> McpToolNamePrefixGenerator.noPrefix()))
 			.toolContextToMcpMetaConverter(metaConverter);
@@ -155,12 +161,14 @@ public class McpToolCallbackAutoConfiguration {
 	/**
 	 * Creates tool callbacks for all configured MCP clients, with the asynchronous client
 	 * type.
-	 * @param asyncClientsToolFilter list of {@link McpToolFilter}s for the async client
-	 * to filter the discovered tools
+	 * @param asyncClientsToolFilter the {@link McpToolFilter} for the async client to
+	 * filter the discovered tools. Several such beans without a primary one fail the
+	 * startup
 	 * @param mcpClientsProvider provider of MCP async clients
 	 * @param toolNamePrefixGenerator the tool name prefix generator
 	 * @param toolContextToMcpMetaConverter the converter of the tool context, used for
-	 * legacy and modern connections alike
+	 * legacy and modern connections alike. Several such beans without a primary one fail
+	 * the startup
 	 * @param modernMcpConnections the connections that speak the modern protocol, whose
 	 * tools the provider returns together with those of the legacy clients
 	 * @param modernToolFilter the filter of the modern connections' tools; required when
@@ -193,11 +201,15 @@ public class McpToolCallbackAutoConfiguration {
 
 		List<McpAsyncClient> mcpClients = mcpClientsProvider.stream().flatMap(List::stream).toList();
 
+		// getIfAvailable, not getIfUnique: several beans without a primary one fail the
+		// startup. Falling back to the default would send every tool context entry.
 		ToolContextToMcpMetaConverter metaConverter = toolContextToMcpMetaConverter
-			.getIfUnique(() -> ToolContextToMcpMetaConverter.defaultConverter());
+			.getIfAvailable(() -> ToolContextToMcpMetaConverter.defaultConverter());
 
 		AsyncMcpToolCallbackProvider.Builder builder = AsyncMcpToolCallbackProvider.builder()
-			.toolFilter(asyncClientsToolFilter.getIfUnique(() -> (McpAsyncClient, tool) -> true))
+			// getIfAvailable, for the same reason. Falling back to the default would
+			// expose all tools.
+			.toolFilter(asyncClientsToolFilter.getIfAvailable(() -> (McpAsyncClient, tool) -> true))
 			.toolNamePrefixGenerator(toolNamePrefixGenerator.getIfUnique(() -> McpToolNamePrefixGenerator.noPrefix()))
 			.toolContextToMcpMetaConverter(metaConverter)
 			.mcpClients(mcpClients);
