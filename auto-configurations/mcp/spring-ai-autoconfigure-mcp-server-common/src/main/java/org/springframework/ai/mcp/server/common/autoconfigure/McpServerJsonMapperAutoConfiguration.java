@@ -5,9 +5,13 @@
 
 package org.springframework.ai.mcp.server.common.autoconfigure;
 
+import java.util.Map;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
+import io.modelcontextprotocol.modern.JsonRpc;
 import io.modelcontextprotocol.spec.McpSchema;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -45,7 +49,7 @@ public class McpServerJsonMapperAutoConfiguration {
 	// in code that doesn't explicitly qualify injection point by name.
 	@Bean(name = "mcpServerJsonMapper", defaultCandidate = false)
 	public JsonMapper mcpServerJsonMapper() {
-		return JsonMapper.builder()
+		JsonMapper.Builder builder = JsonMapper.builder()
 			// Deserialization configuration
 			.enable(DeserializationFeature.ACCEPT_EMPTY_STRING_AS_NULL_OBJECT)
 			// Serialization configuration
@@ -53,8 +57,39 @@ public class McpServerJsonMapperAutoConfiguration {
 			// Register Jackson modules via server loader
 			.addModules(JacksonUtils.instantiateAvailableModules())
 			.changeDefaultPropertyInclusion(
-					incl -> JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL))
-			.build();
+					incl -> JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL));
+		return new McpServerJsonMapper(builder);
+	}
+
+	@SuppressWarnings("serial")
+	private static final class McpServerJsonMapper extends JsonMapper {
+
+		private final JsonMapper requestMapper;
+
+		private McpServerJsonMapper(JsonMapper.Builder builder) {
+			super(builder);
+			this.requestMapper = rebuild()
+				.changeDefaultPropertyInclusion(inclusion -> inclusion.withContentInclusion(JsonInclude.Include.ALWAYS))
+				.build();
+		}
+
+		@Override
+		protected Object _convert(Object fromValue, JavaType toValueType) {
+			// The SDK converts parsed maps through Jackson serialization before
+			// deserializing
+			// the JSON-RPC envelope and then the tool call parameters.
+			boolean requestEnvelope = toValueType.hasRawClass(McpSchema.JSONRPCRequest.class)
+					|| toValueType.hasRawClass(JsonRpc.JSONRPCRequest.class);
+			boolean toolCallEnvelope = requestEnvelope && fromValue instanceof Map<?, ?> request
+					&& McpSchema.METHOD_TOOLS_CALL.equals(request.get("method"));
+			boolean toolCallParameters = toValueType.hasRawClass(McpSchema.CallToolRequest.class)
+					|| toValueType.hasRawClass(io.modelcontextprotocol.modern.McpSchema.CallToolRequest.class);
+			if (toolCallEnvelope || toolCallParameters) {
+				return this.requestMapper.convertValue(fromValue, toValueType);
+			}
+			return super._convert(fromValue, toValueType);
+		}
+
 	}
 
 }
