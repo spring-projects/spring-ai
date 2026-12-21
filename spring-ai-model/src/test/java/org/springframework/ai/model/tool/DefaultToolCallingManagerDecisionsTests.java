@@ -232,6 +232,89 @@ class DefaultToolCallingManagerDecisionsTests {
 	}
 
 	@Test
+	void promptEndingWithTheReplyHoldsItOnceWhenPerToolLimitExceeded() {
+		ToolCallingManager limited = ToolCallingManager.builder().maxCallsPerTool("book_flight", 1).build();
+		AssistantMessage paused = message(toolCall("c1", "book_flight"), toolCall("c2", "book_flight"));
+		UserMessage question = new UserMessage("Book two flights");
+
+		assertThatThrownBy(() -> limited.executeToolCalls(prompt(question, paused), reply(paused),
+				ToolCallDecisions.of(ToolCallDecision.allow("c1"), ToolCallDecision.allow("c2"))))
+			.isInstanceOfSatisfying(ToolCallLimitExceededException.class, ex -> {
+				assertThat(ex.getToolName()).isEqualTo("book_flight");
+				assertThat(ex.getLimit()).isEqualTo(1);
+				assertThat(this.ran).containsExactly("book_flight");
+
+				List<Message> history = ex.getPartialToolExecutionResult().conversationHistory();
+				assertThat(history).hasSize(3);
+				assertThat(history.get(0)).isSameAs(question);
+				assertThat(history.get(1)).isSameAs(paused);
+				ToolResponseMessage responseMessage = (ToolResponseMessage) history.get(2);
+				assertThat(responseMessage.getResponses()).hasSize(2);
+				assertThat(responseMessage.getResponses().get(0).id()).isEqualTo("c1");
+				assertThat(responseMessage.getResponses().get(0).responseData()).isEqualTo("\"booked\"");
+				assertThat(responseMessage.getResponses().get(1).id()).isEqualTo("c2");
+				assertThat(responseMessage.getResponses().get(1).responseData()).contains("limit");
+			});
+	}
+
+	@Test
+	void promptEndingWithTheReplyHoldsItOnceWhenTotalLimitExceeded() {
+		ToolCallingManager limited = ToolCallingManager.builder().maxTotalToolCalls(1).build();
+		UserMessage question = new UserMessage("Check weather and book VX205");
+		AssistantMessage priorReply = message(toolCall("c1", "weather"));
+		ToolResponseMessage priorResponse = ToolResponseMessage.builder()
+			.responses(List.of(new ToolResponseMessage.ToolResponse("c1", "weather", "\"sunny\"")))
+			.build();
+		AssistantMessage paused = message(toolCall("c2", "book_flight"));
+
+		assertThatThrownBy(() -> limited.executeToolCalls(prompt(question, priorReply, priorResponse, paused),
+				reply(paused), ToolCallDecisions.of(ToolCallDecision.allow("c2"))))
+			.isInstanceOfSatisfying(ToolCallLimitExceededException.class, ex -> {
+				assertThat(ex.getToolName()).isNull();
+				assertThat(ex.getLimit()).isEqualTo(1);
+				assertThat(this.ran).isEmpty();
+
+				List<Message> history = ex.getPartialToolExecutionResult().conversationHistory();
+				assertThat(history).hasSize(5);
+				assertThat(history.get(0)).isSameAs(question);
+				assertThat(history.get(1)).isSameAs(priorReply);
+				assertThat(history.get(2)).isSameAs(priorResponse);
+				assertThat(history.get(3)).isSameAs(paused);
+				ToolResponseMessage responseMessage = (ToolResponseMessage) history.get(4);
+				assertThat(responseMessage.getResponses()).singleElement().satisfies(response -> {
+					assertThat(response.id()).isEqualTo("c2");
+					assertThat(response.responseData()).contains("limit");
+				});
+			});
+	}
+
+	@Test
+	void promptWithoutTheReplyIncludesItOnceWhenLimitExceeded() {
+		ToolCallingManager limited = ToolCallingManager.builder().maxCallsPerTool("book_flight", 1).build();
+		AssistantMessage paused = message(toolCall("c1", "book_flight"), toolCall("c2", "book_flight"));
+		UserMessage question = new UserMessage("Book two flights");
+
+		assertThatThrownBy(() -> limited.executeToolCalls(prompt(question), reply(paused),
+				ToolCallDecisions.of(ToolCallDecision.allow("c1"), ToolCallDecision.allow("c2"))))
+			.isInstanceOfSatisfying(ToolCallLimitExceededException.class, ex -> {
+				assertThat(ex.getToolName()).isEqualTo("book_flight");
+				assertThat(ex.getLimit()).isEqualTo(1);
+				assertThat(this.ran).containsExactly("book_flight");
+
+				List<Message> history = ex.getPartialToolExecutionResult().conversationHistory();
+				assertThat(history).hasSize(3);
+				assertThat(history.get(0)).isSameAs(question);
+				assertThat(history.get(1)).isSameAs(paused);
+				ToolResponseMessage responseMessage = (ToolResponseMessage) history.get(2);
+				assertThat(responseMessage.getResponses()).hasSize(2);
+				assertThat(responseMessage.getResponses().get(0).id()).isEqualTo("c1");
+				assertThat(responseMessage.getResponses().get(0).responseData()).isEqualTo("\"booked\"");
+				assertThat(responseMessage.getResponses().get(1).id()).isEqualTo("c2");
+				assertThat(responseMessage.getResponses().get(1).responseData()).contains("limit");
+			});
+	}
+
+	@Test
 	void denyMessageIsNeverBlank() {
 		assertThatThrownBy(() -> ToolCallDecision.deny("c1", " ")).isInstanceOf(IllegalArgumentException.class);
 		assertThat(ToolCallDecision.deny("c1").denyMessage()).isEqualTo(ToolCallDecision.DEFAULT_DENY_MESSAGE);
