@@ -15,6 +15,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import reactor.core.publisher.Flux;
@@ -24,6 +27,8 @@ import org.springframework.ai.chat.client.advisor.api.AdvisorChain;
 import org.springframework.ai.chat.client.advisor.api.BaseAdvisor;
 import org.springframework.ai.chat.client.advisor.api.ToolAdvisor;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -111,6 +116,38 @@ class ToolCallingAdvisorAutoRegistrationTests {
 	private static ChatResponse chatResponse(AssistantMessage msg) {
 		ChatResponseMetadata meta = ChatResponseMetadata.builder().id("").model("").build();
 		return ChatResponse.builder().generations(List.of(new Generation(msg))).metadata(meta).build();
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void explicitAdvisorPreservesSystemMessagesAcrossToolRounds(boolean streaming) {
+		var client = ChatClient.builder(this.chatModel)
+			.defaultSystem("Weather assistant")
+			.defaultAdvisors(ToolCallingAdvisor.builder().disableInternalConversationHistory().build())
+			.build();
+		var context = new SystemMessage("Location: Paris");
+		var request = client.prompt().messages(context).user("Weather?").tools(this.weatherTool);
+		ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
+		if (streaming) {
+			stubTwoStreamCallCycle();
+			request.stream().content().collectList().block();
+			verify(this.chatModel, times(2)).stream(prompts.capture());
+		}
+		else {
+			stubTwoCallCycle();
+			request.call().content();
+			verify(this.chatModel, times(2)).call(prompts.capture());
+		}
+
+		var first = prompts.getAllValues().get(0);
+		var next = prompts.getAllValues().get(1);
+		assertThat(first.getSystemMessages()).containsExactly(new SystemMessage("Weather assistant"), context);
+		assertThat(next.getInstructions()).satisfiesExactly(
+				message -> assertThat(message).isEqualTo(first.getSystemMessage()),
+				message -> assertThat(message).isEqualTo(context),
+				message -> assertThat(message).isInstanceOfSatisfying(ToolResponseMessage.class,
+						result -> assertThat(result.getResponses()).extracting(ToolResponseMessage.ToolResponse::id)
+							.containsExactly("call-1")));
 	}
 
 	// -------------------------------------------------------------------------
