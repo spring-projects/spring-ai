@@ -63,6 +63,12 @@ public class MessageAggregator {
 	public Flux<ChatResponse> aggregate(Flux<ChatResponse> fluxChatResponse,
 			Consumer<ChatResponse> onAggregationComplete) {
 
+		return Flux.defer(() -> aggregateSubscription(fluxChatResponse, onAggregationComplete));
+	}
+
+	private Flux<ChatResponse> aggregateSubscription(Flux<ChatResponse> fluxChatResponse,
+			Consumer<ChatResponse> onAggregationComplete) {
+
 		// Assistant Message
 		AtomicReference<StringBuilder> messageTextContentRef = new AtomicReference<>(new StringBuilder());
 		// Deprecated "isThought" routing of unindexed text chunks, kept for one release.
