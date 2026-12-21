@@ -124,7 +124,8 @@ See xref:tools/tool-calling-advisor.adoc[ToolCallingAdvisor] for its options and
 [[structured-output-validation-advisor]]
 === `StructuredOutputValidationAdvisor`
 
-`StructuredOutputValidationAdvisor` validates the answer against a JSON schema, and asks again when it does not match.
+`StructuredOutputValidationAdvisor` validates the answer against a JSON schema and can retry blocking calls when the answer does not match.
+For streams, it validates the aggregated output before signaling completion.
 
 * It derives the schema from a type, with `outputType(...)`, or takes a schema, with `outputJsonSchema(...)`.
 The two options exclude each other.
