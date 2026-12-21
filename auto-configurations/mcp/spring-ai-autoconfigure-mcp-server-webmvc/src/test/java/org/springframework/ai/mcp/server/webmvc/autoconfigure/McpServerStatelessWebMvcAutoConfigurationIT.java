@@ -16,26 +16,36 @@
 
 package org.springframework.ai.mcp.server.webmvc.autoconfigure;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
+import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.Tool;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.mcp.customizer.McpServerCustomizer;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerJsonMapperAutoConfiguration;
+import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStatelessAutoConfiguration;
 import org.springframework.ai.mcp.server.webmvc.transport.WebMvcStatelessServerTransport;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.servlet.function.RouterFunction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class McpServerStatelessWebMvcAutoConfigurationIT {
 
@@ -201,6 +211,52 @@ class McpServerStatelessWebMvcAutoConfigurationIT {
 		this.contextRunner.withUserConfiguration(OrderedCustomizersConfiguration.class)
 			.run(context -> assertThat(context.getBean("customizerInvocations", List.class)).containsExactly("first",
 					"second"));
+	}
+
+	@Test
+	void toolCallPreservesExplicitNullArgumentsAndResponse() {
+		this.contextRunner.withConfiguration(AutoConfigurations.of(McpServerStatelessAutoConfiguration.class))
+			.withUserConfiguration(PatchToolConfiguration.class)
+			.run(context -> {
+				var transport = context.getBean(WebMvcStatelessServerTransport.class);
+				var response = MockMvcBuilders.routerFunctions(transport.getRouterFunction())
+					.build()
+					.perform(post("/mcp").contentType(MediaType.APPLICATION_JSON)
+						.accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+						.content("""
+								{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+									"name":"patch","arguments":{"body":{"has_batteries":false,"battery":null}}}}
+								"""))
+					.andExpect(status().isOk())
+					.andReturn()
+					.getResponse()
+					.getContentAsString();
+				var result = JsonMapper.shared().readTree(response).path("result");
+				assertThat(result.path("structuredContent")).isEqualTo(JsonMapper.shared().readTree("""
+						{"retainedFalse":true,"retainedNull":true,"retainedAbsence":true,"responseNull":null}
+						"""));
+			});
+	}
+
+	@Configuration
+	static class PatchToolConfiguration {
+
+		@Bean
+		List<SyncToolSpecification> patchTool() {
+			return List.of(SyncToolSpecification.builder()
+				.tool(Tool.builder("patch", Map.of("type", "object")).build())
+				.callHandler((exchange, request) -> {
+					var body = (Map<?, ?>) request.arguments().get("body");
+					var result = new LinkedHashMap<String, Object>();
+					result.put("retainedFalse", Boolean.FALSE.equals(body.get("has_batteries")));
+					result.put("retainedNull", body.containsKey("battery") && body.get("battery") == null);
+					result.put("retainedAbsence", !body.containsKey("manufacturer"));
+					result.put("responseNull", null);
+					return CallToolResult.builder().structuredContent(result).build();
+				})
+				.build());
+		}
+
 	}
 
 	@Configuration

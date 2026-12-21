@@ -27,12 +27,15 @@ import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.modern.JsonRpc.JSONRPCRequest;
 import io.modelcontextprotocol.modern.McpSchema;
+import io.modelcontextprotocol.modern.McpSchema.CallToolRequest;
+import io.modelcontextprotocol.modern.McpSchema.CallToolResult;
 import io.modelcontextprotocol.modern.McpSchema.MetaKeys;
 import io.modelcontextprotocol.modern.server.McpAsyncNotifier;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -193,6 +196,41 @@ class McpServerModernWebFluxAutoConfigurationIT {
 			});
 	}
 
+	@Test
+	void modernToolCallPreservesExplicitNullArgumentsAndResponse() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.type=ASYNC")
+			.withConfiguration(AutoConfigurations.of(McpServerAnnotationScannerAutoConfiguration.class,
+					ModernServerSpecificationFactoryAutoConfiguration.class))
+			.withUserConfiguration(AsyncToolsConfiguration.class)
+			.run(context -> {
+				var transport = context.getBean(WebFluxMcpTransport.class);
+				var body = new HashMap<String, Object>();
+				body.put("has_batteries", false);
+				body.put("battery", null);
+
+				String response = WebTestClient.bindToRouterFunction(transport.getRouterFunction())
+					.build()
+					.post()
+					.uri("/mcp")
+					.contentType(MediaType.APPLICATION_JSON)
+					.header("Mcp-Method", McpSchema.METHOD_TOOLS_CALL)
+					.header("MCP-Protocol-Version", McpSchema.LATEST_PROTOCOL_VERSION)
+					.header("Mcp-Name", "patch")
+					.bodyValue(toolsCall("patch", Map.of("body", body), null))
+					.exchange()
+					.expectStatus()
+					.isOk()
+					.expectBody(String.class)
+					.returnResult()
+					.getResponseBody();
+
+				var result = JsonMapper.shared().readTree(response).path("result");
+				assertThat(result.path("structuredContent")).isEqualTo(JsonMapper.shared().readTree("""
+						{"retainedFalse":true,"retainedNull":true,"retainedAbsence":true,"responseNull":null}
+						"""));
+			});
+	}
+
 	private static String toolsCall(String tool, Map<String, Object> arguments, String progressToken) {
 		Map<String, Object> meta = new HashMap<>();
 		meta.put(MetaKeys.PROTOCOL_VERSION, McpSchema.LATEST_PROTOCOL_VERSION);
@@ -228,6 +266,17 @@ class McpServerModernWebFluxAutoConfigurationIT {
 		@McpTool(name = "greet", description = "Greets")
 		public Mono<String> greet(@McpToolParam(description = "name") String name) {
 			return Mono.just("Hello " + name);
+		}
+
+		@McpTool(name = "patch", description = "Inspects merge patch arguments")
+		public Mono<CallToolResult> patch(CallToolRequest request) {
+			var body = (Map<?, ?>) request.arguments().get("body");
+			var result = new HashMap<String, Object>();
+			result.put("retainedFalse", Boolean.FALSE.equals(body.get("has_batteries")));
+			result.put("retainedNull", body.containsKey("battery") && body.get("battery") == null);
+			result.put("retainedAbsence", !body.containsKey("manufacturer"));
+			result.put("responseNull", null);
+			return Mono.just(CallToolResult.builder().structuredContent(result).build());
 		}
 
 		@McpTool(name = "progress", description = "Reports progress")
