@@ -104,7 +104,7 @@ class OpenAiChatModelTests {
 		additionalProperties.put("boolean_field", JsonValue.from(true));
 		additionalProperties.put("list_field", JsonValue.from(List.of("abc", 123)));
 		additionalProperties.put("object_field", JsonValue.from(Map.of("key1", 1, "key2", 2)));
-		additionalProperties.put("null_field", null);
+		additionalProperties.put("null_field", JsonValue.from(null));
 
 		givenChatCompletion(ChatCompletion.builder()
 			.id("gen-1888888888-XYZabc123NewId")
@@ -143,6 +143,8 @@ class OpenAiChatModelTests {
 		assertThat((Object) metadata.get("list_field")).isEqualTo(List.of("abc", 123));
 		assertThat(metadata.<Map<String, Object>>get("object_field")).containsEntry("key1", 1).containsEntry("key2", 2);
 		assertThat(metadata.containsKey("null_field")).isFalse();
+		assertThat(metadata.containsKey("choices")).isFalse();
+		assertThat(metadata.containsKey("usage")).isFalse();
 	}
 
 	@Test
@@ -190,8 +192,8 @@ class OpenAiChatModelTests {
 			assertThat(toolCall.name()).isEqualTo("get_current_weather");
 			assertThat(toolCall.arguments()).isEqualTo("{\"location\":\"Seoul\"}");
 		});
-		assertThat(toolCallProperties(assistantMessage, "call_1")).containsEntry("extra_content",
-				Map.of("google", Map.of("thought_signature", "signature-123")));
+		assertThat(toolCallProperties(assistantMessage, "call_1")).containsOnlyKeys("extra_content")
+			.containsEntry("extra_content", Map.of("google", Map.of("thought_signature", "signature-123")));
 	}
 
 	@Test
@@ -269,8 +271,8 @@ class OpenAiChatModelTests {
 			assertThat(toolCall.name()).isEqualTo("get_current_weather");
 			assertThat(toolCall.arguments()).isEqualTo("{\"location\":\"Seoul\"}");
 		});
-		assertThat(toolCallProperties(assistantMessage, "call_1")).containsEntry("extra_content",
-				Map.of("google", Map.of("thought_signature", "signature-123")));
+		assertThat(toolCallProperties(assistantMessage, "call_1")).containsOnlyKeys("extra_content")
+			.containsEntry("extra_content", Map.of("google", Map.of("thought_signature", "signature-123")));
 	}
 
 	@Test
@@ -410,7 +412,7 @@ class OpenAiChatModelTests {
 		ChatCompletionCreateParams request = chatModel
 			.createRequest(new Prompt(List.<Message>of(assistantMessage), options), false);
 
-		ChatCompletionMessageFunctionToolCall toolCall = request.messages()
+		ChatCompletionMessageFunctionToolCall toolCall = request.messagesOrThrow()
 			.get(0)
 			.asAssistant()
 			.toolCalls()
@@ -418,7 +420,7 @@ class OpenAiChatModelTests {
 			.get(0)
 			.asFunction();
 		@SuppressWarnings("unchecked")
-		Map<String, Object> extraContent = toolCall._additionalProperties().get("extra_content").convert(Map.class);
+		Map<String, Object> extraContent = toolCall._allProperties().get("extra_content").convert(Map.class);
 		assertThat(extraContent).containsEntry("google", Map.of("thought_signature", "signature-123"));
 	}
 
@@ -446,21 +448,19 @@ class OpenAiChatModelTests {
 		ChatCompletionCreateParams request = chatModel
 			.createRequest(new Prompt(List.<Message>of(assistantMessage), options), false);
 
-		List<ChatCompletionMessageToolCall> toolCalls = request.messages()
+		List<ChatCompletionMessageToolCall> toolCalls = request.messagesOrThrow()
 			.get(0)
 			.asAssistant()
 			.toolCalls()
 			.orElseThrow();
 		ChatCompletionMessageFunctionToolCall firstToolCall = toolCalls.get(0).asFunction();
 		ChatCompletionMessageFunctionToolCall secondToolCall = toolCalls.get(1).asFunction();
-		assertThat(firstToolCall.id()).isEqualTo("call_1");
-		assertThat(secondToolCall.id()).isEqualTo("call_2");
+		assertThat(firstToolCall.idOrThrow()).isEqualTo("call_1");
+		assertThat(secondToolCall.idOrThrow()).isEqualTo("call_2");
 		@SuppressWarnings("unchecked")
-		Map<String, Object> firstExtraContent = firstToolCall._additionalProperties()
-			.get("extra_content")
-			.convert(Map.class);
+		Map<String, Object> firstExtraContent = firstToolCall._allProperties().get("extra_content").convert(Map.class);
 		@SuppressWarnings("unchecked")
-		Map<String, Object> secondExtraContent = secondToolCall._additionalProperties()
+		Map<String, Object> secondExtraContent = secondToolCall._allProperties()
 			.get("extra_content")
 			.convert(Map.class);
 		assertThat(firstExtraContent).containsEntry("google", Map.of("thought_signature", "signature-1"));
@@ -587,7 +587,8 @@ class OpenAiChatModelTests {
 		ChatCompletionCreateParams request = chatModel.createRequest(new Prompt("test", options), false);
 		assertThat(request.toolChoice()).isPresent();
 		assertThat(request.toolChoice().get().isNamedToolChoice()).isTrue();
-		assertThat(request.toolChoice().get().asNamedToolChoice().function().name()).isEqualTo("my_function");
+		assertThat(request.toolChoice().get().asNamedToolChoice().functionOrThrow().nameOrThrow())
+			.isEqualTo("my_function");
 	}
 
 	@ParameterizedTest
@@ -821,14 +822,13 @@ class OpenAiChatModelTests {
 
 		ChatCompletionCreateParams request = chatModel.createRequest(prompt, false);
 
-		ChatCompletionAssistantMessageParam assistantParam = request.messages()
+		ChatCompletionAssistantMessageParam assistantParam = request.messagesOrThrow()
 			.stream()
 			.filter(ChatCompletionMessageParam::isAssistant)
 			.map(ChatCompletionMessageParam::asAssistant)
 			.findFirst()
 			.orElseThrow();
-		assertThat(assistantParam._additionalProperties()).containsEntry("reasoning_content",
-				JsonValue.from("25 * 4 = 100."));
+		assertThat(assistantParam._allProperties()).containsEntry("reasoning_content", JsonValue.from("25 * 4 = 100."));
 	}
 
 	@Test
@@ -855,13 +855,13 @@ class OpenAiChatModelTests {
 
 		ChatCompletionCreateParams request = chatModel.createRequest(prompt, false);
 
-		ChatCompletionAssistantMessageParam assistantParam = request.messages()
+		ChatCompletionAssistantMessageParam assistantParam = request.messagesOrThrow()
 			.stream()
 			.filter(ChatCompletionMessageParam::isAssistant)
 			.map(ChatCompletionMessageParam::asAssistant)
 			.findFirst()
 			.orElseThrow();
-		assertThat(assistantParam._additionalProperties()).doesNotContainKey("reasoning_content");
+		assertThat(assistantParam._allProperties()).doesNotContainKey("reasoning_content");
 		// Only the replay is dropped; the assistant turn itself still goes out.
 		assertThat(assistantParam.content().orElseThrow().text()).hasValue("100");
 	}
@@ -929,13 +929,13 @@ class OpenAiChatModelTests {
 				options);
 
 		ChatCompletionAssistantMessageParam assistantParam = chatModel.createRequest(replayPrompt, false)
-			.messages()
+			.messagesOrThrow()
 			.stream()
 			.filter(ChatCompletionMessageParam::isAssistant)
 			.map(ChatCompletionMessageParam::asAssistant)
 			.findFirst()
 			.orElseThrow();
-		assertThat(assistantParam._additionalProperties()).containsEntry("reasoning_content",
+		assertThat(assistantParam._allProperties()).containsEntry("reasoning_content",
 				JsonValue.from("Think step one. Now call the tool. One more thought."));
 	}
 
@@ -1071,13 +1071,13 @@ class OpenAiChatModelTests {
 
 		ChatCompletionCreateParams request = chatModel.createRequest(prompt, false);
 
-		ChatCompletionAssistantMessageParam assistantParam = request.messages()
+		ChatCompletionAssistantMessageParam assistantParam = request.messagesOrThrow()
 			.stream()
 			.filter(ChatCompletionMessageParam::isAssistant)
 			.map(ChatCompletionMessageParam::asAssistant)
 			.findFirst()
 			.orElseThrow();
-		assertThat(assistantParam._additionalProperties()).doesNotContainKey("reasoning_content");
+		assertThat(assistantParam._allProperties()).doesNotContainKey("reasoning_content");
 	}
 
 	@Test
@@ -1117,16 +1117,16 @@ class OpenAiChatModelTests {
 		ChatCompletionCreateParams request = chatModel.createRequest(new Prompt(List.<Message>of(userMessage), options),
 				false);
 
-		List<ChatCompletionContentPart> parts = request.messages()
+		List<ChatCompletionContentPart> parts = request.messagesOrThrow()
 			.get(0)
 			.user()
 			.orElseThrow()
-			.content()
+			.contentOrThrow()
 			.arrayOfContentParts()
 			.orElseThrow();
 		assertThat(parts).hasSize(2);
-		assertThat(parts.get(0).text().orElseThrow().text()).isEqualTo("Summarize the attached document.");
-		ChatCompletionContentPart.File.FileObject file = parts.get(1).file().orElseThrow().file();
+		assertThat(parts.get(0).text().orElseThrow().textOrThrow()).isEqualTo("Summarize the attached document.");
+		ChatCompletionContentPart.File.FileObject file = parts.get(1).file().orElseThrow().fileOrThrow();
 		assertThat(file.filename()).contains("sample.pdf");
 		assertThat(file.fileData()).contains("data:application/pdf;base64,JVBERi0xLjc=");
 	}
@@ -1152,17 +1152,17 @@ class OpenAiChatModelTests {
 		ChatCompletionCreateParams request = chatModel.createRequest(new Prompt(List.<Message>of(userMessage), options),
 				false);
 
-		ChatCompletionContentPart.File.FileObject file = request.messages()
+		ChatCompletionContentPart.File.FileObject file = request.messagesOrThrow()
 			.get(0)
 			.user()
 			.orElseThrow()
-			.content()
+			.contentOrThrow()
 			.arrayOfContentParts()
 			.orElseThrow()
 			.get(1)
 			.file()
 			.orElseThrow()
-			.file();
+			.fileOrThrow();
 		assertThat(file.fileData()).contains("data:application/pdf;base64,JVBERi0xLjc=");
 	}
 
@@ -1284,7 +1284,7 @@ class OpenAiChatModelTests {
 			ChatCompletionCreateParams request = chatModel.createRequest(new Prompt("test", options), false);
 
 			assertThat(request.audio()).isPresent();
-			assertThat(request.audio().get().voice().string().get().equals("shimmer"));
+			assertThat(request.audio().get().voiceOrThrow().string().get().equals("shimmer"));
 		}
 		finally {
 			Locale.setDefault(original);
@@ -1346,12 +1346,12 @@ class OpenAiChatModelTests {
 		assertThat(tools).hasSize(1);
 
 		ChatCompletionFunctionTool functionTool = tools.get(0).function().orElseThrow();
-		FunctionDefinition functionDef = functionTool.function();
+		FunctionDefinition functionDef = functionTool.functionOrThrow();
 
 		assertThat(functionDef.strict()).contains(false);
 
 		FunctionParameters parameters = functionDef.parameters().orElseThrow();
-		assertThat(parameters._additionalProperties()).doesNotContainKey("strict");
+		assertThat(parameters._allProperties()).doesNotContainKey("strict");
 	}
 
 	@Test
@@ -1383,7 +1383,7 @@ class OpenAiChatModelTests {
 		assertThat(tools).hasSize(1);
 
 		ChatCompletionFunctionTool functionTool = tools.get(0).function().orElseThrow();
-		FunctionDefinition functionDef = functionTool.function();
+		FunctionDefinition functionDef = functionTool.functionOrThrow();
 
 		// Verify that prompt-level option overrides the false default
 		assertThat(functionDef.strict()).contains(true);
@@ -1414,10 +1414,15 @@ class OpenAiChatModelTests {
 
 		ChatCompletionCreateParams request = chatModel.createRequest(new Prompt("test", options), false);
 
-		FunctionDefinition functionDef = request.tools().orElseThrow().get(0).function().orElseThrow().function();
+		FunctionDefinition functionDef = request.tools()
+			.orElseThrow()
+			.get(0)
+			.function()
+			.orElseThrow()
+			.functionOrThrow();
 		assertThat(functionDef.strict()).contains(true);
 
-		Map<String, JsonValue> additionalProperties = functionDef.parameters().orElseThrow()._additionalProperties();
+		Map<String, JsonValue> additionalProperties = functionDef.parameters().orElseThrow()._allProperties();
 
 		@SuppressWarnings("unchecked")
 		Map<String, Object> properties = additionalProperties.get("properties").convert(Map.class);
@@ -1485,8 +1490,13 @@ class OpenAiChatModelTests {
 
 		ChatCompletionCreateParams request = chatModel.createRequest(new Prompt("test", options), false);
 
-		FunctionDefinition functionDef = request.tools().orElseThrow().get(0).function().orElseThrow().function();
-		Map<String, JsonValue> parameters = functionDef.parameters().orElseThrow()._additionalProperties();
+		FunctionDefinition functionDef = request.tools()
+			.orElseThrow()
+			.get(0)
+			.function()
+			.orElseThrow()
+			.functionOrThrow();
+		Map<String, JsonValue> parameters = functionDef.parameters().orElseThrow()._allProperties();
 
 		assertThat(parameters.get("additionalProperties").convert(Boolean.class)).isFalse();
 
@@ -1534,8 +1544,13 @@ class OpenAiChatModelTests {
 
 		ChatCompletionCreateParams request = chatModel.createRequest(new Prompt("test", options), false);
 
-		FunctionDefinition functionDef = request.tools().orElseThrow().get(0).function().orElseThrow().function();
-		Map<String, JsonValue> parameters = functionDef.parameters().orElseThrow()._additionalProperties();
+		FunctionDefinition functionDef = request.tools()
+			.orElseThrow()
+			.get(0)
+			.function()
+			.orElseThrow()
+			.functionOrThrow();
+		Map<String, JsonValue> parameters = functionDef.parameters().orElseThrow()._allProperties();
 
 		@SuppressWarnings("unchecked")
 		Map<String, Object> explicitAdditionalProperties = parameters.get("additionalProperties").convert(Map.class);
@@ -1564,8 +1579,13 @@ class OpenAiChatModelTests {
 
 		ChatCompletionCreateParams request = chatModel.createRequest(new Prompt("test", options), false);
 
-		FunctionDefinition functionDef = request.tools().orElseThrow().get(0).function().orElseThrow().function();
-		Map<String, JsonValue> parameters = functionDef.parameters().orElseThrow()._additionalProperties();
+		FunctionDefinition functionDef = request.tools()
+			.orElseThrow()
+			.get(0)
+			.function()
+			.orElseThrow()
+			.functionOrThrow();
+		Map<String, JsonValue> parameters = functionDef.parameters().orElseThrow()._allProperties();
 
 		assertThat(parameters).doesNotContainKey("additionalProperties");
 	}
@@ -1599,7 +1619,7 @@ class OpenAiChatModelTests {
 		assertThat(tools).hasSize(1);
 
 		ChatCompletionFunctionTool functionTool = tools.get(0).function().orElseThrow();
-		FunctionDefinition functionDef = functionTool.function();
+		FunctionDefinition functionDef = functionTool.functionOrThrow();
 
 		// Verify that prompt-level option overrides model default to false
 		assertThat(functionDef.strict()).contains(false);
@@ -1639,7 +1659,7 @@ class OpenAiChatModelTests {
 			.get(0)
 			.function()
 			.orElseThrow()
-			.function();
+			.functionOrThrow();
 
 		// Extract tool evaluations for Request B
 		com.openai.models.FunctionDefinition functionDefB = requestB.tools()
@@ -1647,7 +1667,7 @@ class OpenAiChatModelTests {
 			.get(0)
 			.function()
 			.orElseThrow()
-			.function();
+			.functionOrThrow();
 
 		// Verify isolation across execution payloads
 		assertThat(functionDefA.strict()).contains(false);
@@ -1678,7 +1698,7 @@ class OpenAiChatModelTests {
 
 		assertThat(request.responseFormat()).isPresent();
 		assertThat(request.responseFormat().get().isJsonSchema()).isTrue();
-		assertThat(request.responseFormat().get().jsonSchema().get().jsonSchema().strict()).contains(true);
+		assertThat(request.responseFormat().get().jsonSchema().get().jsonSchemaOrThrow().strict()).contains(true);
 	}
 
 	@Test
@@ -1705,7 +1725,7 @@ class OpenAiChatModelTests {
 
 		assertThat(request.responseFormat()).isPresent();
 		assertThat(request.responseFormat().get().isJsonSchema()).isTrue();
-		assertThat(request.responseFormat().get().jsonSchema().get().jsonSchema().strict()).contains(false);
+		assertThat(request.responseFormat().get().jsonSchema().get().jsonSchemaOrThrow().strict()).contains(false);
 	}
 
 	@Test

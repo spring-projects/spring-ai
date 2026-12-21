@@ -77,8 +77,9 @@ class ResponsesStreamAssemblerTests {
 	void noChunkPutsAnythingOnItsAssistantMessagesMetadata() {
 		Response response = ResponsesTestFixtures.response("text-with-reasoning-summary.json");
 		List<ResponseStreamEvent> events = List.of(created("text-with-reasoning-summary.json"),
-				reasoningDelta("Report it.", 0), itemDone(response.output().get(0), 0), textDelta("It is 18 ", 1),
-				refusalDelta("no"), itemDone(response.output().get(1), 1), completed(response));
+				reasoningDelta("Report it.", 0), itemDone(response.outputOrThrow().get(0), 0),
+				textDelta("It is 18 ", 1), refusalDelta("no"), itemDone(response.outputOrThrow().get(1), 1),
+				completed(response));
 
 		List<ChatResponse> chunks = events.stream().flatMap(event -> this.assembler.apply(event).stream()).toList();
 
@@ -178,11 +179,12 @@ class ResponsesStreamAssemblerTests {
 				reasoningDelta("", 0, 0), reasoningDelta("**Reading the question**\nThe user wants ", 0, 1),
 				reasoningDelta("the temperature in Paris.", 0, 1),
 				reasoningDelta("**Checking the tool**\nThe tool reported 18 degrees.", 0, 2),
-				itemDone(response.output().get(0), 0), reasoningDelta("", 1, 0), itemDone(response.output().get(1), 1),
+				itemDone(response.outputOrThrow().get(0), 0), reasoningDelta("", 1, 0),
+				itemDone(response.outputOrThrow().get(1), 1),
 				reasoningDelta("**Answering**\nReport the temperature.", 2, 0), reasoningDelta("**Wording**\n", 2, 1),
 				reasoningDelta("Keep it to one sentence.", 2, 1), reasoningDelta("", 2, 2),
-				itemDone(response.output().get(2), 2), textDelta("It is 18 degrees in Paris.", 3),
-				itemDone(response.output().get(3), 3), completed(response));
+				itemDone(response.outputOrThrow().get(2), 2), textDelta("It is 18 degrees in Paris.", 3),
+				itemDone(response.outputOrThrow().get(3), 3), completed(response));
 
 		assertSameSummariesAsTheNonStreamedResponse(aggregate(events), response);
 	}
@@ -195,8 +197,9 @@ class ResponsesStreamAssemblerTests {
 	void summaryEntriesThatNeverStreamedComeFromTheCompletedItems() {
 		Response response = ResponsesTestFixtures.response("reasoning-with-summary-entries.json");
 		List<ResponseStreamEvent> events = List.of(created("reasoning-with-summary-entries.json"),
-				itemDone(response.output().get(0), 0), itemDone(response.output().get(1), 1),
-				itemDone(response.output().get(2), 2), itemDone(response.output().get(3), 3), completed(response));
+				itemDone(response.outputOrThrow().get(0), 0), itemDone(response.outputOrThrow().get(1), 1),
+				itemDone(response.outputOrThrow().get(2), 2), itemDone(response.outputOrThrow().get(3), 3),
+				completed(response));
 
 		assertSameSummariesAsTheNonStreamedResponse(aggregate(events), response);
 	}
@@ -222,7 +225,7 @@ class ResponsesStreamAssemblerTests {
 		this.assembler.apply(created("reasoning-with-function-call.json"));
 		Response response = ResponsesTestFixtures.response("reasoning-with-function-call.json");
 
-		List<ChatResponse> chunks = this.assembler.apply(itemDone(response.output().get(0), 0));
+		List<ChatResponse> chunks = this.assembler.apply(itemDone(response.outputOrThrow().get(0), 0));
 
 		assertThat(chunks).singleElement().satisfies(chunk -> {
 			ReasoningPart part = (ReasoningPart) chunk.getResult().getOutput().getParts().get(0);
@@ -237,7 +240,7 @@ class ResponsesStreamAssemblerTests {
 		this.assembler.apply(created("reasoning-with-function-call.json"));
 		Response response = ResponsesTestFixtures.response("reasoning-with-function-call.json");
 
-		List<ChatResponse> chunks = this.assembler.apply(itemDone(response.output().get(1), 1));
+		List<ChatResponse> chunks = this.assembler.apply(itemDone(response.outputOrThrow().get(1), 1));
 
 		assertThat(chunks).singleElement().satisfies(chunk -> {
 			AssistantMessage message = chunk.getResult().getOutput();
@@ -253,7 +256,7 @@ class ResponsesStreamAssemblerTests {
 	@Test
 	void functionCallArgumentsStreamAsPartialToolCallPartsBeforeTheCompleteCall() {
 		Response response = ResponsesTestFixtures.response("reasoning-with-function-call.json");
-		ResponseOutputItem completed = response.output().get(1);
+		ResponseOutputItem completed = response.outputOrThrow().get(1);
 		ResponseOutputItem added = ResponseOutputItem
 			.ofFunctionCall(completed.asFunctionCall().toBuilder().arguments("").build());
 		this.assembler.apply(created("reasoning-with-function-call.json"));
@@ -284,7 +287,7 @@ class ResponsesStreamAssemblerTests {
 	void hostedToolItemsBecomeUnknownPartsAndNeverToolCalls() {
 		Response response = ResponsesTestFixtures.response("web-search-then-message.json");
 
-		List<ChatResponse> chunks = this.assembler.apply(itemDone(response.output().get(0), 0));
+		List<ChatResponse> chunks = this.assembler.apply(itemDone(response.outputOrThrow().get(0), 0));
 
 		assertThat(chunks).singleElement().satisfies(chunk -> {
 			AssistantMessage message = chunk.getResult().getOutput();
@@ -300,8 +303,8 @@ class ResponsesStreamAssemblerTests {
 	void theTerminalChunkCarriesTheUsageAndFinishReasonButNoTextOrToolCalls() {
 		this.assembler.apply(created("reasoning-with-function-call.json"));
 		Response response = ResponsesTestFixtures.response("reasoning-with-function-call.json");
-		this.assembler.apply(itemDone(response.output().get(0), 0));
-		this.assembler.apply(itemDone(response.output().get(1), 1));
+		this.assembler.apply(itemDone(response.outputOrThrow().get(0), 0));
+		this.assembler.apply(itemDone(response.outputOrThrow().get(1), 1));
 
 		List<ChatResponse> chunks = this.assembler.apply(completed(response));
 
@@ -348,8 +351,8 @@ class ResponsesStreamAssemblerTests {
 	void theTerminalChunkFallsBackToTheStreamedTranscriptConsistently() {
 		Response response = ResponsesTestFixtures.response("reasoning-with-function-call.json");
 		this.assembler.apply(created("reasoning-with-function-call.json"));
-		this.assembler.apply(itemDone(response.output().get(0), 0));
-		this.assembler.apply(itemDone(response.output().get(1), 1));
+		this.assembler.apply(itemDone(response.outputOrThrow().get(0), 0));
+		this.assembler.apply(itemDone(response.outputOrThrow().get(1), 1));
 
 		List<ChatResponse> chunks = this.assembler.apply(completed(response.toBuilder().output(List.of()).build()));
 
@@ -399,8 +402,8 @@ class ResponsesStreamAssemblerTests {
 	void aggregationYieldsOneMessageWhosePartsAreTheTranscript() {
 		Response response = ResponsesTestFixtures.response("reasoning-with-function-call.json");
 		List<ResponseStreamEvent> events = List.of(created("reasoning-with-function-call.json"),
-				reasoningDelta("Call the weather tool", 0), itemDone(response.output().get(0), 0),
-				itemDone(response.output().get(1), 1), completed(response));
+				reasoningDelta("Call the weather tool", 0), itemDone(response.outputOrThrow().get(0), 0),
+				itemDone(response.outputOrThrow().get(1), 1), completed(response));
 
 		ChatResponse aggregated = aggregate(events);
 		AssistantMessage message = aggregated.getResult().getOutput();
@@ -429,9 +432,9 @@ class ResponsesStreamAssemblerTests {
 	void aggregatedTextIsNotDoubledByTheCompletingMessageItem() {
 		Response response = ResponsesTestFixtures.response("text-with-reasoning-summary.json");
 		List<ResponseStreamEvent> events = List.of(created("text-with-reasoning-summary.json"),
-				reasoningDelta("Report the temperature the tool returned.", 0), itemDone(response.output().get(0), 0),
-				textDelta("It is 18 ", 1), textDelta("degrees in Paris.", 1), itemDone(response.output().get(1), 1),
-				completed(response));
+				reasoningDelta("Report the temperature the tool returned.", 0),
+				itemDone(response.outputOrThrow().get(0), 0), textDelta("It is 18 ", 1),
+				textDelta("degrees in Paris.", 1), itemDone(response.outputOrThrow().get(1), 1), completed(response));
 
 		AssistantMessage message = aggregate(events).getResult().getOutput();
 
@@ -451,7 +454,7 @@ class ResponsesStreamAssemblerTests {
 	void aggregatedTextComesFromTheCompletingItemWhenNoTextDeltaArrived() {
 		Response response = ResponsesTestFixtures.response("text-with-reasoning-summary.json");
 		List<ResponseStreamEvent> events = List.of(created("text-with-reasoning-summary.json"),
-				itemDone(response.output().get(1), 1), completed(response));
+				itemDone(response.outputOrThrow().get(1), 1), completed(response));
 
 		assertThat(aggregate(events).getResult().getOutput().getText()).isEqualTo("It is 18 degrees in Paris.");
 	}
