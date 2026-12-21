@@ -568,6 +568,59 @@ class DefaultToolCallingManagerTests {
 	}
 
 	@Test
+	void totalLimitErrorAfterDirectResultGoesBackToModel() {
+		ToolCallingManager manager = DefaultToolCallingManager.builder()
+			.maxTotalToolCalls(1)
+			.onLimitExceeded(ToolCallLimitBehavior.RETURN_ERROR_RESPONSE)
+			.build();
+		Prompt prompt = new Prompt("Hello",
+				ToolCallingChatOptions.builder()
+					.toolCallbacks(new TestToolCallback("toolA", true), new TestToolCallback("toolB"))
+					.build());
+		AssistantMessage reply = AssistantMessage.builder()
+			.toolCalls(List.of(new AssistantMessage.ToolCall("1", "function", "toolA", "{}"),
+					new AssistantMessage.ToolCall("2", "function", "toolB", "{}")))
+			.build();
+
+		ToolExecutionResult result = manager.executeToolCalls(prompt, new ChatResponse(List.of(new Generation(reply))));
+
+		ToolResponseMessage message = (ToolResponseMessage) result.conversationHistory()
+			.get(result.conversationHistory().size() - 1);
+		assertThat(message.getResponses()).hasSize(2);
+		assertThat(message.getResponses().get(0).responseData()).isEqualTo("Mission accomplished!");
+		assertThat(message.getResponses().get(1).responseData()).contains("limit");
+		assertThat(result.returnDirect()).isFalse();
+	}
+
+	@Test
+	void perToolLimitErrorGoesBackToModelEvenWhenNextToolReturnsDirectly() {
+		ToolCallingManager manager = DefaultToolCallingManager.builder()
+			.maxCallsPerTool("toolA", 1)
+			.onLimitExceeded(ToolCallLimitBehavior.RETURN_ERROR_RESPONSE)
+			.build();
+		ToolResponseMessage prior = ToolResponseMessage.builder()
+			.responses(List.of(new ToolResponse("prior", "toolA", "done")))
+			.build();
+		Prompt prompt = new Prompt(List.of(new UserMessage("Hello"), prior),
+				ToolCallingChatOptions.builder()
+					.toolCallbacks(new TestToolCallback("toolA", true), new TestToolCallback("toolB", true))
+					.build());
+		AssistantMessage reply = AssistantMessage.builder()
+			.toolCalls(List.of(new AssistantMessage.ToolCall("1", "function", "toolA", "{}"),
+					new AssistantMessage.ToolCall("2", "function", "toolB", "{}")))
+			.build();
+
+		ToolExecutionResult result = manager.executeToolCalls(prompt, new ChatResponse(List.of(new Generation(reply))));
+
+		ToolResponseMessage message = (ToolResponseMessage) result.conversationHistory()
+			.get(result.conversationHistory().size() - 1);
+		assertThat(message.getResponses()).hasSize(2);
+		assertThat(message.getResponses().get(0).responseData()).contains("limit");
+		assertThat(message.getResponses().get(1).responseData()).isEqualTo("Mission accomplished!");
+		assertThat(result.returnDirect()).isFalse();
+	}
+
+	@Test
 	void whenToolExcludedFromLimitThenNotCounted() {
 		ToolCallback toolCallback = new TestToolCallback("toolA");
 		ToolCallbackResolver toolCallbackResolver = new StaticToolCallbackResolver(List.of(toolCallback));
