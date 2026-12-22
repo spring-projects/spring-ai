@@ -35,6 +35,7 @@ import org.springframework.ai.chat.observation.ChatModelObservationDocumentation
 import org.springframework.ai.chat.observation.DefaultChatModelObservationConvention;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.observation.ObservationTermination;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.observation.conventions.AiProvider;
 import org.springframework.ai.openai.AbstractOpenAiOptions;
@@ -184,11 +185,11 @@ public final class OpenAiResponsesChatModel implements ChatModel {
 			ResponsesStreamAssembler assembler = new ResponsesStreamAssembler();
 			Flux<ChatResponse> chatResponses = events.concatMapIterable(assembler::apply);
 
-			Flux<ChatResponse> observedResponses = chatResponses.doOnError(observation::error)
-				.doFinally(signal -> observation.stop())
+			Flux<ChatResponse> observedResponses = chatResponses
 				.contextWrite(ctx -> ctx.put(ObservationThreadLocalAccessor.KEY, observation));
 
-			return new MessageAggregator().aggregate(observedResponses, observationContext::setResponse);
+			return new MessageAggregator().aggregate(observedResponses, observationContext::setResponse)
+				.transform(ObservationTermination.stopOnTermination(observation));
 		});
 	}
 
