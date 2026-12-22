@@ -61,6 +61,7 @@ import com.openai.models.chat.completions.ChatCompletionToolMessageParam;
 import com.openai.models.chat.completions.ChatCompletionUserMessageParam;
 import com.openai.models.completions.CompletionUsage;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tag;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.observation.contextpropagation.ObservationThreadLocalAccessor;
@@ -2183,7 +2184,7 @@ public final class OpenAiChatModel implements ChatModel {
 									AbstractOpenAiOptions.DEFAULT_TIMEOUT),
 							resolvedOptions.getMaxRetries(), resolvedOptions.getProxy(),
 							resolvedOptions.getCustomHeaders(), resolvedObservationRegistry, this.meterRegistry,
-							this.httpClientCustomizers));
+							this.httpClientCustomizers, List.of(Tag.of("spring.ai.model", "chat"))));
 
 			OpenAIClientAsync resolvedClientAsync = Objects.requireNonNullElseGet(this.openAiClientAsync,
 					() -> OpenAiSetup.setupAsyncClient(resolvedOptions.getBaseUrl(), resolvedOptions.getApiKey(),
@@ -2195,7 +2196,7 @@ public final class OpenAiChatModel implements ChatModel {
 									AbstractOpenAiOptions.DEFAULT_TIMEOUT),
 							resolvedOptions.getMaxRetries(), resolvedOptions.getProxy(),
 							resolvedOptions.getCustomHeaders(), resolvedObservationRegistry, this.meterRegistry,
-							this.httpClientCustomizers));
+							this.httpClientCustomizers, List.of(Tag.of("spring.ai.model", "chat"))));
 
 			ToolCallingManager resolvedToolCallingManager = Objects.requireNonNullElse(this.toolCallingManager,
 					ToolCallingManager.builder().observationRegistry(resolvedObservationRegistry).build());

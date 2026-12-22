@@ -9,6 +9,7 @@ import java.util.List;
 
 import com.openai.client.OpenAIClient;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tag;
 import io.micrometer.observation.ObservationRegistry;
 
 import org.springframework.ai.model.SpringAIModelProperties;
@@ -77,7 +78,7 @@ public class OpenAiModerationAutoConfiguration {
 				commonProperties.isMicrosoftFoundry(), commonProperties.isGitHubModels(), commonProperties.getModel(),
 				commonProperties.getTimeout(), commonProperties.getMaxRetries(), commonProperties.getProxy(),
 				commonProperties.getCustomHeaders(), observationRegistry.getIfUnique(() -> ObservationRegistry.NOOP),
-				meterRegistryToUse, httpClientCustomizers);
+				meterRegistryToUse, httpClientCustomizers, List.of(Tag.of("spring.ai.model", "moderation")));
 	}
 
 }

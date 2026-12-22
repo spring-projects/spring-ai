@@ -10,6 +10,7 @@ import java.util.List;
 import com.openai.client.OpenAIClient;
 import com.openai.client.OpenAIClientAsync;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tag;
 import io.micrometer.observation.ObservationRegistry;
 import org.jspecify.annotations.Nullable;
 
@@ -102,7 +103,7 @@ public class OpenAiResponsesChatAutoConfiguration {
 				commonProperties.isMicrosoftFoundry(), false, commonProperties.getModel(),
 				commonProperties.getTimeout(), commonProperties.getMaxRetries(), commonProperties.getProxy(),
 				commonProperties.getCustomHeaders(), observationRegistry.getIfUnique(() -> ObservationRegistry.NOOP),
-				meterRegistry, httpClientCustomizers);
+				meterRegistry, httpClientCustomizers, List.of(Tag.of("spring.ai.model", "chat.responses")));
 	}
 
 	private OpenAIClientAsync openAiClientAsync(ResolvedConnectionProperties commonProperties,
@@ -115,7 +116,7 @@ public class OpenAiResponsesChatAutoConfiguration {
 				commonProperties.isMicrosoftFoundry(), false, commonProperties.getModel(),
 				commonProperties.getTimeout(), commonProperties.getMaxRetries(), commonProperties.getProxy(),
 				commonProperties.getCustomHeaders(), observationRegistry.getIfUnique(() -> ObservationRegistry.NOOP),
-				meterRegistry, httpClientCustomizers);
+				meterRegistry, httpClientCustomizers, List.of(Tag.of("spring.ai.model", "chat.responses")));
 	}
 
 }

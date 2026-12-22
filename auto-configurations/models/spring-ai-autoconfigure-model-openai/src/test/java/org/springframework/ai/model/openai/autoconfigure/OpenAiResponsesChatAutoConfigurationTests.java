@@ -7,6 +7,7 @@ package org.springframework.ai.model.openai.autoconfigure;
 
 import java.util.List;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.chat.model.ChatModel;
@@ -155,6 +156,24 @@ class OpenAiResponsesChatAutoConfigurationTests {
 			assertThat(context).hasFailed();
 			assertThat(context.getStartupFailure()).hasStackTraceContaining("spring.ai.openai.chat.api");
 		});
+	}
+
+	@Test
+	void connectionPoolMetricsRegistersSyncAndAsyncGauges() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.openai.chat.api=responses",
+					"spring.ai.openai.connection-pool-metrics-enabled=true")
+			.withBean(SimpleMeterRegistry.class)
+			.run(context -> {
+				var meterRegistry = context.getBean(SimpleMeterRegistry.class);
+				assertThat(meterRegistry.find("okhttp.pool.connection.count").gauges()).hasSize(4);
+				assertThat(meterRegistry.find("okhttp.pool.connection.count")
+					.tags("spring.ai.model", "chat.responses", "client.kind", "sync")
+					.gauges()).hasSize(2);
+				assertThat(meterRegistry.find("okhttp.pool.connection.count")
+					.tags("spring.ai.model", "chat.responses", "client.kind", "async")
+					.gauges()).hasSize(2);
+			});
 	}
 
 }

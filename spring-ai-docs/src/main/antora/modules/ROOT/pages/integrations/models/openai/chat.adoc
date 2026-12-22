@@ -868,7 +868,7 @@ OpenAiChatModel chatModel = OpenAiChatModel.builder()
 
 === Connection-pool metrics (opt-in)
 
-Spring AI can additionally bind OkHttp connection-pool gauges (`okhttp.pool.connection.count` with `state=active|idle` and `client.kind=sync|async`) to the application's `MeterRegistry`.
+Spring AI can additionally bind OkHttp connection-pool gauges (`okhttp.pool.connection.count` with `state=active|idle`, `client.kind=sync|async`, and `spring.ai.model=<model>`) to the application's `MeterRegistry`.
 These are secondary telemetry — useful for capacity tuning but not required for tracing or per-request latency — so they're disabled by default.
 
 To enable them in a Spring Boot application:
