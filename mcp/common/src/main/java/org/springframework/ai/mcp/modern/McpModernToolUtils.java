@@ -5,6 +5,7 @@
 
 package org.springframework.ai.mcp.modern;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -34,7 +35,8 @@ import org.springframework.util.MimeType;
  * Exposes Spring AI {@link ToolCallback}s as tools of a 2026-07-28 MCP server.
  * <p>
  * The {@link McpRequestContext} of the current call is available to the callback through
- * the {@link ToolContext} under the {@link #TOOL_CONTEXT_MCP_REQUEST_CONTEXT_KEY} key. It
+ * the {@link ToolContext} under the {@link #TOOL_CONTEXT_MCP_REQUEST_CONTEXT_KEY} key, and
+ * the {@code _meta} entries sent by the MCP client are available under their own keys. It
  * deliberately does not reuse the legacy exchange key, whose accessor casts to the
  * session-based exchange type.
  * <p>
@@ -146,6 +148,26 @@ public final class McpModernToolUtils {
 				: null;
 	}
 
+	/**
+	 * Builds the {@link ToolContext} entries for a tool call: the {@code _meta}
+	 * entries sent by the MCP client, plus the request context under
+	 * {@link #TOOL_CONTEXT_MCP_REQUEST_CONTEXT_KEY}. The request context entry wins
+	 * over a {@code _meta} entry with the same key.
+	 */
+	private static Map<String, Object> toolContextMap(McpRequestContext context,
+			@Nullable Map<String, Object> meta) {
+		Map<String, Object> toolContext = new HashMap<>();
+		if (meta != null) {
+			meta.forEach((key, value) -> {
+				if (value != null) {
+					toolContext.put(key, value);
+				}
+			});
+		}
+		toolContext.put(TOOL_CONTEXT_MCP_REQUEST_CONTEXT_KEY, context);
+		return toolContext;
+	}
+
 	private static Tool definition(ToolCallback toolCallback) {
 		var definition = toolCallback.getToolDefinition();
 		return Tool
@@ -160,7 +182,7 @@ public final class McpModernToolUtils {
 		try {
 			Map<String, Object> arguments = request.arguments() != null ? request.arguments() : Map.of();
 			String callResult = toolCallback.call(jsonHelper.toJson(arguments),
-					new ToolContext(Map.of(TOOL_CONTEXT_MCP_REQUEST_CONTEXT_KEY, context)));
+					new ToolContext(toolContextMap(context, request.meta())));
 			if (mimeType != null && mimeType.toString().startsWith("image")) {
 				Annotations annotations = Annotations.builder().audience(List.of(Role.ASSISTANT)).build();
 				return CallToolResult.builder()
