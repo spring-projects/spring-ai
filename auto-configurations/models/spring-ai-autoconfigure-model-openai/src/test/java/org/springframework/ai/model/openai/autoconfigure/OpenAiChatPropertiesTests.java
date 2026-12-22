@@ -8,6 +8,8 @@ package org.springframework.ai.model.openai.autoconfigure;
 import java.time.Duration;
 import java.util.List;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
@@ -238,6 +240,68 @@ public class OpenAiChatPropertiesTests {
 				// thinking mode requires.
 				assertThat(chatProperties.getReplayReasoningContent()).isNull();
 				assertThat(chatProperties.toOptions().getReplayReasoningContent()).isNull();
+			});
+	}
+
+	@Test
+	public void connectionPoolMetricsDisabledByDefault() {
+		this.contextRunner.withPropertyValues("spring.ai.openai.api-key=abc123")
+			.withBean(SimpleMeterRegistry.class)
+			.withConfiguration(
+					AutoConfigurations.of(OpenAiChatAutoConfiguration.class, ToolCallingAutoConfiguration.class))
+			.run(context -> {
+				var meterRegistry = context.getBean(MeterRegistry.class);
+				assertThat(meterRegistry.find("okhttp.pool.connection.count").gauges()).isEmpty();
+			});
+	}
+
+	@Test
+	public void modelLevelConnectionPoolMetricsRegistersSyncAndAsyncGauges() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.openai.api-key=abc123",
+					"spring.ai.openai.chat.connection-pool-metrics-enabled=true")
+			.withBean(SimpleMeterRegistry.class)
+			.withConfiguration(AutoConfigurations.of(OpenAiChatAutoConfiguration.class,
+					OpenAiEmbeddingAutoConfiguration.class, ToolCallingAutoConfiguration.class))
+			.run(context -> {
+				var meterRegistry = context.getBean(MeterRegistry.class);
+				assertThat(meterRegistry.find("okhttp.pool.connection.count").gauges()).hasSize(4);
+				assertThat(meterRegistry.find("okhttp.pool.connection.count")
+					.tags("spring.ai.model", "chat", "client.kind", "sync")
+					.gauges()).hasSize(2);
+				assertThat(meterRegistry.find("okhttp.pool.connection.count")
+					.tags("spring.ai.model", "chat", "client.kind", "async")
+					.gauges()).hasSize(2);
+			});
+	}
+
+	@Test
+	public void commonConnectionPoolMetricsDisambiguatesMultipleOpenAiModels() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.openai.api-key=abc123",
+					"spring.ai.openai.connection-pool-metrics-enabled=true")
+			.withBean(SimpleMeterRegistry.class)
+			.withConfiguration(
+					AutoConfigurations.of(OpenAiChatAutoConfiguration.class, OpenAiEmbeddingAutoConfiguration.class,
+							OpenAiImageAutoConfiguration.class, OpenAiAudioSpeechAutoConfiguration.class,
+							OpenAiAudioTranscriptionAutoConfiguration.class, OpenAiModerationAutoConfiguration.class,
+							OpenAiDecisionAutoConfiguration.class, ToolCallingAutoConfiguration.class))
+			.run(context -> {
+				var meterRegistry = context.getBean(MeterRegistry.class);
+				// 7 models: chat (sync+async), audio.transcription (sync+async), and 5
+				// sync-only models = 9 pools * 2 states (active/idle) = 18 gauges.
+				assertThat(meterRegistry.find("okhttp.pool.connection.count").gauges()).hasSize(18);
+				for (String model : List.of("chat", "embedding", "image", "audio.speech", "audio.transcription",
+						"moderation", "decision")) {
+					assertThat(meterRegistry.find("okhttp.pool.connection.count")
+						.tags("spring.ai.model", model, "client.kind", "sync")
+						.gauges()).hasSize(2);
+				}
+				for (String asyncModel : List.of("chat", "audio.transcription")) {
+					assertThat(meterRegistry.find("okhttp.pool.connection.count")
+						.tags("spring.ai.model", asyncModel, "client.kind", "async")
+						.gauges()).hasSize(2);
+				}
 			});
 	}
 

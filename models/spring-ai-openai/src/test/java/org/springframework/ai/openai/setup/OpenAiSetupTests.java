@@ -18,6 +18,9 @@ import com.openai.client.OpenAIClientAsync;
 import com.openai.core.ClientOptions;
 import com.openai.credential.Credential;
 import com.openai.models.ChatModel;
+import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -211,6 +214,45 @@ public class OpenAiSetupTests {
 		field.setAccessible(true);
 		ClientOptions options = (ClientOptions) field.get(client);
 		assertEquals(AzureUrlPathMode.AUTO, options.azureUrlPathMode());
+	}
+
+	@Test
+	void setupSyncAndAsyncClients_disambiguateConnectionPoolGaugesInSharedRegistry() {
+		SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+
+		OpenAiSetup.setupSyncClient(null, "sk-test", null, null, null, null, false, false, null, Duration.ofSeconds(30),
+				2, null, null, ObservationRegistry.NOOP, meterRegistry, List.of(),
+				List.of(Tag.of("spring.ai.model", "chat")));
+		OpenAiSetup.setupAsyncClient(null, "sk-test", null, null, null, null, false, false, null,
+				Duration.ofSeconds(30), 2, null, null, ObservationRegistry.NOOP, meterRegistry, List.of(),
+				List.of(Tag.of("spring.ai.model", "chat")));
+
+		assertThat(meterRegistry.find("okhttp.pool.connection.count").gauges()).hasSize(4);
+		assertThat(meterRegistry.find("okhttp.pool.connection.count")
+			.tags("client.kind", "sync", "spring.ai.model", "chat")
+			.gauges()).hasSize(2);
+		assertThat(meterRegistry.find("okhttp.pool.connection.count")
+			.tags("client.kind", "async", "spring.ai.model", "chat")
+			.gauges()).hasSize(2);
+	}
+
+	@Test
+	void setupNoAuthSyncAndAsyncClients_disambiguateConnectionPoolGaugesInSharedRegistry() {
+		SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+
+		OpenAiSetup.setupSyncClient("http://localhost:8080/v1", "", null, null, null, null, false, false, null,
+				Duration.ofSeconds(30), 0, null, null, ObservationRegistry.NOOP, meterRegistry, List.of(),
+				List.of(Tag.of("spring.ai.model", "chat")));
+		OpenAiSetup.setupAsyncClient("http://localhost:8080/v1", "", null, null, null, null, false, false, null,
+				Duration.ofSeconds(30), 0, null, null, ObservationRegistry.NOOP, meterRegistry, List.of(),
+				List.of(Tag.of("spring.ai.model", "chat")));
+
+		assertThat(meterRegistry.find("okhttp.pool.connection.count")
+			.tags("client.kind", "sync", "spring.ai.model", "chat")
+			.gauges()).hasSize(2);
+		assertThat(meterRegistry.find("okhttp.pool.connection.count")
+			.tags("client.kind", "async", "spring.ai.model", "chat")
+			.gauges()).hasSize(2);
 	}
 
 }

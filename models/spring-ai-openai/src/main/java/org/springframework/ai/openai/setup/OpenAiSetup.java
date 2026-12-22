@@ -22,6 +22,8 @@ import com.openai.client.OpenAIClientImpl;
 import com.openai.core.ClientOptions;
 import com.openai.credential.Credential;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.Tags;
 import io.micrometer.observation.ObservationRegistry;
 import okhttp3.OkHttpClient;
 import org.apache.commons.logging.Log;
@@ -30,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.openai.http.okhttp.OpenAiHttpClientBuilderCustomizer;
 import org.springframework.ai.openai.http.okhttp.SpringAiOpenAiHttpClient;
+import org.springframework.util.Assert;
 
 /**
  * Helps configure the OpenAI Java SDK, depending on the platform used. This code is
@@ -61,6 +64,11 @@ public final class OpenAiSetup {
 	 */
 	private static final String NO_AUTH_PLACEHOLDER_KEY = "no-auth-placeholder";
 
+	// Disambiguates sync/async client connection-pool gauges sharing one MeterRegistry.
+	private static final Tag SYNC_CLIENT_TAG = Tag.of("client.kind", "sync");
+
+	private static final Tag ASYNC_CLIENT_TAG = Tag.of("client.kind", "async");
+
 	private static final Log logger = LogFactory.getLog(OpenAiSetup.class);
 
 	private OpenAiSetup() {
@@ -90,6 +98,22 @@ public final class OpenAiSetup {
 			@Nullable Proxy proxy, @Nullable Map<String, String> customHeaders, ObservationRegistry observationRegistry,
 			@Nullable MeterRegistry meterRegistry, List<OpenAiHttpClientBuilderCustomizer> httpClientCustomizers) {
 
+		return setupSyncClient(baseUrl, apiKey, credential, azureDeploymentName, azureOpenAiServiceVersion,
+				organizationId, isAzure, isGitHubModels, modelName, timeout, maxRetries, proxy, customHeaders,
+				observationRegistry, meterRegistry, httpClientCustomizers, Collections.emptyList());
+	}
+
+	public static OpenAIClient setupSyncClient(@Nullable String baseUrl, @Nullable String apiKey,
+			@Nullable Credential credential, @Nullable String azureDeploymentName,
+			@Nullable AzureOpenAIServiceVersion azureOpenAiServiceVersion, @Nullable String organizationId,
+			boolean isAzure, boolean isGitHubModels, @Nullable String modelName, Duration timeout, int maxRetries,
+			@Nullable Proxy proxy, @Nullable Map<String, String> customHeaders, ObservationRegistry observationRegistry,
+			@Nullable MeterRegistry meterRegistry, List<OpenAiHttpClientBuilderCustomizer> httpClientCustomizers,
+			Iterable<Tag> meterTags) {
+
+		Assert.notNull(meterTags, "meterTags must not be null");
+		Tags connectionPoolTags = Tags.of(SYNC_CLIENT_TAG).and(meterTags);
+
 		baseUrl = detectBaseUrlFromEnv(baseUrl);
 		var modelProvider = detectModelProvider(isAzure, isGitHubModels, baseUrl, azureDeploymentName,
 				azureOpenAiServiceVersion);
@@ -101,12 +125,12 @@ public final class OpenAiSetup {
 			// requests.
 			return new OpenAIClientImpl(buildNoAuthClientOptions(baseUrl, modelProvider, modelName, azureDeploymentName,
 					azureOpenAiServiceVersion, organizationId, timeout, maxRetries, proxy, customHeaders,
-					observationRegistry, meterRegistry, httpClientCustomizers));
+					observationRegistry, meterRegistry, connectionPoolTags, httpClientCustomizers));
 		}
 
 		ClientOptions opts = buildClientOptions(baseUrl, modelProvider, modelName, azureDeploymentName,
 				azureOpenAiServiceVersion, organizationId, timeout, maxRetries, proxy, customHeaders, calculatedApiKey,
-				credential, observationRegistry, meterRegistry, httpClientCustomizers);
+				credential, observationRegistry, meterRegistry, connectionPoolTags, httpClientCustomizers);
 		return new OpenAIClientImpl(opts);
 	}
 
@@ -116,6 +140,22 @@ public final class OpenAiSetup {
 			boolean isAzure, boolean isGitHubModels, @Nullable String modelName, Duration timeout, int maxRetries,
 			@Nullable Proxy proxy, @Nullable Map<String, String> customHeaders, ObservationRegistry observationRegistry,
 			@Nullable MeterRegistry meterRegistry, List<OpenAiHttpClientBuilderCustomizer> httpClientCustomizers) {
+
+		return setupAsyncClient(baseUrl, apiKey, credential, azureDeploymentName, azureOpenAiServiceVersion,
+				organizationId, isAzure, isGitHubModels, modelName, timeout, maxRetries, proxy, customHeaders,
+				observationRegistry, meterRegistry, httpClientCustomizers, Collections.emptyList());
+	}
+
+	public static OpenAIClientAsync setupAsyncClient(@Nullable String baseUrl, @Nullable String apiKey,
+			@Nullable Credential credential, @Nullable String azureDeploymentName,
+			@Nullable AzureOpenAIServiceVersion azureOpenAiServiceVersion, @Nullable String organizationId,
+			boolean isAzure, boolean isGitHubModels, @Nullable String modelName, Duration timeout, int maxRetries,
+			@Nullable Proxy proxy, @Nullable Map<String, String> customHeaders, ObservationRegistry observationRegistry,
+			@Nullable MeterRegistry meterRegistry, List<OpenAiHttpClientBuilderCustomizer> httpClientCustomizers,
+			Iterable<Tag> meterTags) {
+
+		Assert.notNull(meterTags, "meterTags must not be null");
+		Tags connectionPoolTags = Tags.of(ASYNC_CLIENT_TAG).and(meterTags);
 
 		baseUrl = detectBaseUrlFromEnv(baseUrl);
 		var modelProvider = detectModelProvider(isAzure, isGitHubModels, baseUrl, azureDeploymentName,
@@ -128,12 +168,12 @@ public final class OpenAiSetup {
 			// sending requests.
 			return new OpenAIClientAsyncImpl(buildNoAuthClientOptions(baseUrl, modelProvider, modelName,
 					azureDeploymentName, azureOpenAiServiceVersion, organizationId, timeout, maxRetries, proxy,
-					customHeaders, observationRegistry, meterRegistry, httpClientCustomizers));
+					customHeaders, observationRegistry, meterRegistry, connectionPoolTags, httpClientCustomizers));
 		}
 
 		ClientOptions opts = buildClientOptions(baseUrl, modelProvider, modelName, azureDeploymentName,
 				azureOpenAiServiceVersion, organizationId, timeout, maxRetries, proxy, customHeaders, calculatedApiKey,
-				credential, observationRegistry, meterRegistry, httpClientCustomizers);
+				credential, observationRegistry, meterRegistry, connectionPoolTags, httpClientCustomizers);
 		return new OpenAIClientAsyncImpl(opts);
 	}
 
@@ -142,11 +182,13 @@ public final class OpenAiSetup {
 			@Nullable AzureOpenAIServiceVersion azureOpenAiServiceVersion, @Nullable String organizationId,
 			Duration timeout, int maxRetries, @Nullable Proxy proxy, @Nullable Map<String, String> customHeaders,
 			@Nullable String calculatedApiKey, @Nullable Credential credential, ObservationRegistry observationRegistry,
-			@Nullable MeterRegistry meterRegistry, List<OpenAiHttpClientBuilderCustomizer> httpClientCustomizers) {
+			@Nullable MeterRegistry meterRegistry, Iterable<Tag> connectionPoolTags,
+			List<OpenAiHttpClientBuilderCustomizer> httpClientCustomizers) {
 
 		SpringAiOpenAiHttpClient.Builder httpBuilder = SpringAiOpenAiHttpClient.builder()
 			.observationRegistry(observationRegistry)
 			.meterRegistry(meterRegistry)
+			.meterTags(connectionPoolTags)
 			.timeout(timeout)
 			.proxy(proxy);
 
@@ -206,11 +248,12 @@ public final class OpenAiSetup {
 			@Nullable AzureOpenAIServiceVersion azureOpenAiServiceVersion, @Nullable String organizationId,
 			Duration timeout, int maxRetries, @Nullable Proxy proxy, @Nullable Map<String, String> customHeaders,
 			ObservationRegistry observationRegistry, @Nullable MeterRegistry meterRegistry,
-			List<OpenAiHttpClientBuilderCustomizer> httpClientCustomizers) {
+			Iterable<Tag> connectionPoolTags, List<OpenAiHttpClientBuilderCustomizer> httpClientCustomizers) {
 
 		SpringAiOpenAiHttpClient.Builder httpBuilder = SpringAiOpenAiHttpClient.builder()
 			.observationRegistry(observationRegistry)
 			.meterRegistry(meterRegistry)
+			.meterTags(connectionPoolTags)
 			.timeout(timeout)
 			.proxy(proxy);
 
