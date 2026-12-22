@@ -24,6 +24,8 @@ import com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder;
 import com.github.victools.jsonschema.generator.SchemaVersion;
 import com.github.victools.jsonschema.module.jackson.JacksonOption;
 import com.github.victools.jsonschema.module.jackson.JacksonSchemaModule;
+import com.github.victools.jsonschema.module.jakarta.validation.JakartaValidationModule;
+import com.github.victools.jsonschema.module.jakarta.validation.JakartaValidationOption;
 import com.github.victools.jsonschema.module.swagger2.Swagger2Module;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpAsyncServerExchange;
@@ -54,6 +56,13 @@ import org.springframework.util.ConcurrentReferenceHashMap;
 public final class McpJsonSchemaGenerator {
 
 	private static final boolean PROPERTY_REQUIRED_BY_DEFAULT = true;
+
+	/**
+	 * Jakarta Bean Validation is an optional dependency: its annotations only contribute
+	 * to the generated schema when the API is actually on the classpath.
+	 */
+	private static final boolean JAKARTA_VALIDATION_PRESENT = ClassUtils
+		.isPresent("jakarta.validation.constraints.NotNull", McpJsonSchemaGenerator.class.getClassLoader());
 
 	/**
 	 * Schema generator for method parameter types. Used by
@@ -88,6 +97,10 @@ public final class McpJsonSchemaGenerator {
 			.with(Option.STANDARD_FORMATS)
 			.with(Option.PLAIN_DEFINITION_KEYS)
 			.without(Option.SCHEMA_VERSION_INDICATOR);
+
+		if (JAKARTA_VALIDATION_PRESENT) {
+			subtypeConfigBuilder.with(new JakartaValidationModule(JakartaValidationOption.INCLUDE_PATTERN_EXPRESSIONS));
+		}
 
 		if (KotlinDetector.isKotlinReflectPresent()) {
 			subtypeConfigBuilder.with(new KotlinModule());
