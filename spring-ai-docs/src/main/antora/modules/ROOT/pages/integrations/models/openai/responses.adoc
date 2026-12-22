@@ -170,7 +170,7 @@ The turn still goes through; the model simply reasons from scratch.
 == Tool calling
 
 Application-side tools work exactly as they do with `OpenAiChatModel`, through `ToolCallingAdvisor`.
-The model runs no tool loop of its own.
+The model runs no function tool loop of its own.
 
 [source,java]
 ----
@@ -189,6 +189,39 @@ Two behaviours are specific to this endpoint:
 The Responses API attempts strict mode when the flag is omitted, and Spring AI's generated schemas frequently do not satisfy it, so sending it explicitly keeps a tool behaving the same across both OpenAI models.
 * **Server-executed tools never appear as tool calls.**
 They are reported under the `openai.responses.hosted_tool_calls` key on the generation metadata instead, so `ToolCallingAdvisor` never looks for a local callback named `web_search`.
+
+=== Client-executed tool search
+
+OpenAI Responses can ask the application to search for a tool before calling it.
+Configure a client-executed `tool_search` declaration and a `ClientToolSearchHandler` that returns names of registered local tools.
+The handler may use an application-specific index and may be installed in request options by a custom advisor.
+
+[source,java]
+----
+var search = new HostedTool.Raw(Map.of(
+	"type", "tool_search",
+	"execution", "client",
+	"description", "Find the local tools needed for this request",
+	"parameters", Map.of(
+		"type", "object",
+		"properties", Map.of("goal", Map.of("type", "string")),
+		"required", List.of("goal"),
+		"additionalProperties", false)));
+
+var options = OpenAiResponsesChatOptions.builder()
+	.model("gpt-5.4")
+	.hostedTools(search)
+	.clientToolSearchHandler(arguments -> searchIndex.findToolNames(arguments))
+	.build();
+----
+
+With this opt-in mode, local function definitions stay out of the top-level `tools` list.
+The model sends only the names returned by the handler in a `tool_search_output` with the matching `call_id`.
+The search call and output are replayed in the stateless transcript, and `ToolCallingAdvisor` executes a later `function_call` normally.
+Both `call()` and `stream()` support the continuation; client search is limited to eight rounds per model call.
+The handler may return only names registered in the request's tool callbacks or tool names.
+The feature requires a model that supports OpenAI client-executed tool search, such as GPT-5.4 or later.
+Measure `cached_tokens` from provider usage to confirm cache benefits in your application.
 
 == Server-executed tools
 

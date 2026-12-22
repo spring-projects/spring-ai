@@ -114,6 +114,8 @@ public class OpenAiResponsesChatOptions implements ToolCallingChatOptions, Struc
 
 	private final @Nullable List<HostedTool> hostedTools;
 
+	private final @Nullable ClientToolSearchHandler clientToolSearchHandler;
+
 	private final @Nullable List<String> include;
 
 	private final @Nullable String truncation;
@@ -157,6 +159,7 @@ public class OpenAiResponsesChatOptions implements ToolCallingChatOptions, Struc
 		this.parallelToolCalls = builder.parallelToolCalls;
 		this.maxToolCalls = builder.maxToolCalls;
 		this.hostedTools = builder.hostedTools != null ? List.copyOf(builder.hostedTools) : null;
+		this.clientToolSearchHandler = builder.clientToolSearchHandler;
 		this.include = builder.include != null ? List.copyOf(builder.include) : null;
 		this.truncation = builder.truncation;
 		this.serviceTier = builder.serviceTier;
@@ -323,6 +326,14 @@ public class OpenAiResponsesChatOptions implements ToolCallingChatOptions, Struc
 	}
 
 	/**
+	 * Handler for client-executed Responses tool search, if configured.
+	 * @since 2.1.0
+	 */
+	public @Nullable ClientToolSearchHandler getClientToolSearchHandler() {
+		return this.clientToolSearchHandler;
+	}
+
+	/**
 	 * Extra fields to include in the response, e.g. {@code web_search_call.results}.
 	 * {@code reasoning.encrypted_content} is always added by the model, because stateless
 	 * reasoning is impossible without it.
@@ -456,6 +467,7 @@ public class OpenAiResponsesChatOptions implements ToolCallingChatOptions, Struc
 			.parallelToolCalls(this.parallelToolCalls)
 			.maxToolCalls(this.maxToolCalls)
 			.hostedTools(this.hostedTools)
+			.clientToolSearchHandler(this.clientToolSearchHandler)
 			.toolCallbacks(this.toolCallbacks)
 			.toolContext(this.toolContext)
 			// platform
@@ -486,8 +498,9 @@ public class OpenAiResponsesChatOptions implements ToolCallingChatOptions, Struc
 				&& Objects.equals(this.toolChoice, that.toolChoice)
 				&& Objects.equals(this.parallelToolCalls, that.parallelToolCalls)
 				&& Objects.equals(this.maxToolCalls, that.maxToolCalls)
-				&& Objects.equals(this.hostedTools, that.hostedTools) && Objects.equals(this.include, that.include)
-				&& Objects.equals(this.truncation, that.truncation)
+				&& Objects.equals(this.hostedTools, that.hostedTools)
+				&& Objects.equals(this.clientToolSearchHandler, that.clientToolSearchHandler)
+				&& Objects.equals(this.include, that.include) && Objects.equals(this.truncation, that.truncation)
 				&& Objects.equals(this.serviceTier, that.serviceTier)
 				&& Objects.equals(this.promptCacheKey, that.promptCacheKey)
 				&& Objects.equals(this.safetyIdentifier, that.safetyIdentifier)
@@ -500,9 +513,9 @@ public class OpenAiResponsesChatOptions implements ToolCallingChatOptions, Struc
 	public int hashCode() {
 		return Objects.hash(this.model, this.maxOutputTokens, this.temperature, this.topP, this.reasoningEffort,
 				this.reasoningSummary, this.verbosity, this.responseFormat, this.strict, this.toolChoice,
-				this.parallelToolCalls, this.maxToolCalls, this.hostedTools, this.include, this.truncation,
-				this.serviceTier, this.promptCacheKey, this.safetyIdentifier, this.metadata, this.extraBody,
-				this.toolCallbacks, this.toolContext);
+				this.parallelToolCalls, this.maxToolCalls, this.hostedTools, this.clientToolSearchHandler, this.include,
+				this.truncation, this.serviceTier, this.promptCacheKey, this.safetyIdentifier, this.metadata,
+				this.extraBody, this.toolCallbacks, this.toolContext);
 	}
 
 	/**
@@ -554,6 +567,8 @@ public class OpenAiResponsesChatOptions implements ToolCallingChatOptions, Struc
 		protected @Nullable Integer maxToolCalls;
 
 		protected @Nullable List<HostedTool> hostedTools;
+
+		protected @Nullable ClientToolSearchHandler clientToolSearchHandler;
 
 		protected @Nullable List<String> include;
 
@@ -752,6 +767,15 @@ public class OpenAiResponsesChatOptions implements ToolCallingChatOptions, Struc
 
 		public B hostedTools(HostedTool... hostedTools) {
 			this.hostedTools = List.of(hostedTools);
+			return self();
+		}
+
+		/**
+		 * Configure local search for a client-executed {@code tool_search} declaration.
+		 * @since 2.1.0
+		 */
+		public B clientToolSearchHandler(@Nullable ClientToolSearchHandler clientToolSearchHandler) {
+			this.clientToolSearchHandler = clientToolSearchHandler;
 			return self();
 		}
 
