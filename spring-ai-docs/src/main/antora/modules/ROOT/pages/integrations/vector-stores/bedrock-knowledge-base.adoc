@@ -114,6 +114,25 @@ S3 Vectors, Aurora PostgreSQL, and other vector store types only support SEMANTI
 spring.ai.vectorstore.bedrock-knowledge-base.search-type=HYBRID
 ----
 
+== Retrieve Scores
+
+By default, the vector store treats Bedrock Retrieve scores as similarity scores and preserves the order returned by Bedrock.
+Some Aurora PostgreSQL knowledge bases using pgvector cosine indexes have been observed to return cosine distances for `SEMANTIC` searches.
+If your Retrieve response returns cosine distances, configure the vector store with `BedrockKnowledgeBaseVectorStore.ScoreMetric.COSINE_DISTANCE`.
+When using auto-configuration, declare a bean with the return type `BedrockKnowledgeBaseVectorStore` using the approach in <<manual-configuration>> to set the score metric.
+
+[source,java]
+----
+BedrockKnowledgeBaseVectorStore.builder(client, "YOUR_KNOWLEDGE_BASE_ID")
+    .searchType(SearchType.SEMANTIC)
+    .scoreMetric(BedrockKnowledgeBaseVectorStore.ScoreMetric.COSINE_DISTANCE)
+    .build();
+----
+
+In this mode, the vector store computes similarity as `1 - score` before applying `similarityThreshold`, and stores the original cosine distance in the document's `distance` metadata.
+It reads all Retrieve pages and ranks qualifying results from nearest to farthest before applying `topK`.
+Use the default similarity mode when Retrieve returns relevance scores, including scores from a reranker.
+
 == Reranking
 
 You can improve search relevance by enabling a Bedrock reranking model:
@@ -187,6 +206,7 @@ Metadata filtering requires documents in your Knowledge Base to have metadata at
 For S3 data sources, create `.metadata.json` files alongside your documents.
 ====
 
+[[manual-configuration]]
 == Manual Configuration
 
 If you prefer to configure the vector store manually, you can do so by creating the beans directly.
