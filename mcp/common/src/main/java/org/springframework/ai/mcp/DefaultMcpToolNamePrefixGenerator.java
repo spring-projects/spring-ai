@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.Implementation;
-import io.modelcontextprotocol.spec.McpSchema.Tool;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
@@ -27,8 +26,8 @@ import org.jspecify.annotations.Nullable;
  * names.
  *
  * <p>
- * For each unique combination of (client, server, tool), e.g. each connection, the tool
- * name is generated only once. If a tool name has already been used, a prefix with a
+ * For each unique combination of (client, server, tool name), e.g. each connection, the
+ * tool name is generated only once. If a tool name has already been used, a prefix with a
  * counter is added to make it unique (e.g., "alt_1_toolName", "alt_2_toolName", etc.).
  *
  * <p>
@@ -40,8 +39,8 @@ public class DefaultMcpToolNamePrefixGenerator implements McpToolNamePrefixGener
 
 	private static final Log logger = LogFactory.getLog(DefaultMcpToolNamePrefixGenerator.class);
 
-	// Idempotency tracking. For a given combination of (client, server, tool) we will
-	// generate a unique tool name only once and return the same name on later calls.
+	// Idempotency tracking. For a given combination of (client, server, tool name) we
+	// will generate a unique tool name only once and return the same name on later calls.
 	private final Map<ConnectionId, String> existingConnections = new ConcurrentHashMap<>();
 
 	private final Set<String> allUsedToolNames = ConcurrentHashMap.newKeySet();
@@ -52,7 +51,7 @@ public class DefaultMcpToolNamePrefixGenerator implements McpToolNamePrefixGener
 	public String prefixedToolName(McpConnectionInfo mcpConnectionInfo, McpSchema.Tool tool) {
 		var serverInfo = mcpConnectionInfo.initializeResult() != null
 				? mcpConnectionInfo.initializeResult().serverInfo() : null;
-		ConnectionId connectionId = new ConnectionId(mcpConnectionInfo.clientInfo(), serverInfo, tool);
+		ConnectionId connectionId = new ConnectionId(mcpConnectionInfo.clientInfo(), serverInfo, tool.name());
 
 		return this.existingConnections.computeIfAbsent(connectionId, id -> uniqueToolName(tool));
 	}
@@ -70,7 +69,8 @@ public class DefaultMcpToolNamePrefixGenerator implements McpToolNamePrefixGener
 		return uniqueToolName;
 	}
 
-	private record ConnectionId(@Nullable Implementation clientInfo, @Nullable Implementation serverInfo, Tool tool) {
+	private record ConnectionId(@Nullable Implementation clientInfo, @Nullable Implementation serverInfo,
+			String toolName) {
 	}
 
 }
