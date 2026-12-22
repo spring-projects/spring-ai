@@ -278,8 +278,9 @@ public final class McpToolUtils {
 	}
 
 	/**
-	 * Builds the {@link ToolContext} entries for a tool call: the {@code _meta}
-	 * entries sent by the MCP client, plus the exchange under
+	 * Builds the {@link ToolContext} entries for a tool call: the custom
+	 * {@code _meta} entries sent by the MCP client (protocol-reserved keys are
+	 * excluded), plus the exchange under
 	 * {@link #TOOL_CONTEXT_MCP_EXCHANGE_KEY}. The exchange entry wins over a
 	 * {@code _meta} entry with the same key.
 	 * @param exchangeOrContext the MCP exchange or transport context
@@ -291,13 +292,22 @@ public final class McpToolUtils {
 		Map<String, Object> context = new HashMap<>();
 		if (meta != null) {
 			meta.forEach((key, value) -> {
-				if (value != null) {
+				if (value != null && !isProtocolMetaKey(key)) {
 					context.put(key, value);
 				}
 			});
 		}
 		context.put(TOOL_CONTEXT_MCP_EXCHANGE_KEY, exchangeOrContext);
 		return context;
+	}
+
+	/**
+	 * Whether a {@code _meta} key is reserved by the MCP protocol itself (the
+	 * progress token and the {@code io.modelcontextprotocol/} namespace) rather
+	 * than a custom entry sent by the client.
+	 */
+	private static boolean isProtocolMetaKey(String key) {
+		return "progressToken".equals(key) || key.startsWith("io.modelcontextprotocol/");
 	}
 
 	/**
