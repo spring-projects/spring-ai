@@ -7,6 +7,7 @@ package org.springframework.ai.mcp;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -246,16 +247,7 @@ class ToolUtilsTests {
 	@Test
 	void toSyncToolSpecificationShouldExposeRequestMetaInToolContext() {
 		AtomicReference<ToolContext> seen = new AtomicReference<>();
-		ToolCallback callback = mock(ToolCallback.class);
-		when(callback.getToolDefinition()).thenReturn(DefaultToolDefinition.builder()
-			.name("test")
-			.description("Test tool")
-			.inputSchema("{}")
-			.build());
-		when(callback.call(anyString(), any())).thenAnswer(invocation -> {
-			seen.set(invocation.getArgument(1));
-			return "success";
-		});
+		ToolCallback callback = capturingCallback(seen);
 		McpSyncServerExchange exchange = mock(McpSyncServerExchange.class);
 
 		SyncToolSpecification toolSpecification = McpToolUtils.toSyncToolSpecification(callback);
@@ -272,6 +264,40 @@ class ToolUtilsTests {
 	@Test
 	void toSyncToolSpecificationShouldHandleMissingRequestMeta() {
 		AtomicReference<ToolContext> seen = new AtomicReference<>();
+		ToolCallback callback = capturingCallback(seen);
+		McpSyncServerExchange exchange = mock(McpSyncServerExchange.class);
+
+		McpToolUtils.toSyncToolSpecification(callback)
+			.callHandler()
+			.apply(exchange, McpSchema.CallToolRequest.builder("test").arguments(Map.of()).build());
+
+		assertThat(seen.get().getContext()).containsOnlyKeys(McpToolUtils.TOOL_CONTEXT_MCP_EXCHANGE_KEY);
+		assertThat(McpToolUtils.getMcpExchange(seen.get())).contains(exchange);
+	}
+
+	@Test
+	void toSyncToolSpecificationShouldExcludeProtocolMetaKeysAndNullValues() {
+		AtomicReference<ToolContext> seen = new AtomicReference<>();
+		ToolCallback callback = capturingCallback(seen);
+		McpSyncServerExchange exchange = mock(McpSyncServerExchange.class);
+		Map<String, Object> meta = new HashMap<>();
+		meta.put("tenant", "acme");
+		meta.put("progressToken", "tok");
+		meta.put("io.modelcontextprotocol/protocolVersion", "2025-03-26");
+		meta.put("io.modelcontextprotocol/clientCapabilities", Map.of());
+		meta.put("empty", null);
+
+		McpToolUtils.toSyncToolSpecification(callback)
+			.callHandler()
+			.apply(exchange,
+					McpSchema.CallToolRequest.builder("test").arguments(Map.of()).meta(meta).build());
+
+		assertThat(seen.get().getContext()).containsEntry("tenant", "acme")
+			.doesNotContainKeys("progressToken", "io.modelcontextprotocol/protocolVersion",
+					"io.modelcontextprotocol/clientCapabilities", "empty");
+	}
+
+	private static ToolCallback capturingCallback(AtomicReference<ToolContext> seen) {
 		ToolCallback callback = mock(ToolCallback.class);
 		when(callback.getToolDefinition()).thenReturn(DefaultToolDefinition.builder()
 			.name("test")
@@ -282,14 +308,7 @@ class ToolUtilsTests {
 			seen.set(invocation.getArgument(1));
 			return "success";
 		});
-		McpSyncServerExchange exchange = mock(McpSyncServerExchange.class);
-
-		McpToolUtils.toSyncToolSpecification(callback)
-			.callHandler()
-			.apply(exchange, McpSchema.CallToolRequest.builder("test").arguments(Map.of()).build());
-
-		assertThat(seen.get().getContext()).containsOnlyKeys(McpToolUtils.TOOL_CONTEXT_MCP_EXCHANGE_KEY);
-		assertThat(McpToolUtils.getMcpExchange(seen.get())).contains(exchange);
+		return callback;
 	}
 
 	@Test
