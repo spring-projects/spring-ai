@@ -136,8 +136,7 @@ public class WebFluxSseClientTransport implements McpClientTransport {
 	 * Back off for reconnecting the inbound SSE stream, so that a server or proxy that
 	 * keeps cutting the stream is not reopened as fast as it answers.
 	 */
-	private final ExponentialBackOff retryBackOff = new ExponentialBackOff(RETRY_INITIAL_INTERVAL_MILLIS,
-			RETRY_MULTIPLIER);
+	private final ExponentialBackOff retryBackOff = retryBackOff();
 
 	/**
 	 * JSON mapper for serializing outbound messages and deserializing inbound messages.
@@ -366,6 +365,18 @@ public class WebFluxSseClientTransport implements McpClientTransport {
 			.retryWhen(Retry.from(retrySignal -> retrySignal.handle(this.inboundRetryHandler)
 					.delayUntil(signal -> Mono.delay(Duration.ofMillis(nextRetryDelayMillis(backOff))))));
 	} // @formatter:on
+
+	/**
+	 * Back off used to reconnect the inbound SSE stream, capped at
+	 * {@link #RETRY_MAX_INTERVAL_MILLIS} so that a server which keeps failing is not
+	 * retried faster than that interval.
+	 * @return the back off for the inbound SSE stream
+	 */
+	static ExponentialBackOff retryBackOff() {
+		ExponentialBackOff backOff = new ExponentialBackOff(RETRY_INITIAL_INTERVAL_MILLIS, RETRY_MULTIPLIER);
+		backOff.setMaxInterval(RETRY_MAX_INTERVAL_MILLIS);
+		return backOff;
+	}
 
 	private static long nextRetryDelayMillis(BackOffExecution backOff) {
 		long delay = backOff.nextBackOff();
