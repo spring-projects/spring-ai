@@ -97,7 +97,8 @@ public class StTemplateRenderer implements TemplateRenderer {
 			st.add(entry.getKey(), entry.getValue());
 		}
 		if (this.validationMode != ValidationMode.NONE) {
-			validate(st, variables);
+			// Bind missing variables so StringTemplate doesn't log a second error.
+			validate(st, variables).forEach(name -> st.add(name, null));
 		}
 		return st.render();
 	}
