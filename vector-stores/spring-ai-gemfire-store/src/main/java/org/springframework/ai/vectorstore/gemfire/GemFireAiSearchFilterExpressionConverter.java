@@ -5,10 +5,10 @@
 
 package org.springframework.ai.vectorstore.gemfire;
 
-import java.text.SimpleDateFormat;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.Date;
 import java.util.List;
-import java.util.TimeZone;
 
 import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.filter.Filter.Expression;
@@ -25,11 +25,10 @@ import org.springframework.util.Assert;
  */
 public class GemFireAiSearchFilterExpressionConverter extends AbstractFilterExpressionConverter {
 
-	private final SimpleDateFormat dateFormat;
+	private final DateTimeFormatter dateFormat;
 
 	public GemFireAiSearchFilterExpressionConverter() {
-		this.dateFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'");
-		this.dateFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
+		this.dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
 	}
 
 	@Override
@@ -115,7 +114,7 @@ public class GemFireAiSearchFilterExpressionConverter extends AbstractFilterExpr
 	@Override
 	protected void doSingleValue(Object value, StringBuilder context) {
 		if (value instanceof Date date) {
-			context.append(this.dateFormat.format(date));
+			context.append(this.dateFormat.format(date.toInstant()));
 		}
 		else if (value instanceof String text) {
 			emitLuceneString(text, context);
