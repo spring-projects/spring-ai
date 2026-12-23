@@ -11,11 +11,11 @@ Both can stream.
 
 | xref:models/audio/transcription.adoc[Transcription]
 | `TranscriptionModel`: `transcribe(Resource)` returns a `String`; `streamTranscribe(Resource)` returns a `Flux<String>`.
-| xref:integrations/models/openai/transcription.adoc[OpenAI], xref:integrations/models/google-genai/transcription.adoc[Google GenAI], xref:integrations/models/jinfer/transcription.adoc[Qxotic jinfer] (Community)
+| xref:integrations/models/openai/transcription.adoc[OpenAI], xref:integrations/models/google-genai/transcription.adoc[Google GenAI], xref:integrations/models/jinfer/transcription.adoc[Quixotic AI Jinfer] (Community)
 
 | xref:models/audio/speech.adoc[Text to speech]
 | `TextToSpeechModel`: `call(String)` returns the audio as a `byte[]`; `stream(String)` returns a `Flux<byte[]>`.
-| xref:integrations/models/openai/speech.adoc[OpenAI], xref:integrations/models/elevenlabs.adoc[ElevenLabs], xref:integrations/models/google-genai/speech.adoc[Google GenAI], xref:integrations/models/jinfer/speech.adoc[Qxotic jinfer] (Community)
+| xref:integrations/models/openai/speech.adoc[OpenAI], xref:integrations/models/elevenlabs.adoc[ElevenLabs], xref:integrations/models/google-genai/speech.adoc[Google GenAI], xref:integrations/models/jinfer/speech.adoc[Quixotic AI Jinfer] (Community)
 |===
 
 Each model also has a method that takes a prompt with options and returns a response with metadata: `call(AudioTranscriptionPrompt)` and `call(TextToSpeechPrompt)`.

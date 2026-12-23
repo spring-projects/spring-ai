@@ -1,22 +1,12 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.session.advisor;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -282,8 +272,24 @@ public final class SessionMemoryAdvisor implements BaseAdvisor, MemoryAdvisor {
 				.flatMapMany(chain::nextStream)
 				.publishOn(this.scheduler)
 				.transform(flux -> new ChatClientMessageAggregator().aggregateChatClientResponse(flux,
-						r -> withContext(context, () -> this.after(r, chain))));
+						r -> withContext(context, () -> this.after(withRequestContext(r, request), chain))));
 		});
+	}
+
+	/**
+	 * Fills the aggregated response's context from the request this advisor already
+	 * validated in {@link #before}. The aggregator builds the completion context from the
+	 * emitted chunks only, so a stream that completes without emitting any chunk reaches
+	 * {@link #after} with an empty context and the session identity is lost. Values the
+	 * stream did emit win over the request's.
+	 */
+	private static ChatClientResponse withRequestContext(ChatClientResponse response, ChatClientRequest request) {
+		if (response.context().get(SESSION_ID_CONTEXT_KEY) != null) {
+			return response;
+		}
+		Map<String, @Nullable Object> context = new HashMap<>(request.context());
+		context.putAll(response.context());
+		return response.mutate().context(context).build();
 	}
 
 	private static <T> T withContext(ContextSnapshot context, Supplier<T> action) {

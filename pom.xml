@@ -5,7 +5,7 @@
 
 	<groupId>org.springframework.ai</groupId>
 	<artifactId>spring-ai-parent</artifactId>
-	<version>2.1.1-SNAPSHOT</version>
+	<version>2.1.2-SNAPSHOT</version>
 
 	<packaging>pom</packaging>
 	<url>https://github.com/spring-projects/spring-ai</url>
@@ -127,6 +127,7 @@
 		<module>models/spring-ai-google-genai-image</module>
 		<module>models/spring-ai-google-genai-tts</module>
 		<module>models/spring-ai-google-genai-transcription</module>
+		<module>models/spring-ai-google-genai-decision</module>
 		<module>models/spring-ai-mistral-ai</module>
 		<module>models/spring-ai-ollama</module>
 		<module>models/spring-ai-openai</module>
@@ -158,6 +159,7 @@
 		<module>starters/spring-ai-starter-model-google-genai-image</module>
 		<module>starters/spring-ai-starter-model-google-genai-tts</module>
 		<module>starters/spring-ai-starter-model-google-genai-transcription</module>
+		<module>starters/spring-ai-starter-model-google-genai-decision</module>
 		<module>starters/spring-ai-starter-model-mistral-ai</module>
 		<module>starters/spring-ai-starter-model-ollama</module>
 		<module>starters/spring-ai-starter-model-openai</module>
@@ -244,8 +246,8 @@
 	</distributionManagement>
 	<licenses>
 		<license>
-			<name>Apache 2.0</name>
-			<url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+			<name>${license.name}</name>
+			<url>${license.url}</url>
 			<distribution>repo</distribution>
 		</license>
 	</licenses>
@@ -265,14 +267,18 @@
 		<project.build.outputTimestamp>1980-02-01T00:00:00Z</project.build.outputTimestamp>
 		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
+		<!-- License metadata of the published POMs, also defined in spring-ai-bom/pom.xml -->
+		<license.name>The Apache License, Version 2.0</license.name>
+		<license.url>https://www.apache.org/licenses/LICENSE-2.0.txt</license.url>
+
 		<!-- Spring Boot -->
-		<spring-boot.version>4.2.0</spring-boot.version>
+		<spring-boot.version>4.2.1</spring-boot.version>
 
 		<!-- MCP SDK -->
-		<mcp.sdk.version>2.2.0</mcp.sdk.version>
+		<mcp.sdk.version>2.2.1</mcp.sdk.version>
 
 		<!-- AI model SDKs -->
-		<anthropic-sdk.version>3.8.0</anthropic-sdk.version>
+		<anthropic-sdk.version>3.18.0</anthropic-sdk.version>
 		<openai-sdk.version>4.101.0</openai-sdk.version>
 		<!-- NOTE: keep awssdk and bedrockruntime versions aligned -->
 		<awssdk.version>2.55.14</awssdk.version>
@@ -282,7 +288,7 @@
 		<azure-json.version>1.5.1</azure-json.version>
 		<azure-search.version>11.7.6</azure-search.version>
 		<com.google.cloud.version>26.83.0</com.google.cloud.version>
-		<com.google.genai.version>1.73.0</com.google.genai.version>
+		<com.google.genai.version>2.7.0</com.google.genai.version>
 		<djl.version>0.36.0</djl.version>
 
 		<!-- Vector store clients -->
@@ -331,6 +337,7 @@
 		<maven-failsafe-plugin.version>3.6.1</maven-failsafe-plugin.version>
 		<maven-gpg-plugin.version>3.2.8</maven-gpg-plugin.version>
 		<maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
+		<maven-resources-plugin.version>3.4.0</maven-resources-plugin.version>
 		<maven-site-plugin.version>4.0.0-M13</maven-site-plugin.version>
 		<maven-source-plugin.version>3.4.0</maven-source-plugin.version>
 		<puppycrawl-tools-checkstyle.version>9.3</puppycrawl-tools-checkstyle.version>
@@ -345,6 +352,18 @@
 	</properties>
 
 	<build>
+		<resources>
+			<resource>
+				<directory>${project.basedir}/src/main/resources</directory>
+			</resource>
+			<!-- Root LICENSE and NOTICE files, staged in META-INF by the copy-legal-files
+				execution below. The source plugin packages all resource directories, and the
+				javadoc plugin packages resource directories with this name, so the files end
+				up in the binary, source and javadoc jars. -->
+			<resource>
+				<directory>${project.build.directory}/maven-shared-archive-resources</directory>
+			</resource>
+		</resources>
 		<pluginManagement>
 			<plugins>
 				<plugin>
@@ -543,6 +562,34 @@
 					<!-- Output test execution times in the logs -->
 					<redirectTestOutputToFile>false</redirectTestOutputToFile>
 				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-resources-plugin</artifactId>
+				<version>${maven-resources-plugin.version}</version>
+				<executions>
+					<execution>
+						<!-- Runs before process-resources, which copies the staged files into
+							the output directory. -->
+						<id>copy-legal-files</id>
+						<phase>generate-resources</phase>
+						<goals>
+							<goal>copy-resources</goal>
+						</goals>
+						<configuration>
+							<outputDirectory>${project.build.directory}/maven-shared-archive-resources/META-INF</outputDirectory>
+							<resources>
+								<resource>
+									<directory>${maven.multiModuleProjectDirectory}</directory>
+									<includes>
+										<include>LICENSE</include>
+										<include>NOTICE</include>
+									</includes>
+								</resource>
+							</resources>
+						</configuration>
+					</execution>
+				</executions>
 			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>

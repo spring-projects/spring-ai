@@ -1,0 +1,280 @@
+[[agentic-foundations]]
+= Agent<I, O> (Incubating)
+
+include::partial$incubating-note.adoc[]
+
+`Agent<I, O>` is a type-safe abstraction for any kind of agent, for Java and Kotlin, typed by its input and its output, like Java records, Kotlin data classes or `String`:
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+AgentRunResult<O> result(I input);                                      // synchronous run
+AgentRun<O> run(I input);                                               // asynchronous run
+<R> AgentRunResult<O> resumeResult(RunIdentification runId, R value);   // resume an interrupted run
+<R> AgentRun<O> resumeRun(RunIdentification runId, R value);
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+fun result(input: I): AgentRunResult<O>                                             // synchronous run
+fun run(input: I): AgentRun<O>                                                      // asynchronous run
+fun <R : Any> resumeResult(runId: RunIdentification, value: R): AgentRunResult<O>   // resume an interrupted run
+fun <R : Any> resumeRun(runId: RunIdentification, value: R): AgentRun<O>
+----
+======
+
+Since every agent is an `Agent<I, O>`, agents compose: a xref:agents/subagents.adoc#graph-agent[graph] runs agents as nodes, a model calls them as xref:agents/subagents.adoc#subagents-as-tools[tools], and a remote agent called through xref:agents/protocols.adoc#a2a[A2A] is an agent like any other.
+The xref:agents/chat-client.adoc[`ChatClient`] remains a stable way to build agents, and `Agent<I, O>` works with it rather than replacing it.
+
+The following agents implement `Agent<I, O>`:
+
+[cols="2,5", options="header"]
+|===
+| Agent | Use it to
+
+| `ModelGraphAgent`
+| Build an agent as a graph that owns a model and tools, see xref:agents/graph.adoc#model-graph-agent[ModelGraphAgent].
+
+| `GraphAgent`
+| Orchestrate other agents with a graph, without a model of its own, see xref:agents/subagents.adoc#graph-agent[GraphAgent].
+
+| `ChatClientAgent`
+| Expose a `ChatClient`, with its tools and advisors, as an `Agent<String, O>`, `O` being its structured output type, or `String` for text.
+
+| `A2ARemoteAgent`
+| Call a remote agent through the A2A protocol, see xref:agents/protocols.adoc#a2a[A2A].
+|===
+
+The behavior of each agent is extended with <<features,features>>, like conversation memory, durable execution or a person in the loop.
+See the https://spring.io/blog/2026/12/03/spring-ai-agent-announcement[announcement blog post] for an overview, and the https://github.com/spring-projects-experimental/spring-ai-agent/blob/main/DESIGN.md[design document] for the details of each feature.
+
+[[dependencies]]
+== Dependencies
+
+The simplest way to start a project is https://start.spring.io/#!jvmVersion=25&dependencies=spring-ai-agent[start.spring.io].
+Otherwise, add the `spring-ai-agent` dependency to a Spring AI 2.1 project:
+
+[tabs]
+======
+Maven::
++
+[source,xml,subs="attributes+"]
+----
+<dependency>
+    <groupId>org.springframework.experimental.ai</groupId>
+    <artifactId>spring-ai-agent</artifactId>
+    <version>{spring-ai-agent-version}</version>
+</dependency>
+----
+
+Gradle::
++
+[source,gradle,subs="attributes+"]
+----
+dependencies {
+    implementation 'org.springframework.experimental.ai:spring-ai-agent:{spring-ai-agent-version}'
+}
+----
+======
+
+The other modules, with the same group id, add features and the A2A support:
+
+[cols="2,3", options="header"]
+|===
+| Module | Contents
+
+| `spring-ai-agent`
+| The agents, graphs, execution contexts, events and features, for synchronous and asynchronous runs.
+
+| `spring-ai-agent-checkpoint`
+| `CheckpointFeature`, to resume a run after a crash or an interruption.
+
+| `spring-ai-agent-session`
+| `SessionFeature`, to keep the conversation in a xref:memory/session/index.adoc[session].
+
+| `spring-ai-agent-a2a-client`
+| `A2ARemoteAgent`, to call a remote A2A agent as an `Agent<I, O>`.
+
+| `spring-ai-agent-a2a-server`
+| `ConvertingAgent` and `AgentExecutorAdapter`, to expose an `Agent<I, O>` as an A2A agent.
+|===
+
+[[running-an-agent]]
+== Running an Agent
+
+`result(..)` runs the agent on the caller's thread and returns its output, with the messages and the token usage of the run.
+`run(..)` runs the same agent on a thread of its own, virtual on Java 21 and later, and returns an `AgentRun`, whose events, like the text deltas streamed by the model, are read in a loop:
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+try (AgentRun<String> run = agent.run("Weather in Paris?")) {
+    Source<AgentEvent> events = run.events();
+    while (events.receiveNext()) {
+        if (events.next() instanceof ModelFrameEvent event && event.frame() instanceof TextDelta delta) {
+            System.out.print(delta.text());
+        }
+    }
+}
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+agent.run("Weather in Paris?").use { run ->
+    val events = run.events()
+    while (events.receiveNext()) {
+        val frame = (events.next() as? ModelFrameEvent)?.frame()
+        if (frame is TextDelta) {
+            print(frame.text())
+        }
+    }
+}
+----
+======
+
+`Source` comes from the https://github.com/spring-projects-experimental/stream-source[stream-source] library: reading it blocks the consumer thread, so prefer a virtual thread, and a consumer that stops reading eventually pauses the agent.
+The deltas are a preview: they are published as the model writes them, before an interceptor or a later node has processed the response.
+Content that a guardrail has checked is the output of the run, not its deltas.
+
+`resumeResult(..)` and `resumeRun(..)` resume a run that paused for a person, see <<human-in-the-loop>>.
+
+[[features]]
+== Features
+
+A `Feature` adds a cross-cutting concern to the runs of an agent, like durability, conversation memory, auditing or guardrails, without changing its graph.
+It is enabled with `enable(..)` on the builder of the agent, and takes part in the run with three mechanisms:
+
+[cols="1,3,2", options="header"]
+|===
+| Mechanism | Purpose | Execution
+
+| Hooks
+| Take part at the boundaries of a run or of an agent: its start, completion, failure and interruption.
+| Synchronous, and can change the context of the run.
+
+| Interceptors
+| Wrap model calls, tool calls, nodes and conversation updates, to change their arguments or result, retry or skip them.
+| Synchronous.
+
+| Listeners
+| Observe the typed events of the run, for logging, tracing, metrics or user interfaces.
+| Asynchronous, and cannot disturb the run.
+|===
+
+The features of the top-level agent also apply to its xref:agents/subagents.adoc[subagents].
+The `hook(..)`, `interceptor(..)` and `listener(..)` methods of a builder install a single hook, interceptor or listener:
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+Agent<String, List<Option>> agent = GraphAgent.builder(graph)
+    .enable(new SessionFeature(sessionService))
+    .enable(new CheckpointFeature(checkpointStore))
+    .interceptor(piiRedaction)
+    .listener(auditTrail)
+    .build();
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+val agent = GraphAgent.builder(graph)
+    .enable(SessionFeature(sessionService))
+    .enable(CheckpointFeature(checkpointStore))
+    .interceptor(piiRedaction)
+    .listener(auditTrail)
+    .build()
+----
+======
+
+[[built-in-features]]
+=== Built-in Features
+
+Two features are provided:
+
+* `SessionFeature`, in the `spring-ai-agent-session` module, keeps the conversation in a xref:memory/session/index.adoc[session], keyed by the session id of the run, and xref:memory/session/compaction.adoc[compacts] it if configured.
+* `CheckpointFeature`, in the `spring-ai-agent-checkpoint` module, saves a checkpoint after each node, and after each tool round of a `ChatClientAgent`, at any depth, in an `InMemoryCheckpointStore` or a `FileCheckpointStore`.
+Running an agent again with the same `RunIdentification` after a crash resumes the run after its last completed step, without calling the model or the tools of the completed steps again.
+
+[[human-in-the-loop]]
+=== Human in the Loop
+
+`AgentNodes.interrupt(..)` pauses a run with a question for a person, for example to approve an action before it runs.
+`result(..)` then throws an `InteractionRequiredException`, whose payload is the question, and `resumeResult(..)` resumes the run with the answer.
+Nothing runs while the agent waits, and with a durable store like the `FileCheckpointStore`, the run resumes even after a restart of the application:
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+record Approval(boolean approved, String comment) {}
+
+Node<String, AssistantMessage> draft = AgentNodes.callModel("draft");
+Node<String, Approval> approve = AgentNodes.interrupt("approve", String.class, Approval.class,
+        text -> "Publish '%s'?".formatted(text));
+
+Graph<String, Approval> graph = Graph.sequence()
+    .inputType(String.class)
+    .transform(topic -> "Write a short poem about " + topic)
+    .then(draft)
+    .transform(AssistantMessage::getText)
+    .then(approve)
+    .build();
+
+Agent<String, Approval> agent = ModelGraphAgent.builder(graph, chatModel)
+    .enable(new CheckpointFeature(new FileCheckpointStore(checkpointDirectory)))
+    .build();
+
+try {
+    agent.result("spring");
+}
+catch (InteractionRequiredException ex) {
+    Object question = ex.getPayload();    // "Publish '...'?"
+    Approval approval = agent.resumeResult(ex.getRunId(), new Approval(true, "Lovely")).output();
+}
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+data class Approval(val approved: Boolean, val comment: String)
+
+val agent = modelGraphAgent<String, Approval>(chatModel) {
+    enable(CheckpointFeature(FileCheckpointStore(checkpointDirectory)))
+    val draft = callModel("draft")
+    val approve = interrupt<String, Approval>("approve") { text -> "Publish '$text'?" }
+    transformingEdge(start, draft) { topic -> "Write a short poem about $topic" }
+    transformingEdge(draft, approve) { it.text.orEmpty() }
+    approve then end
+}
+
+try {
+    agent.result("spring")
+}
+catch (ex: InteractionRequiredException) {
+    val question = ex.payload    // "Publish '...'?"
+    val approval = agent.resumeResult(ex.runId, Approval(true, "Lovely")).output()
+}
+----
+======
+
+The run resumes from its last checkpoint, so the poem is not drafted again.
+A tool can also pause the run, by throwing an `InteractionRequiredException`.
+With a `ChatClient`, xref:tools/confirmation.adoc[tool call confirmation] pauses the loop so that a person can approve a tool call.

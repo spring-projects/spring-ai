@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="background:#FFFFFF" viewBox="0 220 960 220" width="960" height="220" role="img" aria-label="Human in the loop">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#34302d"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 17px; fill: #34302d; }
+    .t { font-size: 18px; font-weight: 600; }
+    .m { font-size: 14.5px; fill: #6a6a6a; }
+    .c { font-family: Menlo, Consolas, monospace; font-size: 14.5px; }
+    .n { fill: #f1f8ec; stroke: #6db33f; stroke-width: 2; }
+    .o { fill: #fdf2e3; stroke: #e0903a; stroke-width: 2; }
+    .k { fill: #34302d; }
+    .e { stroke: #34302d; stroke-width: 1.8; fill: none; marker-end: url(#a); }
+    .r { stroke: #c0392b; stroke-width: 1.8; fill: none; marker-end: url(#r); stroke-dasharray: 6 4; }
+    .f { fill: none; stroke: #d0d0d0; stroke-width: 1.5; stroke-dasharray: 5 4; }
+  </style>
+
+  <rect class="f" x="10" y="230" width="940" height="200" rx="10"/>
+  <text class="t" x="26" y="256">Human in the loop</text>
+  <circle class="n" cx="40" cy="340" r="9"/>
+  <rect class="n" x="80" y="315" width="130" height="50" rx="8"/><text x="145" y="345" text-anchor="middle">forecast</text>
+  <rect class="o" x="290" y="315" width="130" height="50" rx="8"/><text x="355" y="345" text-anchor="middle">approve</text>
+  <rect class="n" x="710" y="315" width="130" height="50" rx="8"/><text x="775" y="345" text-anchor="middle">pack</text>
+  <circle cx="910" cy="340" r="11" fill="#fff" stroke="#6db33f" stroke-width="2"/><circle cx="910" cy="340" r="6" fill="#6db33f"/>
+  <path class="e" d="M49,340 L80,340"/><path class="e" d="M210,340 L290,340"/><path class="e" d="M840,340 L897,340"/>
+  <rect class="k" x="244" y="333" width="14" height="14" transform="rotate(45 251 340)"/>
+  <text class="m" x="251" y="385" text-anchor="middle">checkpoint</text>
+  <path class="e" d="M420,340 L445,340" stroke-dasharray="5 4"/>
+  <text class="m" x="430" y="405" text-anchor="middle">run paused, nothing is running</text>
+  <rect class="o" x="445" y="305" width="240" height="70" rx="35"/>
+  <text x="565" y="335" text-anchor="middle">a human answers</text><text class="c" x="565" y="358" text-anchor="middle">resumeResult(runId,value)</text>
+  <path class="e" d="M685,340 L710,340"/>
+  <text class="c" x="355" y="298" text-anchor="middle">InteractionRequiredException</text>
+  <text class="m" x="355" y="282" text-anchor="middle">question as payload</text>
+</svg>

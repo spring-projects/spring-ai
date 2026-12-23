@@ -101,6 +101,8 @@ All streamable-HTTP properties are prefixed with `spring.ai.mcp.server.streamabl
 |`mcp-endpoint` |Custom MCP endpoint path |`/mcp`
 |`keep-alive-interval` |Connection keep-alive interval |`null` (disabled)
 |`disallow-delete` |Disallow delete operations |`false`
+|`max-sessions` |Maximum number of concurrent sessions. Initialization requests beyond this limit are rejected with HTTP 503 |`10000`
+|`session-idle-timeout` |Duration of inactivity after which a session is evicted. Set to `0` to disable idle eviction |`30m` (twice `keep-alive-interval` if that is `30m` or more)
 |===
 
 == Features and Capabilities
@@ -344,10 +346,26 @@ NOTE: Currently, for streamable-http servers, the keep-alive mechanism is availa
 
 === Session Limits
 
-A Streamable-HTTP server keeps one session per connected client.
-By default, the transport accepts up to 100,000 sessions, answers further `initialize` requests with HTTP 503, and never closes idle sessions.
-There are no configuration properties for these limits.
-Set them with a xref:mcp/server/index.adoc#_customizing_the_server_and_the_transport[transport customizer], which keeps the endpoint and the keep-alive interval set by the properties:
+Every successful `initialize` request creates a server-side session that is kept until the client sends a `DELETE` request or the session is evicted.
+The server limits the number of concurrent sessions with `max-sessions` and evicts sessions that receive no requests for `session-idle-timeout`.
+Any `GET`, `POST` or `DELETE` request that resolves to a session counts as activity.
+Clients that hold a session idle for longer than the timeout receive HTTP 404 and have to initialize a new session.
+
+[source,yaml]
+----
+spring:
+  ai:
+    mcp:
+      server:
+        streamable-http:
+          max-sessions: 5000
+          session-idle-timeout: 10m
+----
+
+When `keep-alive-interval` is set, `session-idle-timeout` must be greater than it, otherwise the application fails to start.
+If idle eviction is disabled, sessions are only released when the client sends a `DELETE` request, so abandoned sessions permanently occupy slots until `max-sessions` is reached.
+
+The limits can also be set with a xref:mcp/server/index.adoc#_customizing_the_server_and_the_transport[transport customizer], which is applied after the properties:
 
 [source,java]
 ----
@@ -360,8 +378,13 @@ McpServerCustomizer<WebMvcStreamableServerTransportProvider.Builder> sessionLimi
 ----
 
 For WebFlux, customize `WebFluxStreamableServerTransportProvider.Builder`, which has the same methods.
-`sessionIdleTimeout` closes the sessions that received no request from their client for longer than the given duration.
-When `keep-alive-interval` is set as well, the idle timeout must be longer than the keep-alive interval, otherwise the application fails to start.
+
+NOTE: The `max-sessions` and `session-idle-timeout` defaults are applied by the Spring AI MCP server starters only.
+If you build `WebMvcStreamableServerTransportProvider` or `WebFluxStreamableServerTransportProvider` yourself, for example to replace the auto-configured bean, the builder defaults apply: idle eviction is disabled and `maxSessions` is `100000`.
+Set both explicitly when using the builder.
+
+WARNING: These limits reduce the impact of abandoned sessions, but they are not a substitute for authentication or rate limiting.
+An MCP endpoint that is reachable by untrusted clients should be protected, for example with Spring Security or a gateway.
 
 == Usage Examples
 

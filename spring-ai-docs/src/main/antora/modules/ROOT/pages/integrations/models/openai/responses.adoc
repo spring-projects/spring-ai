@@ -78,7 +78,7 @@ The `spring.ai.openai.responses` prefix configures the model.
 |====
 | Property | Description | Default
 
-| spring.ai.openai.responses.model | The model to use. | gpt-5-mini
+| spring.ai.openai.responses.model | The model to use. | `gpt-5.4-mini`
 | spring.ai.openai.responses.max-output-tokens | Upper bound on generated tokens, reasoning tokens included. | -
 | spring.ai.openai.responses.temperature | Sampling temperature. | -
 | spring.ai.openai.responses.top-p | Nucleus sampling. | -
@@ -104,6 +104,8 @@ The `spring.ai.openai.responses` prefix configures the model.
 | spring.ai.openai.responses.hosted-tools.code-interpreter.enabled | Enable server-side Python execution. | false
 | spring.ai.openai.responses.hosted-tools.image-generation.enabled | Enable server-side image generation. | false
 |====
+
+NOTE: The default model, `gpt-5.4-mini`, accepts `temperature` and `top-p` only with reasoning effort `none`, which is its default.
 
 Connection properties (`api-key`, `base-url`, `timeout`, `max-retries`, `proxy`, `custom-headers`, Microsoft Foundry and GitHub Models flags) are shared with the other OpenAI models under `spring.ai.openai`, and can be overridden per model under `spring.ai.openai.responses`.
 

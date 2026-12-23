@@ -63,6 +63,24 @@ When `false`, code blocks create separate `Document` objects.
 When `false`, blockquotes create separate `Document` objects.
 * `additionalMetadata`: Allows you to add custom metadata to all created `Document` objects.
 
+== Reading Multiple Files
+
+The `String` constructors of `MarkdownDocumentReader` read a single resource, which is resolved with a `DefaultResourceLoader`, like the other document readers.
+They reject location patterns, such as `classpath:docs/*.md` or locations that start with `classpath*:`.
+
+To read all the resources that match a pattern, resolve them with a `ResourcePatternResolver` and pass them to the constructor that accepts a `List<Resource>`:
+
+[source,java]
+----
+Resource[] resources = new PathMatchingResourcePatternResolver().getResources("classpath:docs/*.md");
+MarkdownDocumentReader reader = new MarkdownDocumentReader(List.of(resources), config);
+List<Document> documents = reader.get();
+----
+
+In a Spring application, the `ApplicationContext` is a `ResourcePatternResolver`, and a `Resource[]` injected with `@Value("classpath:docs/*.md")` is resolved the same way.
+
+NOTE: The location passed to `MarkdownDocumentReader`, whether a single location or a pattern, should be defined by your application and not derived from untrusted input.
+
 == Sample Document: code.md
 
 [source,markdown]

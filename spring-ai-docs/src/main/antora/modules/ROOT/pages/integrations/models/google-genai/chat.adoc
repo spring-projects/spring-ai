@@ -994,6 +994,7 @@ Next, create a `GoogleGenAiChatModel` and use it for text generations:
 ----
 Client genAiClient = Client.builder()
     .apiKey(System.getenv("GOOGLE_API_KEY"))
+    .httpOptions(HttpOptions.builder().apiVersion("v1beta").build())
     .build();
 
 var chatModel = GoogleGenAiChatModel.builder()
@@ -1007,6 +1008,11 @@ var chatModel = GoogleGenAiChatModel.builder()
 ChatResponse response = chatModel.call(
     new Prompt("Generate the names of 5 famous pirates."));
 ----
+
+NOTE: Set the `v1beta` API version on a client that you build for the Gemini Developer API.
+The Google GenAI SDK defaults to `v1`, the stable version of the API, which at the time of writing rejects function calling and JSON output, and doesn't serve context caching or the preview models.
+The auto-configured client already uses `v1beta`, unless the `GOOGLE_GENAI_API_VERSION` environment variable of the SDK names another version.
+That variable applies to the Vertex AI clients too, so prefer its value `beta`, which selects the beta version of each API.
 
 === Using Vertex AI
 

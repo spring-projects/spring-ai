@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.session.jdbc;
@@ -32,6 +21,7 @@ import org.springframework.jdbc.support.JdbcUtils;
  * @see H2JdbcSessionRepositoryDialect
  * @see MysqlJdbcSessionRepositoryDialect
  * @see SqlServerJdbcSessionRepositoryDialect
+ * @see HsqldbJdbcSessionRepositoryDialect
  * @author Christian Tzolov
  * @since 2.1.0
  */
@@ -60,8 +50,8 @@ public interface JdbcSessionRepositoryDialect {
 	/**
 	 * The clause appended after a query's {@code ORDER BY} to keep at most as many rows
 	 * as its single parameter, bound last. The default, {@code LIMIT ?}, serves
-	 * PostgreSQL, H2, MySQL and MariaDB; a database without {@code LIMIT} returns its own
-	 * form, such as {@code OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY}.
+	 * PostgreSQL, H2, HSQLDB, MySQL and MariaDB; a database without {@code LIMIT} returns
+	 * its own form, such as {@code OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY}.
 	 */
 	default String getLimitClause() {
 		return "LIMIT ?";
@@ -92,7 +82,7 @@ public interface JdbcSessionRepositoryDialect {
 
 	/**
 	 * The dialect of the database the data source connects to, from its product name:
-	 * PostgreSQL, H2, MySQL, MariaDB or Microsoft SQL Server.
+	 * PostgreSQL, H2, HSQLDB, MySQL, MariaDB or Microsoft SQL Server.
 	 * @throws IllegalStateException if the product name cannot be read or the database is
 	 * not supported; set the dialect with
 	 * {@link JdbcSessionRepository.Builder#dialect(JdbcSessionRepositoryDialect)} then
@@ -104,23 +94,27 @@ public interface JdbcSessionRepositoryDialect {
 		}
 		catch (Exception ex) {
 			throw new IllegalStateException("Could not determine the database product name to select a "
-					+ "JdbcSessionRepositoryDialect; set one explicitly via JdbcSessionRepository.builder().dialect(...)",
+					+ "JdbcSessionRepositoryDialect; set one explicitly via JdbcSessionRepository.builder().dialect(...)"
+					+ " or, with the Spring Boot auto-configuration, a JdbcSessionRepositoryBuilderCustomizer bean",
 					ex);
 		}
 		if (productName == null || productName.isBlank()) {
 			throw new IllegalStateException(
 					"Database product name is null or blank; set a JdbcSessionRepositoryDialect "
-							+ "explicitly via JdbcSessionRepository.builder().dialect(...)");
+							+ "explicitly via JdbcSessionRepository.builder().dialect(...)"
+							+ " or, with the Spring Boot auto-configuration, a JdbcSessionRepositoryBuilderCustomizer bean");
 		}
 		return switch (productName) {
 			case "PostgreSQL" -> new PostgresJdbcSessionRepositoryDialect();
 			case "H2" -> new H2JdbcSessionRepositoryDialect();
+			case "HSQL Database Engine" -> new HsqldbJdbcSessionRepositoryDialect();
 			case "MySQL", "MariaDB" -> new MysqlJdbcSessionRepositoryDialect();
 			case "Microsoft SQL Server" -> new SqlServerJdbcSessionRepositoryDialect();
 			default -> throw new IllegalStateException("No JdbcSessionRepositoryDialect for database '" + productName
-					+ "'; supported: PostgreSQL, H2, MySQL, MariaDB, Microsoft SQL Server. "
+					+ "'; supported: PostgreSQL, H2, HSQLDB, MySQL, MariaDB, Microsoft SQL Server. "
 					+ "Implement JdbcSessionRepositoryDialect and set it "
-					+ "via JdbcSessionRepository.builder().dialect(...)");
+					+ "via JdbcSessionRepository.builder().dialect(...)"
+					+ " or, with the Spring Boot auto-configuration, a JdbcSessionRepositoryBuilderCustomizer bean");
 		};
 	}
 

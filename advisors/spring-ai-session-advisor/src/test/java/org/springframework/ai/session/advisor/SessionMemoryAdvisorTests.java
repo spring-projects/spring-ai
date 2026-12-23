@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.session.advisor;
@@ -25,10 +14,12 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Flux;
 
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.AdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
@@ -58,7 +49,9 @@ import org.springframework.util.MimeTypeUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Integration tests for {@link SessionMemoryAdvisor} exercised end-to-end through a
@@ -147,6 +140,62 @@ class SessionMemoryAdvisorTests {
 		assertThat(events).hasSize(2);
 		assertThat(events.get(1).getMessage().getText()).isEqualTo("Spring AI is a framework for AI apps.");
 		assertThat(events.get(1).getMessageType().getValue()).isEqualTo("assistant");
+	}
+
+	// --- Stream hook ---
+
+	@Test
+	void streamThatEmitsNoChunkStillCompletesTheTurn() {
+		ChatClientRequest request = buildRequest(this.sessionId, "Hello?");
+		StreamAdvisorChain chain = mock(StreamAdvisorChain.class);
+		when(chain.nextStream(any())).thenReturn(Flux.empty());
+
+		List<ChatClientResponse> responses = this.advisor.adviseStream(request, chain).collectList().block();
+
+		assertThat(responses).isEmpty();
+		// before() stored the user message; the aggregated reply of an empty stream
+		// is an empty assistant message, which the default filter does not store.
+		List<SessionEvent> events = this.sessionService.getEvents(this.sessionId);
+		assertThat(events).hasSize(1);
+		assertThat(events.get(0).getMessage().getText()).isEqualTo("Hello?");
+	}
+
+	@Test
+	void streamThatEmitsOneChunkStoresTheReply() {
+		ChatClientRequest request = buildRequest(this.sessionId, "Hello?");
+		StreamAdvisorChain chain = mock(StreamAdvisorChain.class);
+		when(chain.nextStream(any())).thenAnswer(invocation -> {
+			ChatClientRequest forwarded = invocation.getArgument(0);
+			ChatClientResponse chunk = ChatClientResponse.builder()
+				.chatResponse(new ChatResponse(List.of(new Generation(new AssistantMessage("Hi there")))))
+				.context(forwarded.context())
+				.build();
+			return Flux.just(chunk);
+		});
+
+		this.advisor.adviseStream(request, chain).collectList().block();
+
+		List<SessionEvent> events = this.sessionService.getEvents(this.sessionId);
+		assertThat(events).hasSize(2);
+		assertThat(events.get(1).getMessage().getText()).isEqualTo("Hi there");
+	}
+
+	@Test
+	void streamWhoseChunksLackTheSessionIdStoresTheReply() {
+		ChatClientRequest request = buildRequest(this.sessionId, "Hello?");
+		StreamAdvisorChain chain = mock(StreamAdvisorChain.class);
+		// A downstream advisor that rebuilds the response without copying the context
+		ChatClientResponse chunk = ChatClientResponse.builder()
+			.chatResponse(new ChatResponse(List.of(new Generation(new AssistantMessage("Hi there")))))
+			.context(Map.of("other", "value"))
+			.build();
+		when(chain.nextStream(any())).thenReturn(Flux.just(chunk));
+
+		this.advisor.adviseStream(request, chain).collectList().block();
+
+		List<SessionEvent> events = this.sessionService.getEvents(this.sessionId);
+		assertThat(events).hasSize(2);
+		assertThat(events.get(1).getMessage().getText()).isEqualTo("Hi there");
 	}
 
 	// --- Full round-trip ---

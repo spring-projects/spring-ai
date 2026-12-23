@@ -1,0 +1,484 @@
+[[agent-as-a-graph]]
+= Agent as a Graph
+
+include::partial$incubating-note.adoc[]
+
+A `ModelGraphAgent` is an xref:agents/foundations.adoc[`Agent<I, O>`] whose harness is a graph.
+This page builds one piece by piece, from a single typed node up to a run that survives a crash and waits days for the answer of a person.
+
+Its example is a trip assistant: given a `Trip`, it forecasts the weather with the help of tools, asks a person whether to go ahead, then writes a `PackingList`:
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+record Trip(String city, int days) {}
+record Forecast(String summary, boolean rainExpected) {}
+record Approval(boolean approved, String comment) {}
+record PackingList(List<String> items) {}
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+data class Trip(val city: String, val days: Int)
+data class Forecast(val summary: String, val rainExpected: Boolean)
+data class Approval(val approved: Boolean, val comment: String)
+data class PackingList(val items: List<String>)
+----
+======
+
+[[why-a-graph]]
+== Why a Graph
+
+The simplest agent is a model in a loop.
+The model answers or asks for tools, the tools run and their results go back to the model, and the loop starts over until the model answers without asking for any tool.
+This is remarkably capable, and for open-ended problems where nobody can predict the steps, it is exactly what you want.
+
+image::agents/control-vs-autonomy.svg[A model in a loop versus a graph]
+
+The trouble starts when an application needs more control than that:
+
+* The first step should always be a given tool call, because skipping it is never right.
+* The final answer should be checked before it leaves the system.
+* A person should approve before anything with side effects happens.
+* One stage should use a cheaper model, and another one a stricter prompt.
+
+In a plain loop, each of those is a request made to the model, in the hope that it follows it.
+A graph turns the shape of the work into something you write down.
+Nodes do the work: a model call, a tool execution, a plain Java function, or a whole other agent.
+Edges decide what happens next, and can look at the output of the previous node to do so.
+Cycles are allowed, since the tool calling loop itself is a graph with one cycle, and are bounded by an iteration budget.
+The model still does what it is good at, inside the nodes where you invite it to.
+
+A graph brings a few things that are hard to get otherwise:
+
+* Wiring checked by the compiler: since nodes and edges are typed, connecting two things that don't fit is a compile error rather than a surprise in production.
+* A natural unit of progress: the boundary between two nodes is a well-defined place to save state, to pause for a person, to emit an event, or to resume after a failure.
+* A structure you can see: a graph is data as much as code, so it can be drawn, reviewed and discussed.
+
+TIP: A graph is not always the answer.
+If the control flow is not the hard part of your problem, an xref:agents/chat-client.adoc[agent with a `ChatClient`], whose loop is driven by the model, is simpler, and you should prefer it.
+
+[[one-model-at-every-scale]]
+== One Model at Every Scale
+
+A graph helps at two very different scales.
+
+At the large scale, a workflow orchestrates several agents: triage a request, forecast, book.
+Each step is an agent with its own model and tools, and the graph decides the order, the branches and what runs in parallel.
+A `GraphAgent` is the agent for this job: it has no model of its own, only nodes, see xref:agents/subagents.adoc#graph-agent[GraphAgent].
+
+At the small scale, the graph is the harness around a single model: the tool calling loop, a validation of the answer, a question to a person.
+This is what a `ModelGraphAgent` is: it owns a model and its tools, and its graph decides every model call and every tool execution.
+
+image::agents/big-and-small.svg[The same graph model at three scales]
+
+These are not two different technologies: they use the same `Node`, `Graph`, execution context and features.
+A workflow step can be a subagent, which is itself a graph, whose own steps include a subgraph, which is again a graph, like the tool calling loop.
+What you learn at one level applies to the other.
+The rest of this page is about the concepts underneath, through a `ModelGraphAgent`, which uses all of them.
+
+[[model-graph-agent]]
+== ModelGraphAgent
+
+An agent is an `Agent<I, O>`: it takes an `I` and produces an `O`, which should typically be rich domain types.
+Not a string or a list of chat messages, but a `Trip` and a `Forecast`.
+
+A `ModelGraphAgent` owns a model, tools and instructions, which its graph uses through the nodes that need them.
+`ToolCallLoop` is a ready-made graph that runs the tool calling loop, and ends with the answer of the model converted to the output type:
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+Graph<Trip, Forecast> forecast = ToolCallLoop.builder()
+    .inputType(Trip.class, trip -> "Forecast the weather in %s for %d days".formatted(trip.city(), trip.days()))
+    .outputType(Forecast.class)
+    .build();
+
+Agent<Trip, Forecast> forecaster = ModelGraphAgent.builder(forecast, chatModel)
+    .instructions("You are a weather forecaster")
+    .tools(new WeatherTools())
+    .build();
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+val forecast = toolCallLoop<Trip, Forecast> { "Forecast the weather in ${it.city} for ${it.days} days" }
+
+val forecaster = modelGraphAgent<Trip, Forecast>(chatModel) {
+    instructions("You are a weather forecaster")
+    tools(WeatherTools())
+    start then subgraph("forecast", forecast) then end
+}
+----
+======
+
+Callers of `forecaster` never see a prompt.
+The conversation with the model still exists, but it is kept in a side channel of the run, `ExecutionContext.getConversation()`.
+Nodes that talk to the model read and extend it, while the data flowing along the edges stays your own types.
+The edges of the graph carry business data that you can test, serialize and reason about, while the conversation is the working memory of the model.
+
+[[anatomy-of-a-graph]]
+== Anatomy of a Graph
+
+A graph is made of nodes and of edges between them, from a `start` to an `end`.
+A `Node<I, O>` turns an `I` into an `O`, and a `Graph<I, O>` is itself typed by what enters at `start` and what comes out at `end`.
+
+image::agents/graph-anatomy.svg[Anatomy of a typed graph]
+
+Edges are typed too: the output of a node connects to the input of another one only if the types fit.
+Connecting `forecast` straight to `pack` doesn't compile, since a `Forecast` is not an `Approval`.
+When two nodes don't quite fit, a transforming edge converts the value on the way.
+
+A node declares the context it needs, and the agent running the graph provides it:
+
+* A plain node needs nothing.
+* A node that reads or writes the data of the run asks for an `ExecutionContext`.
+* A node that talks to the model asks for a `ModelExecutionContext`.
+
+A `GraphAgent`, which has no model, refuses to be built if one of its nodes needs a `ModelExecutionContext`, so the mistake shows up when you build the agent, not in the middle of a run.
+
+[[wiring-nodes]]
+== Wiring Nodes
+
+For a straight line, `Graph.sequence(..)` is all it takes.
+The graph of the trip assistant runs the tool calling loop as a subgraph, a node that remembers the forecast, an approval step, then the packing list:
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+Graph<Trip, PackingList> graph = Graph.sequence(AgentNodes.subgraph("forecast", forecast))
+    .then(remember)
+    .then(approve)
+    .then(pack)
+    .build();
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+val graph = graph<Trip, PackingList> {
+    start then AgentNodes.subgraph("forecast", forecast) then remember then approve then pack then end
+}
+----
+======
+
+For anything with branches or cycles, `Graph.builder()` adds each edge explicitly.
+A plain edge is always taken, a conditional edge is taken only when the output of its node matches, and the outgoing edges of a node are tested in the order they were added.
+That is enough to say "if the answer is rejected, go back and draft again", and `ToolCallLoop` is built exactly like that.
+
+Cycles are bounded by the iteration budget: by default, an agent stops after 100 node executions, subgraphs and subagents included, so a runaway loop ends with an error rather than a bill.
+The budget can be tuned for an agent, or lowered for a subagent.
+
+[[passing-data]]
+== Passing Data Around
+
+Most of the time, data flows from one node to the next, the output of one being the input of the other.
+That is the preferred way: it is typed, visible in the graph and easy to test.
+
+Sometimes a value is needed further down, past a few nodes that have nothing to do with it, like the forecast, needed again to write the packing list after the approval step.
+For this, every context has a typed storage, indexed by typed keys:
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+static final Key<Forecast> FORECAST = Key.of("forecast", Forecast.class);
+
+Node<Forecast, Forecast> remember = AgentNodes.builder("remember")
+    .inputType(Forecast.class)
+    .outputType(Forecast.class)
+    .action((weather, ctx) -> {
+        ctx.getStorage().set(FORECAST, weather);
+        return weather;
+    })
+    .build();
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+val FORECAST = storageKey<Forecast>("forecast")
+
+val remember = AgentNodes.builder("remember")
+    .inputType<Forecast>()
+    .outputType<Forecast>()
+    .action { weather, ctx ->
+        ctx.storage.set(FORECAST, weather)
+        weather
+    }
+    .build()
+----
+======
+
+Storage holds what the run itself produces, and is part of the state of the run: it is saved with the checkpoints and restored on resume, which is why its values must be serializable to JSON.
+
+Its counterpart is attributes: objects given to the run, like a tenant, the authenticated caller or a trace id.
+Attributes are inherited by nested contexts, immutable once set, and not serialized, since they are set again on resume, so they can hold live objects.
+As a rule of thumb, if a node produced it, it goes in storage, and if it was handed to the run, it is an attribute.
+
+[[talking-to-the-model]]
+== Talking to the Model
+
+What a `ModelGraphAgent` adds to a graph is mostly one thing: its nodes can ask for a `ModelExecutionContext`, which lets them call the model and execute tools, without ever exposing the model or the tools themselves:
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+Node<Approval, PackingList> pack = AgentNodes.builder("pack")
+    .inputType(Approval.class)
+    .outputType(PackingList.class)
+    .actionWithModel((approval, ctx) -> ctx.callStructured(
+            new UserMessage("Packing list for " + ctx.getStorage().get(FORECAST)), PackingList.class).value())
+    .build();
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+val pack = AgentNodes.builder("pack")
+    .inputType<Approval>()
+    .outputType<PackingList>()
+    .actionWithModel { _, ctx ->
+        ctx.callStructured<PackingList>(UserMessage("Packing list for ${ctx.storage.get(FORECAST)}")).value()
+    }
+    .build()
+----
+======
+
+A model call sends the instructions of the agent as a system message, followed by a snapshot of the conversation.
+The call happens outside of any lock on the conversation, and when the model answers, the request and the reply are appended together in a single update.
+That keeps the conversation consistent, even when several branches of a graph work with it at the same time.
+
+The same context offers `call(..)` for a plain model call, `callStructured(..)` to get a typed answer back, and `executeToolCalls(..)` to run the tool calls the model asked for.
+A tool that fails with a runtime exception does not fail the run: its message is handed back to the model as the result of the call, so that the model can recover.
+
+`AgentNodes` provides ready-made nodes, which most graphs combine with their own logic:
+
+* `builder(..)` creates a node from a function, like `remember` and `pack`.
+* `callModel(..)`, `callModelStructured(..)` and `executeToolCalls(..)` are the building blocks of custom loops.
+* `subgraph(..)` embeds a graph, which shares the model, tools and conversation of the agent.
+* `interrupt(..)` pauses the run until a person answers, see <<durability>>.
+* `subAgent(..)` and `parallel(..)` run other agents and branches, see <<composition>> and <<parallel>>.
+
+[[tool-call-loop]]
+== The Tool Calling Loop Is a Graph
+
+The `ToolCallLoop` used above is not special machinery inside the agent: it is a plain graph, built from three ready-made nodes.
+
+image::agents/tool-loop-graph.svg[The tool call loop as a graph]
+
+`nodeSendInput` calls the model with the input.
+If the model asks for tools, `nodeExecuteTool` runs them and `nodeSendToolResult` sends their results back, which may ask for more tools, and so on.
+When the model answers without asking for tools, the graph ends with that answer, converted to the output type.
+
+Because it is a graph, it is a building block:
+
+* Used as the graph of an agent, it gives the classic loop.
+* Embedded as a subgraph, as in the trip assistant, it is one step among others.
+* Since the next node sees the complete output of the previous one, a guardrail after the loop is a node that checks the final answer before it becomes the output of the run.
+With model streaming, the consumer of the events has already received its deltas, which are a preview.
+
+If you need something the loop doesn't do, write it in a node with `call(..)` and `executeToolCalls(..)`, and compose it the same way.
+
+[[execution-context]]
+== Execution Contexts
+
+An `ExecutionContext` is created when an attempt to run an agent starts, and ends with that attempt.
+It holds everything a run shares: the run identification, the conversation, the storage, the attributes, and the pipeline that publishes events and runs the <<durability,features>>.
+
+Contexts form a tree:
+
+image::agents/context-tree.svg[Tree of execution contexts]
+
+* The root context belongs to the top-level agent.
+* A subgraph gets a nested context: as a fragment of the same agent, it shares the conversation of its parent, with a storage of its own.
+* A subagent also gets a nested context, but its conversation is its own, derived from the one of its parent according to its xref:agents/subagents.adoc#subagent-conversation[propagation].
+* Each parallel branch runs in a nested context on its own thread, with a conversation forked from the one of its parent by default, or isolated, and never merged back.
+
+Each context knows its parent and its path from the root, like `forecast/` or `reviews[security]/`.
+Events carry that path, so you can always tell where in the tree something happened.
+
+[[composition]]
+== Three Ways to Compose
+
+Graphs compose with other graphs and agents in exactly three ways.
+
+image::agents/composition.svg[Three ways to compose]
+
+* A graph as a subgraph: `AgentNodes.subgraph(name, graph)` embeds a `Graph<A, B>` as a node of another graph.
+It is part of the same agent, and uses its model, tools, instructions and conversation, like the tool calling loop of the trip assistant.
+* An agent as a subagent: `AgentNodes.subAgent(name, agent)` embeds an `Agent<A, B>` as a node.
+It is another agent, with its own model, tools and instructions, and its conversation is set by its propagation, see xref:agents/subagents.adoc#graph-agent[GraphAgent].
+* An agent as a tool: `AgentTools.asToolCallback(agent)` exposes an `Agent<A, B>` to a model, which decides whether and when to call it, with the arguments it chooses, see xref:agents/subagents.adoc#subagents-as-tools[Agent as a Tool].
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+Node<Trip, Forecast> viaSubgraph = AgentNodes.subgraph("forecast", forecast);
+Node<Trip, Forecast> viaSubagent = AgentNodes.subAgent("forecast", forecaster);
+ToolCallback asTool = AgentTools.asToolCallback(forecaster);
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+val viaSubgraph: Node<Trip, Forecast> = AgentNodes.subgraph("forecast", forecast)
+val viaSubagent: Node<Trip, Forecast> = AgentNodes.subAgent("forecast", forecaster)
+val asTool: ToolCallback = AgentTools.asToolCallback(forecaster)
+----
+======
+
+[[parallel]]
+== Parallel Branches
+
+A graph has a single cursor, so parallelism is a node like any other.
+`AgentNodes.parallel(..)` runs several nodes at once, and returns when its branches are done.
+A branch can be any node, including a subgraph or a subagent.
+
+What counts as done is decided by a `SelectionPolicy`: wait for all branches, take the first success and cancel the others, require a quorum within a timeout, or a policy of your own.
+A combiner can then turn the outputs, even of branches of different types, into the single output of the node.
+
+Each branch runs on its own thread, virtual on Java 21 and later, in a nested context, with a forked conversation by default, or an isolated one.
+For durability, a parallel node is atomic: a run interrupted in the middle of one resumes by executing it again as a whole.
+
+[[durability]]
+== Durability and Human in the Loop
+
+Everything that is not the business of the graph goes into the pipeline of the context, through xref:agents/foundations.adoc#features[features]: hooks, interceptors and listeners.
+The graph doesn't know about them, and a feature enabled on the top-level agent also observes its subagents.
+
+The `CheckpointFeature` installs an interceptor on nodes: after each node completes, it saves a checkpoint, with where the run is, its conversation and its storage.
+This is what makes a run durable.
+If the process crashes, running the agent again with the same run identification picks it up after the last completed node, without executing again the model calls and tools of the finished nodes.
+It works at any depth, inside subgraphs and subagents, and the checkpoints of a run are deleted once it completes.
+
+image::agents/crash-recovery.svg[Crash recovery with checkpoints]
+
+It is also what makes human in the loop possible, with no further machinery.
+`AgentNodes.interrupt(..)` pauses the run with a question.
+Nothing runs while the question waits for an answer, which can take minutes or days, even across a restart of the application with a durable store like the `FileCheckpointStore`.
+Answering resumes the run where it left off.
+
+image::agents/human-in-the-loop.svg[Human in the loop]
+
+The complete trip assistant, with its approval step and the `CheckpointFeature`:
+
+[tabs]
+======
+Java::
++
+[source,java]
+----
+static final Key<Forecast> FORECAST = Key.of("forecast", Forecast.class);
+
+Graph<Trip, Forecast> forecast = ToolCallLoop.builder()
+    .inputType(Trip.class, trip -> "Forecast the weather in %s for %d days".formatted(trip.city(), trip.days()))
+    .outputType(Forecast.class)
+    .build();
+
+Node<Forecast, Forecast> remember = AgentNodes.builder("remember")
+    .inputType(Forecast.class)
+    .outputType(Forecast.class)
+    .action((weather, ctx) -> {
+        ctx.getStorage().set(FORECAST, weather);
+        return weather;
+    })
+    .build();
+
+Node<Forecast, Approval> approve = AgentNodes.interrupt("approve", Forecast.class, Approval.class,
+        weather -> "Go ahead with this forecast: %s?".formatted(weather.summary()));
+
+Node<Approval, PackingList> pack = AgentNodes.builder("pack")
+    .inputType(Approval.class)
+    .outputType(PackingList.class)
+    .actionWithModel((approval, ctx) -> ctx.callStructured(
+            new UserMessage("Packing list for " + ctx.getStorage().get(FORECAST)), PackingList.class).value())
+    .build();
+
+Graph<Trip, PackingList> graph = Graph.sequence(AgentNodes.subgraph("forecast", forecast))
+    .then(remember)
+    .then(approve)
+    .then(pack)
+    .build();
+
+Agent<Trip, PackingList> agent = ModelGraphAgent.builder(graph, chatModel)
+    .instructions("You help travelers plan trips")
+    .tools(new WeatherTools())
+    .enable(new CheckpointFeature(checkpointStore))
+    .build();
+
+try {
+    agent.result(new Trip("Lisbon", 4));
+}
+catch (InteractionRequiredException ex) {
+    // ex.getPayload() is the question, shown to a person whenever it suits them
+    PackingList packingList = agent.resumeResult(ex.getRunId(), new Approval(true, "Looks good")).output();
+}
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+val FORECAST = storageKey<Forecast>("forecast")
+
+val agent = modelGraphAgent<Trip, PackingList>(chatModel) {
+    instructions("You help travelers plan trips")
+    tools(WeatherTools())
+    enable(CheckpointFeature(checkpointStore))
+    val forecast = subgraph("forecast", toolCallLoop<Trip, Forecast> { "Forecast the weather in ${it.city} for ${it.days} days" })
+    val remember = node<Forecast, Forecast>("remember") { weather, ctx ->
+        ctx.storage.set(FORECAST, weather)
+        weather
+    }
+    val approve = interrupt<Forecast, Approval>("approve") { weather -> "Go ahead with this forecast: ${weather.summary}?" }
+    val pack = node<Approval, PackingList>("pack") { _, ctx ->
+        ctx.callStructured<PackingList>(UserMessage("Packing list for ${ctx.storage.get(FORECAST)}")).value()
+    }
+    start then forecast then remember then approve then pack then end
+}
+
+try {
+    agent.result(Trip("Lisbon", 4))
+}
+catch (ex: InteractionRequiredException) {
+    // ex.payload is the question, shown to a person whenever it suits them
+    val packingList = agent.resumeResult(ex.runId, Approval(true, "Looks good")).output()
+}
+----
+======
+
+When the run resumes, the model is not called again for the forecast: the run continues from its last checkpoint, running the `approve` step again, which this time receives the answer.
+Since a graph follows its edges again from the output of the last completed node when it resumes, the conditions of its edges must be pure functions of that output.
+
+[[learn-more]]
+== Learn More
+
+* https://spring.io/blog/2026/12/09/spring-ai-modelgraphagent[Inside ModelGraphAgent: your agent as a graph], the blog post this page is based on.
+* The https://github.com/spring-projects-experimental/spring-ai-agent/blob/main/DESIGN.md[design document] of `Agent<I, O>`.
+* The integration tests of the https://github.com/spring-projects-experimental/spring-ai-agent[repository], which all run offline with a scripted model, like `HumanInTheLoopTests`, `ParallelTests` and `TripPlannerTests`.

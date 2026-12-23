@@ -183,4 +183,4 @@ public class Embedding implements ModelResult<float[]> {
 == Available Implementations [[available-implementations]]
 
 The xref:integrations/models/index.adoc[Model Providers] page lists the providers that implement an embedding model.
-Some of them run without a hosted service: xref:integrations/models/transformers.adoc[Transformers (ONNX)] and the community-maintained xref:integrations/models/jinfer/embeddings.adoc[Qxotic jinfer] compute embeddings inside the JVM, and xref:integrations/models/ollama/embeddings.adoc[Ollama] on your own machine.
+Some of them run without a hosted service: xref:integrations/models/transformers.adoc[Transformers (ONNX)] and the community-maintained xref:integrations/models/jinfer/embeddings.adoc[Quixotic AI Jinfer] compute embeddings inside the JVM, and xref:integrations/models/ollama/embeddings.adoc[Ollama] on your own machine.

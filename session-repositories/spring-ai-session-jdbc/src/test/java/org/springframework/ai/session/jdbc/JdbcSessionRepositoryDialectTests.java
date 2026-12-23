@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.session.jdbc;
@@ -53,6 +42,8 @@ class JdbcSessionRepositoryDialectTests {
 			.isInstanceOf(MysqlJdbcSessionRepositoryDialect.class);
 		assertThat(JdbcSessionRepositoryDialect.from(dataSourceReporting("Microsoft SQL Server")))
 			.isInstanceOf(SqlServerJdbcSessionRepositoryDialect.class);
+		assertThat(JdbcSessionRepositoryDialect.from(dataSourceReporting("HSQL Database Engine")))
+			.isInstanceOf(HsqldbJdbcSessionRepositoryDialect.class);
 	}
 
 	// -------------------------------------------------------------------------
@@ -64,6 +55,15 @@ class JdbcSessionRepositoryDialectTests {
 		assertThat(new PostgresJdbcSessionRepositoryDialect().getLimitClause()).isEqualTo("LIMIT ?");
 		assertThat(new H2JdbcSessionRepositoryDialect().getLimitClause()).isEqualTo("LIMIT ?");
 		assertThat(new MysqlJdbcSessionRepositoryDialect().getLimitClause()).isEqualTo("LIMIT ?");
+		assertThat(new HsqldbJdbcSessionRepositoryDialect().getLimitClause()).isEqualTo("LIMIT ?");
+	}
+
+	@Test
+	void hsqldbUpsertKeepsCreatedAt() {
+		String upsert = new HsqldbJdbcSessionRepositoryDialect().getUpsertSessionSql();
+		assertThat(upsert.strip()).startsWith("MERGE INTO AI_SESSION");
+		assertThat(upsert).contains("SET expires_at = s.expires_at, metadata = s.metadata")
+			.doesNotContain("created_at = s.created_at");
 	}
 
 	@Test

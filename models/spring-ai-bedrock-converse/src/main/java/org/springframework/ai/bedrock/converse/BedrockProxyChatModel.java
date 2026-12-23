@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.bedrock.converse;
@@ -55,6 +44,8 @@ import software.amazon.awssdk.services.bedrockruntime.model.ConverseResponse;
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamRequest;
 import software.amazon.awssdk.services.bedrockruntime.model.DocumentBlock;
 import software.amazon.awssdk.services.bedrockruntime.model.DocumentSource;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailConfiguration;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailStreamConfiguration;
 import software.amazon.awssdk.services.bedrockruntime.model.ImageBlock;
 import software.amazon.awssdk.services.bedrockruntime.model.ImageSource;
 import software.amazon.awssdk.services.bedrockruntime.model.InferenceConfiguration;
@@ -463,7 +454,7 @@ public class BedrockProxyChatModel implements ChatModel {
 		Map<String, String> requestMetadata = ConverseApiUtils
 			.getRequestMetadata(prompt.getUserMessage().getMetadata());
 
-		return ConverseRequest.builder()
+		ConverseRequest.Builder converseRequestBuilder = ConverseRequest.builder()
 			.modelId(options.getModel())
 			.inferenceConfig(inferenceConfiguration)
 			.messages(instructionMessages)
@@ -471,8 +462,18 @@ public class BedrockProxyChatModel implements ChatModel {
 			.additionalModelRequestFields(additionalModelRequestFields)
 			.toolConfig(toolConfiguration)
 			.requestMetadata(requestMetadata)
-			.outputConfig(buildOutputConfig(options))
-			.build();
+			.outputConfig(buildOutputConfig(options));
+
+		if (StringUtils.hasText(bedrockOptions.getGuardrailId())
+				&& StringUtils.hasText(bedrockOptions.getGuardrailVersion())) {
+			converseRequestBuilder.guardrailConfig(GuardrailConfiguration.builder()
+				.guardrailIdentifier(bedrockOptions.getGuardrailId())
+				.guardrailVersion(bedrockOptions.getGuardrailVersion())
+				.trace(bedrockOptions.getGuardrailTrace())
+				.build());
+		}
+
+		return converseRequestBuilder.build();
 	}
 
 	private static CachePointBlock buildCachePoint(@Nullable BedrockCacheOptions cacheOptions) {
@@ -886,6 +887,9 @@ public class BedrockProxyChatModel implements ChatModel {
 		if (response.usage().cacheWriteInputTokens() != null) {
 			additionalMetadata.put("cacheWriteInputTokens", response.usage().cacheWriteInputTokens());
 		}
+		if (response.trace() != null && response.trace().guardrail() != null) {
+			additionalMetadata.put(ConverseApiUtils.GUARDRAIL_TRACE_METADATA_KEY, response.trace().guardrail());
+		}
 		if (!additionalMetadata.isEmpty()) {
 			metadataBuilder.metadata(additionalMetadata);
 		}
@@ -931,7 +935,7 @@ public class BedrockProxyChatModel implements ChatModel {
 				observation.start();
 			}
 
-			ConverseStreamRequest converseStreamRequest = ConverseStreamRequest.builder()
+			ConverseStreamRequest.Builder converseStreamRequestBuilder = ConverseStreamRequest.builder()
 				.modelId(converseRequest.modelId())
 				.inferenceConfig(converseRequest.inferenceConfig())
 				.messages(converseRequest.messages())
@@ -939,8 +943,21 @@ public class BedrockProxyChatModel implements ChatModel {
 				.additionalModelRequestFields(converseRequest.additionalModelRequestFields())
 				.toolConfig(converseRequest.toolConfig())
 				.requestMetadata(converseRequest.requestMetadata())
-				.outputConfig(converseRequest.outputConfig())
-				.build();
+				.outputConfig(converseRequest.outputConfig());
+
+			GuardrailConfiguration guardrailConfig = converseRequest.guardrailConfig();
+			if (guardrailConfig != null) {
+				BedrockChatOptions bedrockOptions = (BedrockChatOptions) prompt.getOptions();
+				converseStreamRequestBuilder.guardrailConfig(GuardrailStreamConfiguration.builder()
+					.guardrailIdentifier(guardrailConfig.guardrailIdentifier())
+					.guardrailVersion(guardrailConfig.guardrailVersion())
+					.trace(guardrailConfig.trace())
+					.streamProcessingMode(
+							(bedrockOptions != null) ? bedrockOptions.getGuardrailStreamProcessingMode() : null)
+					.build());
+			}
+
+			ConverseStreamRequest converseStreamRequest = converseStreamRequestBuilder.build();
 
 			Usage accumulatedUsage = null;
 			if (perviousChatResponse != null && perviousChatResponse.getMetadata() != null) {

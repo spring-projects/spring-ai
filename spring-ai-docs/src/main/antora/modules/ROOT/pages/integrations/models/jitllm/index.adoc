@@ -1,0 +1,20 @@
+[[jitllm]]
+= jitLLM
+:community-project: The jitLLM Spring AI integration
+:community-docs: https://github.com/beehive-lab/jitllm/tree/main/spring-ai
+:community-issues: https://github.com/beehive-lab/jitllm/issues
+
+include::partial$community-note.adoc[]
+
+https://github.com/beehive-lab/jitllm[jitLLM] runs GGUF models inside your application's JVM, without a separate inference server.
+Models run on the CPU, or on a GPU through https://github.com/beehive-lab/TornadoVM[TornadoVM]: NVIDIA (CUDA), Intel and AMD (OpenCL) and Apple Silicon (Metal), from the same jar.
+
+The integration is maintained by the jitLLM project and released with jitLLM, and its artifacts are published to Maven Central under the `io.github.beehive-lab` group.
+
+[cols="1,3", stripes=even]
+|====
+| Model type | What it covers
+
+| xref:integrations/models/jitllm/chat.adoc[Chat]
+| Chat and streaming on the CPU or a GPU, tool calling, reasoning (thinking) control, model download from Hugging Face, and a device memory preflight.
+|====

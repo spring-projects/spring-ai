@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="background:#FFFFFF" viewBox="0 0 900 545" width="900" height="545" role="img" aria-label="The same graph model at three scales">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#34302d"/></marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 17px; fill: #34302d; }
+    .t { font-size: 18px; font-weight: 600; }
+    .m { font-size: 14.5px; fill: #6a6a6a; }
+    .n { fill: #f1f8ec; stroke: #6db33f; stroke-width: 2; }
+    .h { fill: #6db33f; stroke: #4e8a28; stroke-width: 2; }
+    .ht { fill: #fff; }
+    .e { stroke: #34302d; stroke-width: 1.8; fill: none; marker-end: url(#a); }
+    .f { fill: none; stroke: #b8b8b8; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .z { stroke: #6db33f; stroke-width: 1.5; stroke-dasharray: 3 3; fill: none; }
+  </style>
+
+  <rect class="f" x="20" y="20" width="860" height="120" rx="10"/>
+  <text class="t" x="36" y="44">Workflow: a GraphAgent orchestrating subagents</text>
+  <circle class="n" cx="50" cy="95" r="9"/>
+  <rect class="n" x="80" y="70" width="130" height="50" rx="8"/><text x="145" y="100" text-anchor="middle">triage</text>
+  <rect class="h" x="260" y="70" width="170" height="50" rx="8"/><text class="ht" x="345" y="100" text-anchor="middle">forecast (subAgent)</text>
+  <rect class="n" x="480" y="70" width="130" height="50" rx="8"/><text x="545" y="100" text-anchor="middle">book</text>
+  <circle cx="680" cy="95" r="11" fill="#fff" stroke="#6db33f" stroke-width="2"/><circle cx="680" cy="95" r="6" fill="#6db33f"/>
+  <path class="e" d="M59,95 L80,95"/><path class="e" d="M210,95 L260,95"/><path class="e" d="M430,95 L480,95"/><path class="e" d="M610,95 L667,95"/>
+
+  <path class="z" d="M260,120 L20,180"/><path class="z" d="M430,120 L880,180"/>
+
+  <rect class="f" x="20" y="180" width="860" height="130" rx="10"/>
+  <text class="t" x="36" y="204">Agent: a ModelGraphAgent, the graph is the agent</text>
+  <circle class="n" cx="50" cy="265" r="9"/>
+  <rect class="h" x="80" y="240" width="200" height="50" rx="8"/><text class="ht" x="180" y="270" text-anchor="middle">forecast (subgraph)</text>
+  <rect class="n" x="320" y="240" width="120" height="50" rx="8"/><text x="380" y="270" text-anchor="middle">check</text>
+  <rect class="n" x="480" y="240" width="120" height="50" rx="8"/><text x="540" y="270" text-anchor="middle">approve</text>
+  <rect class="n" x="640" y="240" width="120" height="50" rx="8"/><text x="700" y="270" text-anchor="middle">pack</text>
+  <circle cx="820" cy="265" r="11" fill="#fff" stroke="#6db33f" stroke-width="2"/><circle cx="820" cy="265" r="6" fill="#6db33f"/>
+  <path class="e" d="M59,265 L80,265"/><path class="e" d="M280,265 L320,265"/><path class="e" d="M440,265 L480,265"/><path class="e" d="M600,265 L640,265"/><path class="e" d="M760,265 L807,265"/>
+
+  <path class="z" d="M80,290 L20,370"/><path class="z" d="M280,290 L880,370"/>
+
+  <rect class="f" x="20" y="370" width="860" height="155" rx="10"/>
+  <text class="t" x="36" y="394">Subgraph: the tool loop, again a graph</text>
+  <circle class="n" cx="50" cy="450" r="9"/>
+  <rect class="n" x="80" y="425" width="150" height="50" rx="8"/><text x="155" y="455" text-anchor="middle">send input</text>
+  <rect class="n" x="300" y="425" width="150" height="50" rx="8"/><text x="375" y="455" text-anchor="middle">execute tool</text>
+  <rect class="n" x="520" y="425" width="170" height="50" rx="8"/><text x="605" y="455" text-anchor="middle">send tool result</text>
+  <circle cx="820" cy="450" r="11" fill="#fff" stroke="#6db33f" stroke-width="2"/><circle cx="820" cy="450" r="6" fill="#6db33f"/>
+  <path class="e" d="M59,450 L80,450"/><path class="e" d="M230,450 L300,450"/><path class="e" d="M450,450 L520,450"/><path class="e" d="M690,450 L807,450"/>
+  <path class="e" d="M580,475 C580,510 400,510 400,475"/>
+  <text class="m" x="490" y="518" text-anchor="middle">more tool calls</text>
+  <text class="m" x="750" y="442" text-anchor="middle">final answer</text>
+</svg>

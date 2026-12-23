@@ -1,21 +1,11 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.mcp.server.webflux.autoconfigure;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -83,6 +73,37 @@ class McpServerStreamableHttpWebFluxAutoConfigurationIT {
 				assertThat(context).hasSingleBean(WebFluxStreamableServerTransportProvider.class);
 				assertThat(context).hasSingleBean(RouterFunction.class);
 			});
+	}
+
+	@Test
+	void sessionLimitsHaveSafeDefaults() {
+		this.contextRunner.run(context -> assertThat(context.getBean(WebFluxStreamableServerTransportProvider.class))
+			.hasFieldOrPropertyWithValue("maxSessions", 10_000L)
+			.hasFieldOrPropertyWithValue("sessionIdleTimeout", Duration.ofMinutes(30)));
+	}
+
+	@Test
+	void sessionLimitsConfiguration() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.mcp.server.streamable-http.max-sessions=50",
+					"spring.ai.mcp.server.streamable-http.session-idle-timeout=PT5M")
+			.run(context -> assertThat(context.getBean(WebFluxStreamableServerTransportProvider.class))
+				.hasFieldOrPropertyWithValue("maxSessions", 50L)
+				.hasFieldOrPropertyWithValue("sessionIdleTimeout", Duration.ofMinutes(5)));
+	}
+
+	@Test
+	void zeroSessionIdleTimeoutDisablesIdleEviction() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.streamable-http.session-idle-timeout=0s")
+			.run(context -> assertThat(context.getBean(WebFluxStreamableServerTransportProvider.class))
+				.hasFieldOrPropertyWithValue("sessionIdleTimeout", null));
+	}
+
+	@Test
+	void defaultSessionIdleTimeoutAdaptsToLongKeepAliveInterval() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.streamable-http.keep-alive-interval=PT1H")
+			.run(context -> assertThat(context.getBean(WebFluxStreamableServerTransportProvider.class))
+				.hasFieldOrPropertyWithValue("sessionIdleTimeout", Duration.ofHours(2)));
 	}
 
 	@Test

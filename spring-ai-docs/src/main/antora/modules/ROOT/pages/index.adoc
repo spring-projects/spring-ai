@@ -23,7 +23,7 @@ In the other direction it brings the work of the model into your application: an
 == Building Blocks
 
 The following map shows the parts of Spring AI.
-Green parts belong to Spring AI, and blue parts are projects of the https://github.com/spring-ai-community[Spring AI Community].
+Green parts belong to Spring AI, purple parts incubate in https://github.com/spring-projects-experimental[spring-projects-experimental] before becoming part of Spring AI, and blue parts are projects of the https://github.com/spring-ai-community[Spring AI Community].
 A light-blue model provider is a xref:integrations/community/index.adoc[community-maintained integration] that its provider maintains in its own repository.
 Select a part to go to its documentation.
 
@@ -66,7 +66,7 @@ xref:memory/session/index.adoc[Session memory] stores it as a log of events, com
 | Maps model output to Java types.
 
 | xref:agents/index.adoc[Agents]
-| Combines these blocks into applications in which the model decides what to do next, and into xref:agents/patterns.adoc[workflows] of several model calls.
+| Combines these blocks into applications in which the model decides what to do next, with a xref:agents/chat-client.adoc[`ChatClient`] or with the incubating xref:agents/foundations.adoc[`Agent<I, O>`] API, and into xref:agents/patterns.adoc[workflows] of several model calls.
 
 | xref:evaluation/index.adoc[Evaluation and testing]
 | Utilities for evaluating generated content and for running models and stores locally in tests.

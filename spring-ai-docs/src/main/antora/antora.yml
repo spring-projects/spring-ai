@@ -13,5 +13,6 @@ ext:
 asciidoc:
   attributes:
     agent-utils-docs: 'https://spring-ai-community.github.io/spring-ai-agent-utils/latest'
+    spring-ai-agent-version: '0.8.0'
     decision-extensions-docs: 'https://spring-ai-community.github.io/spring-ai-decision-extensions/latest-snapshot'
     session-extensions-docs: 'https://spring-ai-community.github.io/spring-ai-session-extensions/latest-snapshot'

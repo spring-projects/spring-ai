@@ -75,6 +75,9 @@ Import the `spring-ai-bom` to manage their versions, as described in xref:get-st
 | `spring-ai-google-genai`
 | Google GenAI Gemini models support
 
+| `spring-ai-google-genai-decision`
+| Google GenAI decision models support
+
 | `spring-ai-google-genai-embedding`
 | Google GenAI Gemini embedding models support
 
@@ -326,6 +329,9 @@ Import the `spring-ai-bom` to manage their versions, as described in xref:get-st
 
 | `spring-ai-starter-model-google-genai`
 | Spring AI Google Genai Spring Boot Starter
+
+| `spring-ai-starter-model-google-genai-decision`
+| Spring AI Google Genai Decision Spring Boot Starter
 
 | `spring-ai-starter-model-google-genai-embedding`
 | Spring AI Google Genai Embedding Spring Boot Starter

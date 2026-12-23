@@ -13,7 +13,7 @@ See xref:agents/index.adoc[Agents].
 
 Agent harness::
 Everything in an agent that isn't the model: the loop, the tools, context and memory management, and the checks around each call, as in Agent = Model + Harness.
-For an agent built on a `ChatClient`, its backbone is the client's advisor chain.
+For an agent built on a `ChatClient`, its backbone is the client's advisor chain, and for a xref:agents/graph.adoc#model-graph-agent[`ModelGraphAgent`], it is a graph.
 See xref:agents/index.adoc#agent-harness[The Agent Harness].
 
 ChatClient::

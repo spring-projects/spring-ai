@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.google.genai;
@@ -26,6 +15,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import io.micrometer.observation.ObservationRegistry;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Disabled;
@@ -412,7 +402,12 @@ class GoogleGenAiChatModelIT {
 	 * API.
 	 */
 	private static Client genAiClient() {
-		return Client.builder().apiKey(System.getenv("GOOGLE_API_KEY")).build();
+		return Client.builder()
+			.apiKey(System.getenv("GOOGLE_API_KEY"))
+			// The SDK defaults to v1, which has no function calling and no preview
+			// models.
+			.httpOptions(HttpOptions.builder().apiVersion("v1beta").build())
+			.build();
 	}
 
 	@Test
@@ -583,24 +578,28 @@ class GoogleGenAiChatModelIT {
 	void includeThoughtsReturnsReasoningPartsBesideTheAnswer() {
 		var options = GoogleGenAiChatOptions.builder()
 			.model(ChatModel.GEMINI_3_5_FLASH)
-			.thinkingBudget(1024)
+			.thinkingBudget(4096)
 			.includeThoughts(true)
 			.build();
-		var prompt = new Prompt("How many r are there in the word strawberry? Answer with just the number.", options);
+		// A multi-step puzzle, so that the model thinks, and streams a thought summary,
+		// on every request. A trivial question can be answered without thinking.
+		var prompt = new Prompt("""
+				Alice is 3 years older than Bob. In 5 years, Bob will be twice as old as Carol is now.
+				Carol is 9 years old. How old is Alice now? Answer with just the number.""", options);
 
 		ChatResponse response = this.chatModel.call(prompt);
 
 		assertThat(response.getResults()).hasSize(1);
 		AssistantMessage output = response.getResult().getOutput();
 		assertThat(output.getReasoning()).isNotEmpty();
-		assertThat(output.getText()).contains("3");
+		assertThat(output.getText()).contains("16");
 
 		AtomicReference<ChatResponse> aggregated = new AtomicReference<>();
 		new MessageAggregator().aggregate(this.chatModel.stream(prompt), aggregated::set).blockLast();
 
 		AssistantMessage streamed = aggregated.get().getResult().getOutput();
 		assertThat(streamed.getReasoning()).isNotEmpty();
-		assertThat(streamed.getText()).contains("3");
+		assertThat(streamed.getText()).contains("16");
 	}
 
 	/**

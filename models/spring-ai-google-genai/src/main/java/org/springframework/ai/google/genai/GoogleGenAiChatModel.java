@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.google.genai;
@@ -741,11 +730,10 @@ public class GoogleGenAiChatModel implements ChatModel, DisposableBean {
 
 		// TODO - The candidateIndex (e.g. choice must be assigned to the generation).
 		int candidateIndex = candidate.index().orElse(0);
-		FinishReason candidateFinishReason = candidate.finishReason().orElse(new FinishReason(FinishReason.Known.STOP));
 
 		Map<String, Object> messageMetadata = new HashMap<>();
 		messageMetadata.put("candidateIndex", candidateIndex);
-		messageMetadata.put("finishReason", candidateFinishReason);
+		messageMetadata.put("finishReason", candidate.finishReason().orElse(null));
 
 		List<Part> parts = candidate.content().flatMap(Content::parts).orElse(List.of());
 
@@ -774,8 +762,10 @@ public class GoogleGenAiChatModel implements ChatModel, DisposableBean {
 
 		AssistantMessage assistantMessage = messageBuilder.build();
 		ChatGenerationMetadata chatGenerationMetadata = ChatGenerationMetadata.builder()
-			.finishReason(candidateFinishReason.toString())
-			.finishReasonCategory(finishReasonCategory(candidateFinishReason, assistantMessage.hasToolCalls()))
+			.finishReason(candidate.finishReason().map(FinishReason::toString).orElse(null))
+			.finishReasonCategory(candidate.finishReason()
+				.map(finishReason -> finishReasonCategory(finishReason, assistantMessage.hasToolCalls()))
+				.orElse(null))
 			.build();
 
 		return List.of(new Generation(assistantMessage, chatGenerationMetadata));

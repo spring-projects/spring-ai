@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.session.jdbc;
@@ -783,10 +772,30 @@ public final class JdbcSessionRepository implements SessionRepository {
 			return this;
 		}
 
+		/**
+		 * The data source set with {@link #dataSource(DataSource)}, for an integration
+		 * that checks the builder before it is built.
+		 * @return the data source, or {@code null} when none is set and the repository
+		 * uses the one of the {@link #jdbcTemplate(JdbcTemplate) JdbcTemplate}
+		 */
+		public @Nullable DataSource getDataSource() {
+			return this.dataSource;
+		}
+
 		/** A configured {@link JdbcTemplate}, instead of one on the data source. */
 		public Builder jdbcTemplate(JdbcTemplate jdbcTemplate) {
 			this.jdbcTemplate = jdbcTemplate;
 			return this;
+		}
+
+		/**
+		 * The {@link JdbcTemplate} set with {@link #jdbcTemplate(JdbcTemplate)}, for an
+		 * integration that checks the builder before it is built.
+		 * @return the template, or {@code null} when none is set and the repository
+		 * creates one on the data source
+		 */
+		public @Nullable JdbcTemplate getJdbcTemplate() {
+			return this.jdbcTemplate;
 		}
 
 		/**
@@ -802,6 +811,17 @@ public final class JdbcSessionRepository implements SessionRepository {
 		public Builder transactionManager(PlatformTransactionManager transactionManager) {
 			this.transactionManager = transactionManager;
 			return this;
+		}
+
+		/**
+		 * The transaction manager set with
+		 * {@link #transactionManager(PlatformTransactionManager)}, for an integration
+		 * that checks the builder before it is built.
+		 * @return the transaction manager, or {@code null} when none is set and the
+		 * repository creates one on the data source
+		 */
+		public @Nullable PlatformTransactionManager getTransactionManager() {
+			return this.transactionManager;
 		}
 
 		/**

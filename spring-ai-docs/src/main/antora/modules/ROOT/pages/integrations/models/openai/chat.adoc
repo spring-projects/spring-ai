@@ -182,7 +182,7 @@ The prefix `spring.ai.openai.chat` is the property prefix that lets you configur
 | spring.ai.openai.chat.base-url   | Optional override for the `spring.ai.openai.base-url` property to provide a chat-specific URL. |  -
 | spring.ai.openai.chat.api-key   | Optional override for the `spring.ai.openai.api-key` to provide a chat-specific API Key. |  -
 | spring.ai.openai.chat.organization-id | Optionally, you can specify which organization to use for an API request. |  -
-| spring.ai.openai.chat.model | Name of the OpenAI chat model to use. You can select between models such as: `gpt-5.4-mini`, `gpt-5.4`, `gpt-6-luna`, and more. See the https://platform.openai.com/docs/models[models] page for more information. | `gpt-5-mini`
+| spring.ai.openai.chat.model | Name of the OpenAI chat model to use. You can select between models such as: `gpt-5.4-mini`, `gpt-5.4`, `gpt-6-luna`, and more. See the https://platform.openai.com/docs/models[models] page for more information. | `gpt-5.4-mini`
 | spring.ai.openai.chat.temperature | The sampling temperature to use that controls the apparent creativity of generated completions. Higher values will make output more random while lower values will make results more focused and deterministic. It is not recommended to modify `temperature` and `top_p` for the same completions request as the interaction of these two settings is difficult to predict. | -
 | spring.ai.openai.chat.frequency-penalty | Number between -2.0 and 2.0. Positive values penalize new tokens based on their existing frequency in the text so far, decreasing the model's likelihood to repeat the same line verbatim. | -
 | spring.ai.openai.chat.logit-bias | Modify the likelihood of specified tokens appearing in the completion. | -
@@ -228,9 +228,9 @@ For example: `spring.ai.openai.chat.base-url=http://localhost:12434/engines/v1` 
 
 [NOTE]
 ====
-The GPT-5.2 and GPT-5.4 models, such as `gpt-5.4-mini`, accept `temperature`, `top-p` and `logprobs` only with reasoning effort `none`, which is their default.
+The GPT-5.2 and GPT-5.4 models, including the default `gpt-5.4-mini`, accept `temperature`, `top-p` and `logprobs` only with reasoning effort `none`, which is their default.
 With any other reasoning effort, a request that sets them fails.
-The GPT-6.2 models do not support them, and neither do `gpt-5`, `gpt-5-mini` (the default model) and `gpt-5-nano`.
+The GPT-6.2 models do not support them, and neither do `gpt-5`, `gpt-5-mini` and `gpt-5-nano`.
 For other models, see the page of the model in the link:https://developers.openai.com/api/docs/models[OpenAI models] list.
 ====
 
