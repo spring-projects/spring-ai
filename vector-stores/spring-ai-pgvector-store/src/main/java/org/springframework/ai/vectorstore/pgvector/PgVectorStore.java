@@ -457,6 +457,13 @@ public class PgVectorStore extends AbstractObservationVectorStore implements Ini
 
 	@Override
 	public List<Document> doSimilaritySearch(SearchRequest request) {
+		Filter.Expression filter = request.getFilterExpression();
+		if (request.getQuery().isEmpty() && filter != null) {
+			String sql = "SELECT id, %s, %s, 0.0 AS distance FROM %s WHERE %s ORDER BY id LIMIT ?".formatted(
+					this.contentFieldName, this.metadataFieldName, getFullyQualifiedTableName(),
+					this.filterExpressionConverter.convertExpression(filter));
+			return this.jdbcTemplate.query(sql, this.documentRowMapper, request.getTopK());
+		}
 		return searchByEmbedding(getQueryEmbedding(request.getQuery()), request);
 	}
 
