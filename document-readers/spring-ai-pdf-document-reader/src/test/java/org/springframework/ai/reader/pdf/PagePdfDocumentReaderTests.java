@@ -33,6 +33,27 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PagePdfDocumentReaderTests {
 
 	@Test
+	void skipsFooterDeletionOnTheFirstTwoPhysicalPages() {
+		var formatter = ExtractedTextFormatter.builder()
+			.overrideLineSeparator("\n")
+			.withNumberOfTopPagesToSkipBeforeDelete(2)
+			.withNumberOfBottomTextLinesToDelete(3)
+			.build();
+		var config = PdfDocumentReaderConfig.builder()
+			.withPageExtractedTextFormatter(formatter)
+			.addPageRange(2, 3)
+			.build();
+
+		List<Document> documents = new PagePdfDocumentReader("classpath:/sample1.pdf", config).get();
+
+		assertThat(documents).hasSize(2);
+		assertThat(documents.get(0).getText()).contains("Page  2 of 4");
+		assertThat(documents.get(1).getText()).doesNotContain("Page  3 of 4");
+		assertThat(documents).extracting(doc -> doc.getMetadata().get(PagePdfDocumentReader.METADATA_START_PAGE_NUMBER))
+			.containsExactly(2, 3);
+	}
+
+	@Test
 	void classpathRead() {
 
 		PagePdfDocumentReader pdfReader = new PagePdfDocumentReader("classpath:/sample1.pdf",
