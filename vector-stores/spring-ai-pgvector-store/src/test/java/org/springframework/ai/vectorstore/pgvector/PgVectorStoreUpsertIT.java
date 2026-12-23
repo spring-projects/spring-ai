@@ -23,6 +23,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.test.vectorstore.AbstractVectorStoreUpsertTests;
 import org.springframework.ai.test.vectorstore.FixedDimensionEmbeddingModel;
+import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore.PgIndexType;
 import org.springframework.boot.SpringBootConfiguration;
@@ -101,6 +102,22 @@ public class PgVectorStoreUpsertIT extends AbstractVectorStoreUpsertTests {
 			.build();
 		store.afterPropertiesSet();
 		return store;
+	}
+
+	@Test
+	void filterOnlySearchReturnsMatchingDocumentsInIdOrder() {
+		executeTest(vectorStore -> {
+			vectorStore.upsert(List.of(embeddedDocument(new UUID(0, 3).toString(), "third", Map.of("tag", "book")),
+					embeddedDocument(new UUID(0, 1).toString(), "first", Map.of("tag", "article")),
+					embeddedDocument(new UUID(0, 2).toString(), "second", Map.of("tag", "book"))));
+
+			var request = SearchRequest.builder().query("").filterExpression("tag == 'book'").topK(1).build();
+			assertThat(vectorStore.similaritySearch(request)).singleElement().satisfies(document -> {
+				assertThat(document.getText()).isEqualTo("second");
+				assertThat(document.getMetadata()).containsEntry("tag", "book").containsEntry("distance", 0.0f);
+				assertThat(document.getScore()).isEqualTo(1.0);
+			});
+		});
 	}
 
 	@Test

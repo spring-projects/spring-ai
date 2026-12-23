@@ -199,6 +199,20 @@ vectorStore.similaritySearch(SearchRequest.builder()
 
 NOTE: These filter expressions are converted into PostgreSQL JSON path expressions for efficient metadata filtering.
 
+To filter by metadata alone, omit the query text or set it to an empty string.
+
+[source,java]
+----
+vectorStore.similaritySearch(SearchRequest.builder()
+    .filterExpression("article_type == 'blog'")
+    .topK(10)
+    .build());
+----
+
+With a filter and no query text, the store skips the embedding model and returns up to `topK` matches ordered by document ID.
+Each match has a distance of `0` and a score of `1`, so the score does not indicate a similarity ranking.
+An explicit query vector still triggers a similarity search.
+
 == Upsert support
 
 `PgVectorStore` implements `upsert(List<EmbeddedDocument>)`, so you can write documents together with embeddings you computed elsewhere instead of having the store embed them.
