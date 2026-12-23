@@ -24,6 +24,8 @@ import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
+import org.springframework.util.backoff.BackOffExecution;
+import org.springframework.util.backoff.ExponentialBackOff;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,6 +34,17 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Tests the retry policy of {@link WebFluxSseClientTransport}.
  */
 class WebFluxSseClientTransportRetryTests {
+
+	@Test
+	void retryBackOffIsCappedAtTheMaxInterval() {
+		ExponentialBackOff backOff = WebFluxSseClientTransport.retryBackOff();
+		BackOffExecution execution = backOff.start();
+		long delay = 0;
+		for (int i = 0; i < 10; i++) {
+			delay = execution.nextBackOff();
+		}
+		assertThat(delay).as("delay after ten attempts").isEqualTo(10_000);
+	}
 
 	@Test
 	void retriesAreBackedOff() throws InterruptedException {
