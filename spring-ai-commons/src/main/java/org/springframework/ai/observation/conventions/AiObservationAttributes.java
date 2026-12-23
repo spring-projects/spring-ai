@@ -75,7 +75,7 @@ public enum AiObservationAttributes {
 	/**
 	 * The number of dimensions the resulting output embeddings have.
 	 */
-	REQUEST_EMBEDDING_DIMENSIONS("gen_ai.request.embedding.dimensions"),
+	REQUEST_EMBEDDING_DIMENSIONS("gen_ai.embeddings.dimension.count"),
 
 	/**
 	 * The format in which the generated image is returned.

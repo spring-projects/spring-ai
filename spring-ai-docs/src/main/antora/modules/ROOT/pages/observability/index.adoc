@@ -291,7 +291,7 @@ IMPORTANT: The `gen_ai.client.token.usage` metrics measures number of input and 
 |===
 |Name | Description
 
-|`gen_ai.request.embedding.dimensions` | The number of dimensions the resulting output embeddings have.
+|`gen_ai.embeddings.dimension.count` | The number of dimensions the resulting output embeddings have.
 |`gen_ai.usage.input_tokens` | The number of tokens used in the model input.
 |`gen_ai.usage.total_tokens` | The total number of tokens used in the model exchange.
 |===

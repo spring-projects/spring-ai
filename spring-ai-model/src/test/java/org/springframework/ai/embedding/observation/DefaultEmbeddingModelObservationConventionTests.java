@@ -96,6 +96,19 @@ class DefaultEmbeddingModelObservationConventionTests {
 	}
 
 	@Test
+	void shouldUseOpenTelemetryEmbeddingDimensionAttribute() {
+		EmbeddingModelObservationContext observationContext = EmbeddingModelObservationContext.builder()
+			.embeddingRequest(
+					generateEmbeddingRequest(EmbeddingOptions.builder().model("mistral").dimensions(1492).build()))
+			.provider("superprovider")
+			.build();
+		assertThat(this.observationConvention.getHighCardinalityKeyValues(observationContext))
+			.contains(KeyValue.of("gen_ai.embeddings.dimension.count", "1492"))
+			.extracting(KeyValue::getKey)
+			.doesNotContain("gen_ai.request.embedding.dimensions");
+	}
+
+	@Test
 	void shouldNotHaveKeyValuesWhenMissing() {
 		EmbeddingModelObservationContext observationContext = EmbeddingModelObservationContext.builder()
 			.embeddingRequest(generateEmbeddingRequest(EmbeddingOptions.builder().build()))
