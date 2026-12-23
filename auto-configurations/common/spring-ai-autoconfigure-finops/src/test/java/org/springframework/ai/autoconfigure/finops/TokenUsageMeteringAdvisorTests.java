@@ -171,12 +171,12 @@ class TokenUsageMeteringAdvisorTests {
 	}
 
 	@Test
-	void advisorRunsAtLowestPrecedenceAndHasStableName() {
+	void advisorRunsJustBeforeTerminalAdvisorAndHasStableName() {
 		TokenUsageMeteringAdvisor advisor = new TokenUsageMeteringAdvisor(this.meterRegistry,
 				new FinOpsProperties(true, 0.0, 0.0, 0.0));
 
 		assertThat(advisor.getName()).isEqualTo("TokenUsageMeteringAdvisor");
-		assertThat(advisor.getOrder()).isEqualTo(org.springframework.core.Ordered.LOWEST_PRECEDENCE);
+		assertThat(advisor.getOrder()).isEqualTo(org.springframework.core.Ordered.LOWEST_PRECEDENCE - 1);
 	}
 
 	private static CallAdvisorChain chainReturning(ChatClientResponse response) {

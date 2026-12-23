@@ -48,10 +48,12 @@ public class TokenUsageMeteringAdvisor implements CallAdvisor {
 	static final String METRIC_TOKEN_COST = "spring.ai.token.cost.estimated.usd";
 
 	/**
-	 * Run after all other advisors so token counts are measured on the final, un-modified
-	 * response.
+	 * Run closest to the model so each model call is measured on its un-modified
+	 * response. The order must stay below {@link Ordered#LOWEST_PRECEDENCE}, which is
+	 * used by the terminal advisor that calls the model: advisors sharing that order are
+	 * placed after it and never invoked.
 	 */
-	private static final int ADVISOR_ORDER = Ordered.LOWEST_PRECEDENCE;
+	private static final int ADVISOR_ORDER = Ordered.LOWEST_PRECEDENCE - 1;
 
 	private final MeterRegistry meterRegistry;
 
