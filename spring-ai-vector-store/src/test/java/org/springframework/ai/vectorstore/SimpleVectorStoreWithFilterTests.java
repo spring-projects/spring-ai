@@ -51,6 +51,32 @@ class SimpleVectorStoreWithFilterTests {
 	}
 
 	@Test
+	void shouldCompareDateMetadataWithoutLosingMilliseconds() {
+		Document first = new Document("first", Map.of("created", new Date(1001)));
+		Document second = new Document("second", Map.of("created", new Date(1002)));
+		this.vectorStore.add(List.of(first, second));
+
+		var filter = new Filter.Expression(GTE, new Filter.Key("created"), new Filter.Value(new Date(1002)));
+		var request = SearchRequest.builder().query("test").filterExpression(filter).build();
+
+		assertThat(this.vectorStore.similaritySearch(request)).extracting(Document::getId)
+			.containsExactly(second.getId());
+	}
+
+	@Test
+	void shouldDeleteOnlyMatchingDateMetadata() {
+		Document first = new Document("first", Map.of("created", new Date(1001)));
+		Document second = new Document("second", Map.of("created", new Date(1002)));
+		this.vectorStore.add(List.of(first, second));
+
+		this.vectorStore.delete(new Filter.Expression(Filter.ExpressionType.IN, new Filter.Key("created"),
+				new Filter.Value(List.of(new Date(1001)))));
+
+		assertThat(this.vectorStore.similaritySearch("test")).extracting(Document::getId)
+			.containsExactly(second.getId());
+	}
+
+	@Test
 	void shouldAddAndRetrieveDocumentWithFilter() {
 		Document doc = Document.builder()
 			.id("1")
