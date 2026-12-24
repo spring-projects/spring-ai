@@ -1,5 +1,44 @@
 = Upgrading to 2.1
 
+[[upgrading-to-2-1-2]]
+== Upgrading to 2.1.2
+
+=== Embedding Model Observation Dimension Attribute Renamed
+
+Embedding model observations now export the requested embedding dimensions under the OpenTelemetry GenAI semantic convention attribute `gen_ai.embeddings.dimension.count` instead of `gen_ai.request.embedding.dimensions`.
+
+==== Impact
+
+* Trace spans for `EmbeddingModel` calls with configured dimensions now record the high-cardinality key `gen_ai.embeddings.dimension.count`.
+* Queries, filters, or span processors matching the previous attribute name `gen_ai.request.embedding.dimensions` will no longer match.
+
+==== Migration
+
+Update trace queries and dashboards that reference `gen_ai.request.embedding.dimensions` to use `gen_ai.embeddings.dimension.count`.
+To emit both attribute names during a rolling upgrade, register a custom `EmbeddingModelObservationConvention` bean extending `DefaultEmbeddingModelObservationConvention`:
+
+[source,java]
+----
+@Bean
+EmbeddingModelObservationConvention embeddingModelObservationConvention() {
+    return new DefaultEmbeddingModelObservationConvention() {
+        @Override
+        protected KeyValues requestEmbeddingDimension(KeyValues keyValues,
+                EmbeddingModelObservationContext context) {
+            return Optional.ofNullable(context.getRequest().getOptions())
+                .map(EmbeddingOptions::getDimensions)
+                .map(dimensions -> keyValues
+                    .and("gen_ai.embeddings.dimension.count", String.valueOf(dimensions))
+                    .and("gen_ai.request.embedding.dimensions", String.valueOf(dimensions)))
+                .orElse(keyValues);
+        }
+    };
+}
+----
+
+If you already have a custom `EmbeddingModelObservationConvention` bean, adapt it to emit both attribute names.
+Remove the override once all instances have been upgraded and your queries and dashboards use `gen_ai.embeddings.dimension.count`.
+
 [[upgrading-to-2-1-1]]
 == Upgrading to 2.1.1
 
