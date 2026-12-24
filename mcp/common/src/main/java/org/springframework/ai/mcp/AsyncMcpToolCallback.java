@@ -138,11 +138,10 @@ public class AsyncMcpToolCallback implements ToolCallback {
 		Assert.notNull(response, "response was null");
 
 		if (response.isError() != null && response.isError()) {
-			if (logger.isErrorEnabled()) {
-				logger.error("Error calling tool: " + response.content());
-			}
-			throw new ToolExecutionException(this.getToolDefinition(),
-					new IllegalStateException("Error calling tool: " + response.content()));
+			String errorMessage = "Error calling MCP tool: " + this.tool.name();
+			logger.error(errorMessage);
+
+			throw new ToolExecutionException(this.getToolDefinition(), new IllegalStateException(errorMessage));
 		}
 		return jsonHelper.toJson(response.content());
 	}
