@@ -14,6 +14,7 @@ import io.milvus.grpc.MutationResult;
 import io.milvus.grpc.SearchResultData;
 import io.milvus.grpc.SearchResults;
 import io.milvus.param.R;
+import io.milvus.param.collection.DescribeCollectionParam;
 import io.milvus.param.dml.DeleteParam;
 import io.milvus.param.dml.InsertParam;
 import io.milvus.param.dml.SearchParam;
@@ -35,11 +36,15 @@ import org.springframework.ai.model.EmbeddingUtils;
 import org.springframework.ai.vectorstore.SearchRequest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -65,6 +70,67 @@ class MilvusVectorStoreTest {
 	@BeforeEach
 	void setUp() {
 		this.vectorStore = MilvusVectorStore.builder(this.milvusClient, this.embeddingModel).build();
+	}
+
+	@Test
+	void shouldSearchWithSuppliedEmbeddingWithoutCallingEmbeddingModel() {
+		this.vectorStore = MilvusVectorStore.builder(this.milvusClient, this.embeddingModel)
+			.embeddingDimension(3)
+			.partitionName(PARTITION_NAME)
+			.build();
+		MilvusSearchRequest request = MilvusSearchRequest.milvusBuilder()
+			.query("ignored")
+			.topK(5)
+			.nativeExpression("metadata[\"age\"] > 30")
+			.filterExpression("age <= 30")
+			.searchParamsJson("{\"nprobe\":128}")
+			.build();
+		when(this.milvusClient.search(any(SearchParam.class))).thenReturn(R.success(emptySearchResults()));
+
+		assertThat(this.vectorStore.similaritySearch(new float[] { 1.0f, -2.0f, 3.0f }, request)).isEmpty();
+
+		verifyNoInteractions(this.embeddingModel);
+		verify(this.milvusClient, never()).describeCollection(any(DescribeCollectionParam.class));
+		ArgumentCaptor<SearchParam> captor = ArgumentCaptor.forClass(SearchParam.class);
+		verify(this.milvusClient).search(captor.capture());
+		SearchParam param = captor.getValue();
+		assertThat(param.getVectors()).isEqualTo(List.of(List.of(1.0f, -2.0f, 3.0f)));
+		assertThat(param.getTopK()).isEqualTo(request.getTopK());
+		assertThat(param.getPartitionNames()).containsExactly(PARTITION_NAME);
+		assertThat(param.getExpr()).isEqualTo(request.getNativeExpression());
+		assertThat(param.getParams()).isEqualTo(request.getSearchParamsJson());
+	}
+
+	@Test
+	void shouldRetryUnavailableCollectionDimensionsOnTheNextSearch() {
+		when(this.milvusClient.describeCollection(any(DescribeCollectionParam.class)))
+			.thenReturn(R.failed(new IllegalStateException("Schema unavailable")));
+		when(this.milvusClient.search(any(SearchParam.class))).thenReturn(R.success(emptySearchResults()));
+		SearchRequest request = SearchRequest.builder().build();
+		float[] embedding = { 1, 2, 3 };
+
+		assertThat(this.vectorStore.similaritySearch(embedding, request)).isEmpty();
+		verify(this.milvusClient).describeCollection(any(DescribeCollectionParam.class));
+		assertThat(this.vectorStore.similaritySearch(embedding, request)).isEmpty();
+		verify(this.milvusClient, times(2)).describeCollection(any(DescribeCollectionParam.class));
+		verifyNoInteractions(this.embeddingModel);
+	}
+
+	private SearchResults emptySearchResults() {
+		return SearchResults.newBuilder().setResults(SearchResultData.newBuilder().setNumQueries(1)).build();
+	}
+
+	@Test
+	void shouldRejectQueryEmbeddingWithWrongDimensionBeforeSearching() {
+		this.vectorStore = MilvusVectorStore.builder(this.milvusClient, this.embeddingModel)
+			.embeddingDimension(3)
+			.build();
+
+		assertThatIllegalArgumentException()
+			.isThrownBy(() -> this.vectorStore.similaritySearch(new float[] { 1, 2 }, SearchRequest.builder().build()))
+			.withMessageContaining("dimension 2")
+			.withMessageContaining("dimension 3");
+		verifyNoInteractions(this.embeddingModel, this.milvusClient);
 	}
 
 	@Test
@@ -174,8 +240,9 @@ class MilvusVectorStoreTest {
 		when(this.milvusClient.insert(any(InsertParam.class)))
 			.thenReturn(R.success(MutationResult.getDefaultInstance()));
 
-		this.vectorStore.doAdd(List.of(new Document("Spring AI partition test")));
+		this.vectorStore.add(List.of(new Document("Spring AI partition test")));
 
+		verify(this.milvusClient, never()).describeCollection(any(DescribeCollectionParam.class));
 		ArgumentCaptor<InsertParam> captor = ArgumentCaptor.forClass(InsertParam.class);
 		verify(this.milvusClient).insert(captor.capture());
 		assertThat(captor.getValue().getPartitionName()).isEqualTo(PARTITION_NAME);
@@ -221,6 +288,7 @@ class MilvusVectorStoreTest {
 
 		this.vectorStore.delete("tenant == 'a'");
 
+		verify(this.milvusClient, never()).describeCollection(any(DescribeCollectionParam.class));
 		ArgumentCaptor<DeleteParam> captor = ArgumentCaptor.forClass(DeleteParam.class);
 		verify(this.milvusClient).delete(captor.capture());
 		assertThat(captor.getValue().getPartitionName()).isEqualTo(PARTITION_NAME);
