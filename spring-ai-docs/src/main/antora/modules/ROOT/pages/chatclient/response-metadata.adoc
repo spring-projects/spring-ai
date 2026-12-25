@@ -219,10 +219,15 @@ The following table shows prompt cache metrics availability by provider:
 |OpenAI |Yes (`cachedTokens`) |No
 |Google Gemini |Yes (`cachedContentTokenCount`) |No
 |DeepSeek |No |No
-|Mistral |No |No
+|Mistral |Yes (`prompt_tokens_details.cached_tokens`) |No
 |Ollama |No |No
 |Quixotic AI Jinfer |Yes |No
 |===
+
+For Mistral, `getPromptTokens()` already includes https://docs.mistral.ai/inference/conversations/advanced/prompt-caching[cached tokens].
+For example, a prompt with 1,029 tokens and 1,024 cached tokens has 5 uncached tokens.
+`getCacheReadInputTokens()` returns `0` when Mistral reports zero cached tokens and `null` when it omits the count.
+The optional `promptTokensDetails()` on the native `MistralAiApi.Usage` also exposes `audioTokens()` when available.
 
 NOTE: For detailed provider-specific cache metrics (such as per-modality cache breakdowns in Gemini), use `getNativeUsage()` to access the provider's native usage object.
 
