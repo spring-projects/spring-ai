@@ -205,7 +205,10 @@ public class MistralAiChatModel implements ChatModel {
 	}
 
 	private static DefaultUsage getDefaultUsage(MistralAiApi.Usage usage) {
-		return new DefaultUsage(usage.promptTokens(), usage.completionTokens(), usage.totalTokens(), usage);
+		var details = usage.promptTokensDetails();
+		Long cacheRead = (details != null) ? details.cachedTokens() : null;
+		return new DefaultUsage(usage.promptTokens(), usage.completionTokens(), usage.totalTokens(), usage, cacheRead,
+				null);
 	}
 
 	@Override
