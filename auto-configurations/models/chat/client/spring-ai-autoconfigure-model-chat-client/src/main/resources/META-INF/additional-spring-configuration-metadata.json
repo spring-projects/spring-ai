@@ -47,6 +47,12 @@
       "type": "java.lang.String",
       "description": "The primary ModerationModel to autoconfigure. If not set, each ModerationModel auto-configuration is enabled by default.",
       "defaultValue": ""
+    },
+    {
+      "name": "spring.ai.model.decision",
+      "type": "java.lang.String",
+      "description": "The primary DecisionModel to autoconfigure. If not set, each DecisionModel auto-configuration is enabled by default.",
+      "defaultValue": ""
     }
   ]
 }
