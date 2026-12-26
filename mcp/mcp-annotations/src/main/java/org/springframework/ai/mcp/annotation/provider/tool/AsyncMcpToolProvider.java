@@ -30,6 +30,7 @@ import org.springframework.ai.mcp.annotation.method.tool.AsyncMcpToolMethodCallb
 import org.springframework.ai.mcp.annotation.method.tool.ReactiveUtils;
 import org.springframework.ai.mcp.annotation.method.tool.ReturnMode;
 import org.springframework.ai.mcp.annotation.method.tool.utils.McpJsonSchemaGenerator;
+import org.springframework.core.ResolvableType;
 import org.springframework.util.ClassUtils;
 
 /**
@@ -61,7 +62,7 @@ public class AsyncMcpToolProvider extends AbstractMcpToolProvider {
 		List<AsyncToolSpecification> toolSpecs = this.toolObjects.stream()
 			.map(toolObject -> Stream.of(this.doGetClassMethods(toolObject))
 				.filter(method -> method.isAnnotationPresent(McpTool.class))
-				.filter(McpPredicates.filterNonReactiveReturnTypeMethod())
+				.filter(asyncReturnType(McpPredicates.filterNonReactiveReturnTypeMethod()))
 				.sorted(Comparator.comparing(Method::getName))
 				.map(mcpToolMethod -> {
 
@@ -116,17 +117,16 @@ public class AsyncMcpToolProvider extends AbstractMcpToolProvider {
 					// Output schema is not generated for primitive types, void,
 					// CallToolResult, simple value types (String, etc.)
 					// or if generateOutputSchema attribute is set to false.
-					if (toolJavaAnnotation.generateOutputSchema()
+					if (shouldGenerateOutputSchema(toolJavaAnnotation, mcpToolMethod)
 							&& !ReactiveUtils.isReactiveReturnTypeOfVoid(mcpToolMethod)
 							&& !ReactiveUtils.isReactiveReturnTypeOfCallToolResult(mcpToolMethod)) {
 
 						ReactiveUtils.getReactiveReturnTypeArgument(mcpToolMethod).ifPresent(typeArgument -> {
-							Class<?> methodReturnType = typeArgument instanceof Class<?> ? (Class<?>) typeArgument
-									: null;
+							Class<?> methodReturnType = ResolvableType.forType(typeArgument).resolve(Object.class);
 							if (!ClassUtils.isPrimitiveOrWrapper(methodReturnType)
 									&& !ClassUtils.isSimpleValueType(methodReturnType)) {
 								toolBuilder.outputSchema(this.getJsonMapper(),
-										McpJsonSchemaGenerator.generateFromClass((Class<?>) typeArgument));
+										McpJsonSchemaGenerator.generateFromType(typeArgument));
 							}
 						});
 					}

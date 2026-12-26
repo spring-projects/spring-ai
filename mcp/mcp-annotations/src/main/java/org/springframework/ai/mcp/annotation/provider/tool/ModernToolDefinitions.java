@@ -21,6 +21,8 @@ import org.springframework.ai.mcp.annotation.common.MetaUtils;
 import org.springframework.ai.mcp.annotation.common.ModernReactiveSupport;
 import org.springframework.ai.mcp.annotation.method.tool.ReturnMode;
 import org.springframework.ai.mcp.annotation.method.tool.utils.McpJsonSchemaGenerator;
+import org.springframework.core.KotlinDetector;
+import org.springframework.core.MethodParameter;
 import org.springframework.util.ClassUtils;
 
 /**
@@ -63,11 +65,15 @@ final class ModernToolDefinitions {
 		toolBuilder.icons(IconUtils.toModernIcons(annotation.icons()));
 		// Output schema from the outcome type, unless it is void, a protocol result or a
 		// simple value.
-		Type outcomeType = ModernReactiveSupport.outcomeType(method);
-		Class<?> outcomeClass = ModernReactiveSupport.outcomeClass(method);
-		if (annotation.generateOutputSchema() && outcomeClass != null && !isProtocolResultType(outcomeClass)
-				&& !isVoid(outcomeClass) && !ClassUtils.isPrimitiveOrWrapper(outcomeClass)
-				&& !ClassUtils.isSimpleValueType(outcomeClass)) {
+		MethodParameter suspendResult = KotlinDetector.isSuspendingFunction(method) ? new MethodParameter(method, -1)
+				: null;
+		Type outcomeType = suspendResult != null ? suspendResult.getGenericParameterType()
+				: ModernReactiveSupport.outcomeType(method);
+		Class<?> outcomeClass = suspendResult != null ? suspendResult.getParameterType()
+				: ModernReactiveSupport.outcomeClass(method);
+		if (AbstractMcpToolProvider.shouldGenerateOutputSchema(annotation, method) && outcomeClass != null
+				&& !isProtocolResultType(outcomeClass) && !isVoid(outcomeClass)
+				&& !ClassUtils.isPrimitiveOrWrapper(outcomeClass) && !ClassUtils.isSimpleValueType(outcomeClass)) {
 			toolBuilder.outputSchema(jsonMapper, McpJsonSchemaGenerator.generateFromType(outcomeType));
 		}
 		Tool tool = toolBuilder.build();

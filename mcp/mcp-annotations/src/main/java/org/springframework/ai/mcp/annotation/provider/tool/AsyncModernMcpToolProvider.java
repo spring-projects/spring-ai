@@ -40,6 +40,7 @@ public class AsyncModernMcpToolProvider extends AbstractMcpToolProvider {
 		List<McpAsyncTool> tools = this.toolObjects.stream()
 			.map(toolObject -> Stream.of(this.doGetClassMethods(toolObject))
 				.filter(method -> method.isAnnotationPresent(McpTool.class))
+				.filter(asyncReturnType(method -> true))
 				.filter(ModernMethodSupport.filterLegacyContextMethods(McpAsyncNotifier.class))
 				.sorted(Comparator.comparing(Method::getName))
 				.map(mcpToolMethod -> toTool(toolObject, mcpToolMethod))
