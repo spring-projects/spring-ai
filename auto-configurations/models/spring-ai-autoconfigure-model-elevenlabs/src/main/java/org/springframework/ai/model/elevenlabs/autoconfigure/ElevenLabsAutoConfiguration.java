@@ -1,21 +1,13 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.model.elevenlabs.autoconfigure;
 
+import io.micrometer.observation.ObservationRegistry;
+
+import org.springframework.ai.audio.tts.observation.TextToSpeechModelObservationConvention;
 import org.springframework.ai.elevenlabs.ElevenLabsTextToSpeechModel;
 import org.springframework.ai.elevenlabs.api.ElevenLabsApi;
 import org.springframework.ai.model.SpringAIModelProperties;
@@ -66,13 +58,20 @@ public class ElevenLabsAutoConfiguration {
 	@Bean
 	@ConditionalOnMissingBean
 	public ElevenLabsTextToSpeechModel elevenLabsSpeechModel(ElevenLabsApi elevenLabsApi,
-			ElevenLabsSpeechProperties speechProperties, ObjectProvider<RetryTemplate> retryTemplate) {
+			ElevenLabsSpeechProperties speechProperties, ObjectProvider<RetryTemplate> retryTemplate,
+			ObjectProvider<ObservationRegistry> observationRegistry,
+			ObjectProvider<TextToSpeechModelObservationConvention> observationConvention) {
 
-		return ElevenLabsTextToSpeechModel.builder()
+		var speechModel = ElevenLabsTextToSpeechModel.builder()
 			.elevenLabsApi(elevenLabsApi)
 			.options(speechProperties.toOptions())
 			.retryTemplate(retryTemplate.getIfUnique(() -> RetryUtils.DEFAULT_RETRY_TEMPLATE))
+			.observationRegistry(observationRegistry.getIfUnique(() -> ObservationRegistry.NOOP))
 			.build();
+
+		observationConvention.ifAvailable(speechModel::setObservationConvention);
+
+		return speechModel;
 	}
 
 }

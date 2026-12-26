@@ -1,0 +1,277 @@
+= Quixotic AI Embeddings
+:page-aliases: api/embeddings/jinfer-embeddings.adoc
+
+https://github.com/qxoticai/qxotic/tree/main/jinfer[jinfer] is a pure-JVM inference engine from the https://qxotic.ai[Quixotic AI] project.
+It runs GGUF embedding and reranking models inside your application's JVM, without a separate inference server or external service.
+
+Spring AI applications use jinfer through two classes:
+
+* `JinferEmbeddingModel` implements Spring AI's `EmbeddingModel`.
+* `JinferDocumentPostProcessor` implements the RAG `DocumentPostProcessor` and reranks retrieved documents with a local reranker model.
+See <<reranking>>.
+
+NOTE: The jinfer Spring AI integration is an external module maintained by the Quixotic AI project, not part of the Spring AI repository.
+Its artifacts are published to Maven Central under the `com.qxotic` group.
+
+== Prerequisites
+
+* The same Java 25, JVM flags and Spring Boot requirements as xref:integrations/models/jinfer/chat.adoc#_prerequisites[Quixotic AI Chat].
+* An embedding or reranking model family on the classpath, as listed in <<_supported_models>>.
+
+Models are configured as a local `.gguf` path or as a xref:integrations/models/jinfer/chat.adoc#_model_references[model reference], such as `Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0`.
+A model reference is downloaded when the application starts, or when you build the model yourself, and then cached.
+
+=== Supported Models
+
+[cols="3,2,3", stripes=even]
+|====
+| Model | Artifact | Notes
+| https://huggingface.co/unsloth/embeddinggemma-2-GGUF[EmbeddingGemma 2] | `jinfer-gemma-embedding2` | Text, plus images, audio and video with its `media` projector. See <<media-embeddings>>. 768 dimensions, Matryoshka-trained down to 128.
+| https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF[Qwen3-Embedding] (0.6B, 4B, 8B) | `jinfer-qwen3` | Matryoshka-trained: the output dimension can be reduced per request.
+| https://huggingface.co/LiquidAI/LFM2.5-Embedding-350M-GGUF[LFM2.5-Embedding-350M] | `jinfer-lfm2` | Fixed output dimension.
+| https://huggingface.co/mradermacher/Qwen3-Reranker-0.6B-GGUF[Qwen3-Reranker] | `jinfer-qwen3` | Reranker. Scores are probabilities in `[0, 1]`.
+| https://huggingface.co/LiquidAI/LFM2.5-ColBERT-350M-GGUF[LFM2.5-ColBERT-350M] | `jinfer-lfm2` | Reranker. Scores are sums of 32 per-token MaxSim cosines, not probabilities, and can be negative.
+|====
+
+`jinfer-models-all` includes all model families.
+
+== Auto-configuration
+
+Add the jinfer Spring Boot starter and the model families you need.
+Import both BOMs as shown in xref:integrations/models/jinfer/chat.adoc#_auto_configuration[Quixotic AI Chat].
+
+[tabs]
+======
+Maven::
++
+[source,xml]
+----
+<dependency>
+    <groupId>com.qxotic</groupId>
+    <artifactId>jinfer-spring-ai-spring-boot-starter</artifactId>
+</dependency>
+<dependency>
+    <groupId>com.qxotic</groupId>
+    <artifactId>jinfer-qwen3</artifactId>
+</dependency>
+----
+
+Gradle::
++
+[source,groovy]
+----
+dependencies {
+    implementation 'com.qxotic:jinfer-spring-ai-spring-boot-starter'
+    implementation 'com.qxotic:jinfer-qwen3'
+}
+----
+======
+
+The optional `jam-native` and `jam-vector` runtime dependencies speed up inference.
+See xref:integrations/models/jinfer/chat.adoc#_optional_matrix_multiplication_backends[Optional Matrix-Multiplication Backends].
+
+=== Embedding Properties
+
+[NOTE]
+====
+Unlike the chat model, the jinfer embedding model must be selected explicitly with `spring.ai.model.embedding=jinfer`.
+A configured `spring.ai.jinfer.embedding.model` alone does not enable it.
+====
+
+The prefix `spring.ai.jinfer.embedding` is the property prefix for the jinfer embedding model.
+
+[cols="3,6,1", stripes=even]
+|====
+| Property | Description | Default
+| spring.ai.model.embedding | Selects the embedding provider. Set it to `jinfer`. | -
+| spring.ai.jinfer.embedding.model | *Required.* A local GGUF path or a model reference, for example `Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0`. | -
+| spring.ai.jinfer.embedding.companions.media | The multimodal projector (`mmproj`) of a multimodal embedder, such as EmbeddingGemma 2, given as a local path or a model reference. It enables <<media-embeddings,media documents>>. | -
+| spring.ai.jinfer.embedding.context-capacity | The batching window, and the maximum length of each embedded text, in tokens. Image, audio and video inputs count their positions too. A larger value fits more texts into one forward pass and accepts longer texts, but uses more memory. `0` uses 4096 tokens, or the model's maximum context length when that is smaller. `-1` uses the model's maximum context length. | `0`
+| spring.ai.jinfer.embedding.dimensions | The embedding width for every call that does not set one, and the width that `dimensions()` reports to vector stores. `0` uses the model's native width. A Matryoshka model accepts any width in its range (EmbeddingGemma 2: 128 to 768, Qwen3-Embedding: 32 to its native width). A fixed-width model accepts only its native width. Any other value fails at startup. | `0`
+|====
+
+[source,yaml]
+----
+spring:
+  ai:
+    model:
+      embedding: jinfer
+    jinfer:
+      embedding:
+        model: Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0
+        context-capacity: 2048
+----
+
+The chat and embedding models can be configured side by side.
+For example, a RAG application can run its chat model, embedding model and an in-memory `SimpleVectorStore` in a single JVM.
+
+== Runtime Options [[embedding-options]]
+
+`JinferEmbeddingModel` accepts the standard Spring AI `EmbeddingOptions`:
+
+* `dimensions` truncates the vectors to a smaller size and L2-normalizes them again.
+This works only for Matryoshka-trained models: EmbeddingGemma 2 accepts any size from 128 to 768, and Qwen3-Embedding any size from 32 up to its native dimension.
+Models with a fixed output dimension reject this option instead of returning a truncated prefix.
+* `model` must be the loaded model, or unset.
+Each instance is bound to one GGUF file.
+
+[source,java]
+----
+EmbeddingResponse response = embeddingModel.call(
+    new EmbeddingRequest(List.of("Hello World", "World is big and salvation is near"),
+        EmbeddingOptions.builder().dimensions(256).build()));
+----
+
+The `dimensions(int)` builder method, or the `spring.ai.jinfer.embedding.dimensions` property, sets the width for every call that does not set one, and `dimensions()` reports that width.
+Vector stores embed without options, and some size their tables from `dimensions()`, so this is the way to store shorter Matryoshka vectors.
+A per-request `dimensions` value still takes precedence for that request.
+
+`JinferEmbeddingModel` processes inputs in batches: one forward pass embeds many texts at once.
+Ingesting hundreds of RAG chunks therefore takes a handful of passes, not one pass per chunk.
+The token counts in the returned usage come from the model's real tokenizer, not an estimate.
+
+=== Query and Document Framing
+
+Retrieval embedding models are trained with a task prompt in front of queries, documents or both.
+`JinferEmbeddingModel` applies the prompts from the model card according to the method you call:
+
+* `embed(String)` embeds a search query, so it adds the query prompt.
+`VectorStore.similaritySearch` uses this method.
+* `embed(Document)` and `embed(List<Document>, EmbeddingOptions, BatchingStrategy)` embed documents, so they add the document prompt.
+Vector stores use these methods in `add`.
+* `call(EmbeddingRequest)`, `embed(List<String>)` and `embedForResponse(List<String>)` embed the text exactly as given.
+
+For example, LFM2.5-Embedding prefixes queries with `query:` and documents with `document:`, each followed by a space; Qwen3-Embedding prefixes queries with an instruction and leaves documents as they are; and EmbeddingGemma 2 uses its search query and document prompts.
+A vector store therefore embeds both sides correctly with a single `JinferEmbeddingModel` bean.
+Keep the model file, quantization, width and framing the same when you build an index and when you search it.
+
+== Media Embeddings [[media-embeddings]]
+
+EmbeddingGemma 2 embeds images, audio and video into the same vector space as text, when its multimodal projector is configured as the `media` companion.
+Set `spring.ai.jinfer.embedding.companions.media`, or call `companion("media", ...)` or `companionPath("media", ...)` on the builder.
+
+[source,yaml]
+----
+spring:
+  ai:
+    model:
+      embedding: jinfer
+    jinfer:
+      embedding:
+        model: unsloth/embeddinggemma-2-GGUF:Q8_0
+        companions:
+          media: unsloth/embeddinggemma-2-GGUF/mmproj-BF16.gguf
+        context-capacity: 8192
+        dimensions: 256
+----
+
+A `Document` that carries an image, audio or video `Media` instead of text is embedded from that media, without a task prompt, as the model card prescribes.
+Text documents and queries keep their prompts, so a text query finds matching media documents.
+
+[source,java]
+----
+float[] photo = embeddingModel.embed(Document.builder()
+        .media(new Media(MimeTypeUtils.IMAGE_PNG, Path.of("photo.png").toUri()))
+        .build());
+float[] query = embeddingModel.embed("a photo of a cat");
+----
+
+`embed(List<Document>, EmbeddingOptions, BatchingStrategy)` accepts a mix of text and media documents, and returns the vectors in document order.
+Each media document is embedded in a forward pass of its own.
+
+Media is read from inline bytes or a local file, and remote URLs are rejected.
+Video must be passed as a `file:` URI, and is sampled with `ffmpeg` (on the `PATH`) at one frame per second, up to 32 frames.
+Other media types, such as PDF, are rejected.
+A model loaded without a projector rejects media documents.
+
+NOTE: Spring AI vector stores accept only text documents in `add`, so store the media vectors from the `EmbeddingModel` yourself.
+
+== Observability
+
+`JinferEmbeddingModel` records Spring AI's standard embedding model observations, using the `jinfer` provider name.
+The auto-configuration uses the application's `ObservationRegistry` and an optional `EmbeddingModelObservationConvention` bean.
+See xref:observability/index.adoc#_embeddingmodel[EmbeddingModel observability].
+
+== Reranking [[reranking]]
+
+A reranker scores each retrieved document by whether it actually answers the query, rather than by embedding similarity.
+`JinferDocumentPostProcessor` implements the RAG `DocumentPostProcessor` interface and runs a local reranker model.
+
+=== Reranking Properties
+
+The reranker bean is created when `spring.ai.jinfer.rerank.model` is set.
+
+[cols="3,6,1", stripes=even]
+|====
+| Property | Description | Default
+| spring.ai.jinfer.rerank.model | A local GGUF path or a model reference for a reranker, for example `mradermacher/Qwen3-Reranker-0.6B-GGUF:Q8_0`. Setting it creates the bean. | -
+| spring.ai.jinfer.rerank.context-capacity | The maximum length of the query and document together, in tokens. `0` uses 4096 tokens, or the model's maximum context length when that is smaller. `-1` uses the model's maximum context length. | `0`
+| spring.ai.jinfer.rerank.instruction | The task instruction given to the reranker. When unset, the wording from the model card is used. | -
+| spring.ai.jinfer.rerank.top-k | Keeps only the `top-k` best documents. `0` keeps all of them. | `0`
+| spring.ai.jinfer.rerank.min-score | Drops documents that score below this value. Qwen3-Reranker scores are probabilities, where `0.5` means the model would answer "yes". LFM2.5-ColBERT scores can be negative and are not probabilities, so only use them to rank or for relative thresholds. | -
+|====
+
+=== Using the Reranker in a RAG Pipeline
+
+Add the auto-configured `DocumentPostProcessor` to a `RetrievalAugmentationAdvisor`:
+
+[source,java]
+----
+@Bean
+RetrievalAugmentationAdvisor ragAdvisor(VectorStore vectorStore, DocumentPostProcessor reranker) {
+    return RetrievalAugmentationAdvisor.builder()
+        .documentRetriever(VectorStoreDocumentRetriever.builder()
+            .vectorStore(vectorStore)
+            .topK(20)                       // retrieve generously ...
+            .build())
+        .documentPostProcessors(reranker)   // ... then let the reranker keep the best ones
+        .build();
+}
+----
+
+The returned documents are sorted best first.
+Each document's `getScore()` holds the reranker's relevance score, which replaces the similarity score from the vector store.
+Documents with equal scores keep their original order.
+All documents in one call share the processed query prefix, so the query is processed once rather than once per document.
+
+== Manual Configuration
+
+To use jinfer without Spring Boot auto-configuration, depend on `com.qxotic:jinfer-spring-ai` and the model families you need.
+For reranking, also add `org.springframework.ai:spring-ai-rag`.
+
+[source,java]
+----
+try (var embeddingModel = JinferEmbeddingModel.builder()
+            .model("Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0")   // or .modelPath(Path.of("embed.gguf"))
+            .contextCapacity(2048)
+            .build();
+     var reranker = JinferDocumentPostProcessor.builder()
+            .model("mradermacher/Qwen3-Reranker-0.6B-GGUF:Q8_0")
+            .topK(1)
+            .build()) {
+
+    float[] vector = embeddingModel.embed("How do I reset my password?");
+    System.out.println("Dimensions: " + vector.length);
+
+    List<Document> ranked = reranker.process(new Query("How do I reset my password?"), List.of(
+            new Document("Use the password reset link on the sign-in page."),
+            new Document("Standard shipping takes three business days.")));
+}
+----
+
+When you build the models yourself, your application owns them: use try-with-resources or close them at shutdown.
+
+== Concurrency and Resources
+
+Each instance processes requests one at a time.
+For parallel processing, build several instances: the operating system's page cache shares the memory-mapped weights between them.
+Alternatively, load the weights once with `Models.loadEmbedder(...)` or `Models.loadReranker(...)` into an arena that your code manages, and build each instance with `model(loaded)`.
+Close the arena only after every instance built on it is closed.
+
+== Related Pages
+
+* xref:integrations/models/jinfer/chat.adoc[Quixotic AI Chat]
+* xref:integrations/models/jinfer/decision.adoc[Quixotic AI Decision Models]
+* xref:models/embeddings.adoc[Embeddings Model API]
+* xref:rag/index.adoc[Retrieval Augmented Generation]
+* https://github.com/qxoticai/qxotic/tree/main/jinfer/jinfer-example-local-rag[Example: local RAG in a single JVM]

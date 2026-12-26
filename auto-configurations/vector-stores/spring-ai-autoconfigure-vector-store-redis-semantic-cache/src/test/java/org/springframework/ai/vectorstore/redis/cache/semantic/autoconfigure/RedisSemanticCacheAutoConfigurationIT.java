@@ -1,30 +1,24 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.vectorstore.redis.cache.semantic.autoconfigure;
+
+import java.time.Duration;
 
 import com.redis.testcontainers.RedisStackContainer;
 import io.micrometer.observation.tck.TestObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.containers.wait.strategy.WaitAllStrategy;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import org.springframework.ai.chat.cache.semantic.SemanticCache;
 import org.springframework.ai.chat.cache.semantic.SemanticCacheAdvisor;
+import org.springframework.ai.chat.cache.semantic.SemanticCacheScopeResolver;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
@@ -50,7 +44,10 @@ class RedisSemanticCacheAutoConfigurationIT {
 	@Container
 	static RedisStackContainer redisContainer = new RedisStackContainer(
 			RedisStackContainer.DEFAULT_IMAGE_NAME.withTag(RedisStackContainer.DEFAULT_TAG))
-		.withExposedPorts(6379);
+		.withExposedPorts(6379)
+		.waitingFor(new WaitAllStrategy().withStrategy(Wait.forLogMessage(".*Ready to accept connections.*\\s", 1))
+			.withStrategy(Wait.forListeningPort())
+			.withStartupTimeout(Duration.ofSeconds(60)));
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
 		.withConfiguration(
@@ -61,7 +58,7 @@ class RedisSemanticCacheAutoConfigurationIT {
 
 	@Test
 	void autoConfigurationRegistersExpectedBeans() {
-		this.contextRunner.run(context -> {
+		this.contextRunner.withUserConfiguration(ScopeResolverConfig.class).run(context -> {
 			assertThat(context).hasSingleBean(SemanticCache.class);
 			assertThat(context).hasSingleBean(DefaultSemanticCache.class);
 			assertThat(context).hasSingleBean(SemanticCacheAdvisor.class);
@@ -78,6 +75,28 @@ class RedisSemanticCacheAutoConfigurationIT {
 			assertThat(CallAdvisor.class.isAssignableFrom(advisor.getClass())).isTrue();
 			assertThat(StreamAdvisor.class.isAssignableFrom(advisor.getClass())).isTrue();
 		});
+	}
+
+	@Test
+	void advisorNotRegisteredWithoutScopeResolver() {
+		this.contextRunner.run(context -> {
+			assertThat(context).hasSingleBean(SemanticCache.class);
+			assertThat(context).doesNotHaveBean(SemanticCacheAdvisor.class);
+		});
+	}
+
+	@Test
+	void advisorHasNoTtlByDefault() {
+		this.contextRunner.withUserConfiguration(ScopeResolverConfig.class)
+			.run(context -> assertThat(context.getBean(SemanticCacheAdvisor.class)).extracting("ttl").isNull());
+	}
+
+	@Test
+	void ttlPropertyIsAppliedToAdvisor() {
+		this.contextRunner.withUserConfiguration(ScopeResolverConfig.class)
+			.withPropertyValues("spring.ai.vectorstore.redis.semantic-cache.ttl=10m")
+			.run(context -> assertThat(context.getBean(SemanticCacheAdvisor.class)).extracting("ttl")
+				.isEqualTo(Duration.ofMinutes(10)));
 	}
 
 	@Test
@@ -121,6 +140,16 @@ class RedisSemanticCacheAutoConfigurationIT {
 				.build();
 			return OpenAiEmbeddingModel.builder().options(options).build();
 
+		}
+
+	}
+
+	@Configuration
+	static class ScopeResolverConfig {
+
+		@Bean
+		public SemanticCacheScopeResolver semanticCacheScopeResolver() {
+			return request -> "test-scope";
 		}
 
 	}

@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.anthropic.chat;
@@ -50,11 +39,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <li>record a timer in the {@link MeterRegistry},</li>
  * <li>register OkHttp connection-pool gauges.</li>
  * </ul>
- * For synchronous calls the HTTP observation is also parented under the
- * {@code gen_ai.client.operation} chat-model observation. The streaming case verifies the
- * wiring still fires but does not assert the parent linkage — see the comment on
- * {@link #httpObservationFiresAndMetricsRecordedForStreamingCall()} for the SDK
- * limitation behind this.
+ * For both synchronous and streaming calls the HTTP observation is also parented under
+ * the {@code gen_ai.client.operation} chat-model observation.
  *
  * @author Soby Chacko
  */
@@ -92,24 +78,15 @@ public class AnthropicChatModelHttpObservabilityIT {
 		assertConnectionPoolGaugesBound();
 	}
 
-	/**
-	 * Asserts streaming wiring (observation, timer, pool gauges) but deliberately not the
-	 * parent-child linkage: the SDK's async path uses
-	 * {@code CompletableFuture.thenComposeAsync(...)} without an explicit executor,
-	 * jumping to {@code ForkJoinPool.commonPool()} before our HTTP client runs. The
-	 * calling thread's parent observation is gone by then, so the HTTP span is recorded
-	 * but unparented.
-	 */
 	@Test
-	void httpObservationFiresAndMetricsRecordedForStreamingCall() {
+	void httpObservationFiresAndIsParentedUnderChatObservationForStreamingCall() {
 		var options = AnthropicChatOptions.builder().model(TEST_MODEL).maxTokens(128).build();
 
 		Flux<ChatResponse> flux = this.chatModel.stream(new Prompt("Say hi in one word.", options));
 		List<ChatResponse> responses = flux.collectList().block();
 		assertThat(responses).isNotEmpty();
 
-		TestObservationRegistryAssert.assertThat(this.observationRegistry)
-			.hasObservationWithNameEqualTo(HTTP_OBSERVATION_NAME);
+		assertHttpObservationParentedUnderChatModel();
 		assertHttpTimerRecorded();
 		assertConnectionPoolGaugesBound();
 	}

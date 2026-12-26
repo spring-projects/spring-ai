@@ -1,28 +1,22 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.anthropic;
 
+import java.lang.reflect.Method;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
@@ -52,22 +46,34 @@ import com.anthropic.models.messages.RedactedThinkingBlock;
 import com.anthropic.models.messages.StopReason;
 import com.anthropic.models.messages.TextBlock;
 import com.anthropic.models.messages.ThinkingBlock;
+import com.anthropic.models.messages.Tool;
 import com.anthropic.models.messages.ToolResultBlockParam;
 import com.anthropic.models.messages.ToolUnion;
 import com.anthropic.models.messages.ToolUseBlock;
 import com.anthropic.models.messages.Usage;
 import com.anthropic.services.async.MessageServiceAsync;
 import com.anthropic.services.blocking.MessageService;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.reactivestreams.Subscription;
+import reactor.core.Disposable;
+import reactor.core.publisher.BaseSubscriber;
+import reactor.core.publisher.SignalType;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.BooleanNode;
 
 import org.springframework.ai.anthropic.metadata.AnthropicRateLimit;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -82,9 +88,11 @@ import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.messages.part.UnknownPart;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.metadata.RateLimit;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.MessageAggregator;
+import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.content.Media;
 import org.springframework.ai.model.tool.ToolCallingManager;
@@ -92,14 +100,17 @@ import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.DefaultToolDefinition;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.ai.util.json.schema.JsonSchemaGenerator;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.util.MimeTypeUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -112,6 +123,7 @@ import static org.mockito.Mockito.verify;
  * @author Sebastien Deleuze
  * @author Jewoo Shin
  * @author Seeun Kim
+ * @author Dimitar Proynov
  */
 @ExtendWith({ MockitoExtension.class, OutputCaptureExtension.class })
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -129,19 +141,10 @@ class AnthropicChatModelTests {
 	private AnthropicClient anthropicClient;
 
 	@Mock
-	private AnthropicClientAsync anthropicClientAsync;
-
-	@Mock
 	private MessageService messageService;
 
 	@Mock
 	private MessageService.WithRawResponse messageServiceWithRawResponse;
-
-	@Mock
-	private MessageServiceAsync messageServiceAsync;
-
-	@Mock
-	private MessageServiceAsync.WithRawResponse messageServiceAsyncWithRawResponse;
 
 	private AnthropicChatModel chatModel;
 
@@ -162,13 +165,49 @@ class AnthropicChatModelTests {
 
 		this.chatModel = AnthropicChatModel.builder()
 			.anthropicClient(this.anthropicClient)
-			.anthropicClientAsync(this.anthropicClientAsync)
-			.options(AnthropicChatOptions.builder()
-				.model(Model.CLAUDE_SONNET_4_5)
-				.maxTokens(1024)
-				.temperature(0.7)
-				.build())
+			.options(AnthropicChatOptions.builder().model(Model.CLAUDE_SONNET_4_6).maxTokens(1024).build())
 			.build();
+	}
+
+	@Test
+	void ignoresSamplingOptionsAndLogsWarning(CapturedOutput output) {
+		Message mockResponse = createMockMessage("Hello!", StopReason.END_TURN);
+		given(this.messageService.create(any(MessageCreateParams.class))).willReturn(mockResponse);
+		List<ChatOptions> samplingOptions = List.of(AnthropicChatOptions.builder().temperature(0.0).build(),
+				AnthropicChatOptions.builder().topP(1.0).build(), AnthropicChatOptions.builder().topK(1).build(),
+				ChatOptions.builder().temperature(1.0).build(), ChatOptions.builder().topP(1.0).build(),
+				ChatOptions.builder().topK(1).build());
+		for (ChatOptions options : samplingOptions) {
+			Prompt prompt = new Prompt("Hello", options);
+			assertThatNoException().isThrownBy(() -> this.chatModel.call(prompt));
+			assertThatNoException().isThrownBy(() -> this.chatModel.createRequest(prompt, true));
+		}
+		assertThat(output).contains("does not support temperature, topP or topK; ignoring temperature=0.0, topP=null")
+			.contains("ignoring temperature=null, topP=1.0, topK=null")
+			.contains("ignoring temperature=null, topP=null, topK=1");
+	}
+
+	@Test
+	void ignoresSamplingOptionsDuringModelConstruction(CapturedOutput output) {
+		AnthropicChatOptions options = AnthropicChatOptions.builder().temperature(0.5).topP(0.9).topK(40).build();
+		assertThatNoException().isThrownBy(() -> AnthropicChatModel.builder().options(options).build());
+		assertThat(output).contains("ignoring temperature=0.5, topP=0.9, topK=40");
+	}
+
+	@Test
+	void ignoresPortableSamplingOverridesFromChatClient(CapturedOutput output) {
+		Message mockResponse = createMockMessage("Hello!", StopReason.END_TURN);
+		given(this.messageService.create(any(MessageCreateParams.class))).willReturn(mockResponse);
+		ChatClient client = ChatClient.create(this.chatModel);
+		ChatOptions.Builder<?> options = ChatOptions.builder().temperature(1.0).topP(1.0).topK(1);
+		assertThat(client.prompt("Hello").options(options).call().content()).isEqualTo("Hello!");
+		assertThat(output).contains("ignoring temperature=1.0, topP=1.0, topK=1");
+	}
+
+	@Test
+	void noWarningWithoutSamplingOptions(CapturedOutput output) {
+		this.chatModel.createRequest(new Prompt("Hello"), false);
+		assertThat(output).doesNotContain("does not support temperature, topP or topK");
 	}
 
 	@Test
@@ -186,7 +225,7 @@ class AnthropicChatModelTests {
 		verify(this.messageService).create(captor.capture());
 
 		MessageCreateParams request = captor.getValue();
-		assertThat(request.model().asString()).isEqualTo("claude-sonnet-4-5");
+		assertThat(request.model().asString()).isEqualTo("claude-sonnet-4-6");
 		assertThat(request.maxTokens()).isEqualTo(1024);
 	}
 
@@ -217,7 +256,6 @@ class AnthropicChatModelTests {
 		AnthropicChatOptions runtimeOptions = AnthropicChatOptions.builder()
 			.model("claude-3-opus-20240229")
 			.maxTokens(2048)
-			.temperature(0.3)
 			.build();
 
 		ChatResponse response = this.chatModel.call(new Prompt("Test", runtimeOptions));
@@ -247,6 +285,93 @@ class AnthropicChatModelTests {
 	}
 
 	@Test
+	void inputUsageIncludesCachedTokens() {
+		Message mockResponse = createMockMessage("Test", StopReason.END_TURN);
+		given(mockResponse.usage().inputTokens()).willReturn(50L);
+		given(mockResponse.usage().cacheReadInputTokens()).willReturn(Optional.of(1000L));
+		given(mockResponse.usage().cacheCreationInputTokens()).willReturn(Optional.of(200L));
+		given(this.messageService.create(any(MessageCreateParams.class))).willReturn(mockResponse);
+
+		ChatResponse response = this.chatModel.call(new Prompt("Test"));
+
+		var usage = response.getMetadata().getUsage();
+		assertThat(usage.getPromptTokens()).isEqualTo(50 + 1000 + 200);
+		assertThat(usage.getCompletionTokens()).isEqualTo(20);
+		assertThat(usage.getTotalTokens()).isEqualTo(50 + 1000 + 200 + 20);
+		assertThat(usage.getCacheReadInputTokens()).isEqualTo(1000L);
+		assertThat(usage.getCacheWriteInputTokens()).isEqualTo(200L);
+	}
+
+	@Test
+	void streamingInputUsageIncludesCachedTokens() {
+		givenStream(List.of(messageStartEvent(), textStartEvent(0), textDeltaEvent("Hi", 0), contentBlockStopEvent(0),
+				messageDeltaEvent(StopReason.END_TURN, 1000L, 200L)));
+
+		List<ChatResponse> chunks = this.chatModel.stream(new Prompt("Test")).collectList().block();
+
+		var usage = chunks.get(chunks.size() - 1).getMetadata().getUsage();
+		assertThat(usage.getPromptTokens()).isEqualTo(10 + 1000 + 200);
+		assertThat(usage.getCompletionTokens()).isEqualTo(5);
+		assertThat(usage.getTotalTokens()).isEqualTo(10 + 1000 + 200 + 5);
+		assertThat(usage.getCacheReadInputTokens()).isEqualTo(1000L);
+		assertThat(usage.getCacheWriteInputTokens()).isEqualTo(200L);
+	}
+
+	@ParameterizedTest
+	@CsvSource(value = { "1000, 200, 1250", "1000, null, 1050", "null, 200, 250", "null, null, 50", "0, 0, 50" },
+			nullValues = "null")
+	void streamingUsageRetainsCacheTokensFromMessageStart(@Nullable Long cacheRead, @Nullable Long cacheWrite,
+			int expectedPromptTokens) {
+		givenStream(List.of(messageStartEvent(50L, cacheRead, cacheWrite), messageDeltaEvent(StopReason.END_TURN)));
+
+		ChatResponse response = this.chatModel.stream(new Prompt("Test")).blockLast();
+
+		assertThat(response).isNotNull();
+		var usage = response.getMetadata().getUsage();
+		assertThat(usage.getPromptTokens()).isEqualTo(expectedPromptTokens);
+		assertThat(usage.getCompletionTokens()).isEqualTo(5);
+		assertThat(usage.getTotalTokens()).isEqualTo(expectedPromptTokens + 5);
+		assertThat(usage.getCacheReadInputTokens()).isEqualTo(cacheRead);
+		assertThat(usage.getCacheWriteInputTokens()).isEqualTo(cacheWrite);
+	}
+
+	@ParameterizedTest
+	@CsvSource(value = { "50, 1000, 200, 1250, 1000, 200", "70, 1500, 300, 1870, 1500, 300",
+			"70, null, null, 1270, 1000, 200", "null, 0, null, 250, 0, 200", "null, null, 0, 1050, 1000, 0",
+			"0, 0, 0, 0, 0, 0" }, nullValues = "null")
+	void streamingUsageReplacesPresentCumulativeCounts(@Nullable Long inputTokens, @Nullable Long cacheRead,
+			@Nullable Long cacheWrite, int expectedPromptTokens, long expectedCacheRead, long expectedCacheWrite) {
+		givenStream(List.of(messageStartEvent(50L, 1000L, 200L),
+				messageDeltaEvent(StopReason.END_TURN, inputTokens, cacheRead, cacheWrite)));
+
+		ChatResponse response = this.chatModel.stream(new Prompt("Test")).blockLast();
+
+		assertThat(response).isNotNull();
+		var usage = response.getMetadata().getUsage();
+		assertThat(usage.getPromptTokens()).isEqualTo(expectedPromptTokens);
+		assertThat(usage.getCompletionTokens()).isEqualTo(5);
+		assertThat(usage.getTotalTokens()).isEqualTo(expectedPromptTokens + 5);
+		assertThat(usage.getCacheReadInputTokens()).isEqualTo(expectedCacheRead);
+		assertThat(usage.getCacheWriteInputTokens()).isEqualTo(expectedCacheWrite);
+	}
+
+	@Test
+	void streamingUsageRetainsCountsFromPreviousDelta() {
+		givenStream(List.of(messageStartEvent(50L, 1000L, 200L), messageDeltaEvent(null, 70L, 1500L, 300L),
+				messageDeltaEvent(StopReason.END_TURN)));
+
+		ChatResponse response = this.chatModel.stream(new Prompt("Test")).blockLast();
+
+		assertThat(response).isNotNull();
+		var usage = response.getMetadata().getUsage();
+		assertThat(usage.getPromptTokens()).isEqualTo(1870);
+		assertThat(usage.getCompletionTokens()).isEqualTo(5);
+		assertThat(usage.getTotalTokens()).isEqualTo(1875);
+		assertThat(usage.getCacheReadInputTokens()).isEqualTo(1500L);
+		assertThat(usage.getCacheWriteInputTokens()).isEqualTo(300L);
+	}
+
+	@Test
 	void responseContainsFinishReason() {
 		Message mockResponse = createMockMessage("Stopped at max tokens", StopReason.MAX_TOKENS);
 		given(this.messageService.create(any(MessageCreateParams.class))).willReturn(mockResponse);
@@ -254,6 +379,8 @@ class AnthropicChatModelTests {
 		ChatResponse response = this.chatModel.call(new Prompt("Test"));
 
 		assertThat(response.getResult().getMetadata().getFinishReason()).isEqualTo("max_tokens");
+		assertThat(response.getResult().getMetadata().getFinishReasonCategory())
+			.isEqualTo(FinishReasonCategory.TRUNCATED);
 	}
 
 	@Test
@@ -418,6 +545,31 @@ class AnthropicChatModelTests {
 	}
 
 	@Test
+	void toolCallArgumentDeltaIsNotReplayed() {
+		Message mockResponse = createMockMessage("Done.", StopReason.END_TURN);
+		given(this.messageService.create(any(MessageCreateParams.class))).willReturn(mockResponse);
+
+		// An assistant message built from the parts of raw stream chunks
+		AssistantMessage history = AssistantMessage.builder()
+			.part(StreamingParts.partial(
+					ToolCallPart.of(new AssistantMessage.ToolCall("toolu_1", "function", "getWeather", "{\"city\":")),
+					0))
+			.part(StreamingParts.complete(
+					ToolCallPart
+						.of(new AssistantMessage.ToolCall("toolu_1", "function", "getWeather", "{\"city\":\"Paris\"}")),
+					0))
+			.build();
+		this.chatModel.call(new Prompt(List.of(new UserMessage("Weather?"), history, toolResult("toolu_1", "Sunny."),
+				new UserMessage("Thanks"))));
+
+		ArgumentCaptor<MessageCreateParams> captor = ArgumentCaptor.forClass(MessageCreateParams.class);
+		verify(this.messageService).create(captor.capture());
+		List<ContentBlockParam> blocks = assistantBlockParams(captor.getValue());
+		assertThat(blocks).hasSize(1);
+		assertThat(blocks.get(0).asToolUse().id()).isEqualTo("toolu_1");
+	}
+
+	@Test
 	void foreignReasoningPartIsNotReplayed() {
 		Message mockResponse = createMockMessage("Done.", StopReason.END_TURN);
 		given(this.messageService.create(any(MessageCreateParams.class))).willReturn(mockResponse);
@@ -433,8 +585,8 @@ class AnthropicChatModelTests {
 		verify(this.messageService).create(captor.capture());
 		MessageParam assistant = captor.getValue().messages().get(1);
 		assertThat(assistant.role()).isEqualTo(MessageParam.Role.ASSISTANT);
-		assertThat(assistant.content().isBlockParams()).isTrue();
-		List<ContentBlockParam> blocks = assistant.content().asBlockParams();
+		assertThat(assistant.content().isContentBlockParams()).isTrue();
+		List<ContentBlockParam> blocks = assistant.content().asContentBlockParams();
 		assertThat(blocks).hasSize(1);
 		assertThat(blocks.get(0).isText()).isTrue();
 		assertThat(blocks.get(0).asText().text()).isEqualTo("Earlier answer.");
@@ -519,6 +671,8 @@ class AnthropicChatModelTests {
 				"thinking-signature");
 		ChatResponse finalChunk = chunks.get(chunks.size() - 1);
 		assertThat(finalChunk.getResult().getMetadata().getFinishReason()).isEqualTo("tool_use");
+		assertThat(finalChunk.getResult().getMetadata().getFinishReasonCategory())
+			.isEqualTo(FinishReasonCategory.TOOL_CALL);
 		assertThat(finalChunk.getResult().getOutput().getText()).isEmpty();
 		// the complete tool call plus the legacy empty text that keeps getText() non-null
 		assertThat(finalChunk.getResult().getOutput().getParts()).hasSize(2);
@@ -580,7 +734,7 @@ class AnthropicChatModelTests {
 	}
 
 	@Test
-	void streamingToolUseCarriesOnlyTheCompleteCall() {
+	void streamingToolUseEmitsArgumentDeltasBeforeTheCompleteCall() {
 		givenStream(List.of(messageStartEvent(), textStartEvent(0), textDeltaEvent("Checking.", 0),
 				contentBlockStopEvent(0), toolUseStartEvent("toolu_123", "getCurrentWeather"),
 				inputJsonDeltaEvent("{\"location\":"), inputJsonDeltaEvent("\"Paris\"}"), contentBlockStopEvent(1),
@@ -592,17 +746,28 @@ class AnthropicChatModelTests {
 			.collectList()
 			.block();
 
-		// The text delta and the final chunk with the complete call, no argument-delta
-		// chunks
-		assertThat(chunks).hasSize(2);
+		// The text delta, the tool use announced with empty arguments, its two argument
+		// deltas, then the final chunk with the complete call
+		assertThat(chunks).hasSize(5);
 		assertThat(chunks.get(0).getResult().getOutput().getText()).isEqualTo("Checking.");
+		assertThat(chunks.subList(1, 4)).extracting(chunk -> chunk.getResult().getOutput().getParts())
+			.containsExactly(List.of(toolCallDelta("", 1)), List.of(toolCallDelta("{\"location\":", 1)),
+					List.of(toolCallDelta("\"Paris\"}", 1)));
+		assertThat(chunks.subList(0, 4)).allSatisfy(chunk -> {
+			assertThat(chunk.getMetadata().getId()).isEqualTo("msg_stream");
+			assertThat(chunk.hasToolCalls()).isFalse();
+		});
 		AssistantMessage.ToolCall complete = new AssistantMessage.ToolCall("toolu_123", "function", "getCurrentWeather",
 				"{\"location\":\"Paris\"}");
-		assertThat(chunks.get(1).getResult().getOutput().getToolCalls()).containsExactly(complete);
-		assertThat(chunks).allSatisfy(chunk -> assertThat(chunk.getResult().getOutput().getParts())
-			.noneMatch(part -> part instanceof ToolCallPart && StreamingParts.isPartial(part)));
+		assertThat(chunks.get(4).getResult().getOutput().getToolCalls()).containsExactly(complete);
 		assertThat(aggregatedResponse.get().getResult().getOutput().getParts())
 			.containsExactly(TextPart.of("Checking."), ToolCallPart.of(complete));
+	}
+
+	private static MessagePart toolCallDelta(String arguments, int index) {
+		return StreamingParts.partial(
+				ToolCallPart.of(new AssistantMessage.ToolCall("toolu_123", "function", "getCurrentWeather", arguments)),
+				index);
 	}
 
 	@Test
@@ -822,6 +987,9 @@ class AnthropicChatModelTests {
 		assertThat(StreamingParts.isPartial(serverToolUseChunkPart)).isFalse();
 		assertThat(StreamingParts.partIndex(serverToolUseChunkPart)).isZero();
 		assertThat(chunks).noneSatisfy(chunk -> assertThat(chunk.hasToolCalls()).isTrue());
+		// The server tool input deltas are not tool-call deltas
+		assertThat(chunks).allSatisfy(chunk -> assertThat(chunk.getResult().getOutput().getParts())
+			.noneMatch(ToolCallPart.class::isInstance));
 
 		AssistantMessage aggregated = aggregatedResponse.get().getResult().getOutput();
 		assertThat(aggregated.getParts()).hasSize(3);
@@ -885,7 +1053,7 @@ class AnthropicChatModelTests {
 
 		ArgumentCaptor<MessageCreateParams> captor = ArgumentCaptor.forClass(MessageCreateParams.class);
 		verify(this.messageService).create(captor.capture());
-		List<ContentBlockParam> blocks = captor.getValue().messages().get(0).content().asBlockParams();
+		List<ContentBlockParam> blocks = captor.getValue().messages().get(0).content().asContentBlockParams();
 		assertThat(blocks).hasSize(3);
 		assertThat(blocks.get(0).asText().text()).isEqualTo("Look at ");
 		assertThat(blocks.get(1).isImage()).isTrue();
@@ -914,7 +1082,7 @@ class AnthropicChatModelTests {
 
 		ArgumentCaptor<MessageCreateParams> captor = ArgumentCaptor.forClass(MessageCreateParams.class);
 		verify(this.messageService).create(captor.capture());
-		List<ContentBlockParam> blocks = captor.getValue().messages().get(0).content().asBlockParams();
+		List<ContentBlockParam> blocks = captor.getValue().messages().get(0).content().asContentBlockParams();
 		// The empty text part is skipped; only the last text block carries the
 		// breakpoint,
 		// even though the same TextPart instance appears twice
@@ -936,11 +1104,11 @@ class AnthropicChatModelTests {
 
 		ArgumentCaptor<MessageCreateParams> captor = ArgumentCaptor.forClass(MessageCreateParams.class);
 		verify(this.messageService).create(captor.capture());
-		List<ContentBlockParam> legacyBlocks = captor.getValue().messages().get(0).content().asBlockParams();
+		List<ContentBlockParam> legacyBlocks = captor.getValue().messages().get(0).content().asContentBlockParams();
 		assertThat(legacyBlocks).hasSize(2);
 		assertThat(legacyBlocks.get(0).asText().text()).isEqualTo("describe");
 		assertThat(legacyBlocks.get(1).isImage()).isTrue();
-		List<ContentBlockParam> mediaOnlyBlocks = captor.getValue().messages().get(2).content().asBlockParams();
+		List<ContentBlockParam> mediaOnlyBlocks = captor.getValue().messages().get(2).content().asContentBlockParams();
 		assertThat(mediaOnlyBlocks).hasSize(1);
 		assertThat(mediaOnlyBlocks.get(0).isImage()).isTrue();
 		// A text-only message is still sent as a plain string
@@ -975,18 +1143,15 @@ class AnthropicChatModelTests {
 		given(rawResponse.parse()).willReturn(streamResponse);
 		given(rawResponse.headers()).willReturn(Headers.builder().build());
 
-		given(this.anthropicClientAsync.messages()).willReturn(this.messageServiceAsync);
-		given(this.messageServiceAsync.withRawResponse()).willReturn(this.messageServiceAsyncWithRawResponse);
-		given(this.messageServiceAsyncWithRawResponse.createStreaming(any(MessageCreateParams.class),
+		given(this.messageServiceWithRawResponse.createStreaming(any(MessageCreateParams.class),
 				any(RequestOptions.class)))
-			.willReturn(CompletableFuture.completedFuture(rawResponse));
+			.willReturn(rawResponse);
 	}
 
 	@Test
 	void cacheOptionsIsMergedFromRuntimePrompt() {
 		AnthropicChatModel model = AnthropicChatModel.builder()
 			.anthropicClient(this.anthropicClient)
-			.anthropicClientAsync(this.anthropicClientAsync)
 			.options(AnthropicChatOptions.builder().model("default-model").maxTokens(1000).build())
 			.build();
 
@@ -1200,8 +1365,8 @@ class AnthropicChatModelTests {
 
 	private static List<ContentBlockParam> assistantBlockParams(MessageCreateParams request) {
 		for (MessageParam message : request.messages()) {
-			if (message.role() == MessageParam.Role.ASSISTANT && message.content().isBlockParams()) {
-				return message.content().asBlockParams();
+			if (message.role() == MessageParam.Role.ASSISTANT && message.content().isContentBlockParams()) {
+				return message.content().asContentBlockParams();
 			}
 		}
 		return List.of();
@@ -1210,8 +1375,8 @@ class AnthropicChatModelTests {
 	private static List<ToolResultBlockParam> toolResultBlocks(MessageCreateParams request) {
 		List<ToolResultBlockParam> blocks = new java.util.ArrayList<>();
 		for (MessageParam message : request.messages()) {
-			if (message.content().isBlockParams()) {
-				for (ContentBlockParam block : message.content().asBlockParams()) {
+			if (message.content().isContentBlockParams()) {
+				for (ContentBlockParam block : message.content().asContentBlockParams()) {
 					if (block.isToolResult()) {
 						blocks.add(block.asToolResult());
 					}
@@ -1304,7 +1469,7 @@ class AnthropicChatModelTests {
 
 		Message message = mock(Message.class);
 		given(message.id()).willReturn("msg_123");
-		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_5);
+		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_6);
 		given(message.content()).willReturn(contentBlocks);
 		given(message.stopReason()).willReturn(Optional.of(stopReason));
 		given(message.usage()).willReturn(usage);
@@ -1337,7 +1502,7 @@ class AnthropicChatModelTests {
 
 		Message message = mock(Message.class);
 		given(message.id()).willReturn("msg_123");
-		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_5);
+		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_6);
 		given(message.content()).willReturn(List.of(contentBlock));
 		given(message.stopReason()).willReturn(Optional.of(stopReason));
 		given(message.usage()).willReturn(usage);
@@ -1363,7 +1528,7 @@ class AnthropicChatModelTests {
 
 		Message message = mock(Message.class);
 		given(message.id()).willReturn("msg_456");
-		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_5);
+		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_6);
 		given(message.content()).willReturn(List.of(contentBlock));
 		given(message.stopReason()).willReturn(Optional.of(stopReason));
 		given(message.usage()).willReturn(usage);
@@ -1372,12 +1537,19 @@ class AnthropicChatModelTests {
 	}
 
 	private RawMessageStreamEvent messageStartEvent() {
+		return messageStartEvent(10L, null, null);
+	}
+
+	private RawMessageStreamEvent messageStartEvent(long inputTokens, @Nullable Long cacheRead,
+			@Nullable Long cacheWrite) {
 		Usage usage = mock(Usage.class);
-		given(usage.inputTokens()).willReturn(10L);
+		given(usage.inputTokens()).willReturn(inputTokens);
+		given(usage.cacheReadInputTokens()).willReturn(Optional.ofNullable(cacheRead));
+		given(usage.cacheCreationInputTokens()).willReturn(Optional.ofNullable(cacheWrite));
 
 		Message message = mock(Message.class);
 		given(message.id()).willReturn("msg_stream");
-		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_5);
+		given(message.model()).willReturn(Model.CLAUDE_SONNET_4_6);
 		given(message.usage()).willReturn(usage);
 
 		return RawMessageStreamEvent.ofMessageStart(RawMessageStartEvent.builder().message(message).build());
@@ -1440,17 +1612,27 @@ class AnthropicChatModelTests {
 	}
 
 	private RawMessageStreamEvent messageDeltaEvent(StopReason stopReason) {
+		return messageDeltaEvent(stopReason, null, null);
+	}
+
+	private RawMessageStreamEvent messageDeltaEvent(StopReason stopReason, @Nullable Long cacheRead,
+			@Nullable Long cacheWrite) {
+		return messageDeltaEvent(stopReason, null, cacheRead, cacheWrite);
+	}
+
+	private RawMessageStreamEvent messageDeltaEvent(@Nullable StopReason stopReason, @Nullable Long inputTokens,
+			@Nullable Long cacheRead, @Nullable Long cacheWrite) {
 		return RawMessageStreamEvent.ofMessageDelta(RawMessageDeltaEvent.builder()
 			.delta(RawMessageDeltaEvent.Delta.builder()
 				.container(Optional.empty())
 				.stopDetails(Optional.empty())
-				.stopReason(stopReason)
+				.stopReason(Optional.ofNullable(stopReason))
 				.stopSequence(Optional.empty())
 				.build())
 			.usage(MessageDeltaUsage.builder()
-				.cacheCreationInputTokens(Optional.empty())
-				.cacheReadInputTokens(Optional.empty())
-				.inputTokens(Optional.empty())
+				.cacheCreationInputTokens(Optional.ofNullable(cacheWrite))
+				.cacheReadInputTokens(Optional.ofNullable(cacheRead))
+				.inputTokens(Optional.ofNullable(inputTokens))
 				.outputTokens(5L)
 				.outputTokensDetails(Optional.empty())
 				.serverToolUse(Optional.empty())
@@ -1499,6 +1681,49 @@ class AnthropicChatModelTests {
 
 	@Test
 	@SuppressWarnings("unchecked")
+	void streamingReadsEventsOnBoundedElasticWhenDemandComesFromAnotherThread() throws Exception {
+		// The stream is a blocking read, so it must stay on boundedElastic workers even
+		// when the subscriber asks for more from its own thread, such as an event loop.
+		Set<String> readingThreads = ConcurrentHashMap.newKeySet();
+		List<RawMessageStreamEvent> events = List.of(messageStartEvent(), thinkingStartEvent(), thinkingDeltaEvent("a"),
+				thinkingDeltaEvent("b"), thinkingDeltaEvent("c"), thinkingDeltaEvent("d"));
+		StreamResponse<RawMessageStreamEvent> streamResponse = mock(StreamResponse.class);
+		given(streamResponse.stream())
+			.willReturn(events.stream().peek(event -> readingThreads.add(Thread.currentThread().getName())));
+
+		HttpResponseFor<StreamResponse<RawMessageStreamEvent>> rawResponse = mock(HttpResponseFor.class);
+		given(rawResponse.parse()).willReturn(streamResponse);
+		given(rawResponse.headers()).willReturn(Headers.builder().build());
+		given(this.messageServiceWithRawResponse.createStreaming(any(MessageCreateParams.class),
+				any(RequestOptions.class)))
+			.willReturn(rawResponse);
+
+		CountDownLatch done = new CountDownLatch(1);
+		this.chatModel.stream(new Prompt("test")).subscribe(new BaseSubscriber<>() {
+
+			@Override
+			protected void hookOnSubscribe(Subscription subscription) {
+				request(1);
+			}
+
+			@Override
+			protected void hookOnNext(ChatResponse value) {
+				new Thread(() -> request(1), "consumer").start();
+			}
+
+			@Override
+			protected void hookFinally(SignalType type) {
+				done.countDown();
+			}
+
+		});
+
+		assertThat(done.await(5, TimeUnit.SECONDS)).isTrue();
+		assertThat(readingThreads).isNotEmpty().allSatisfy(name -> assertThat(name).startsWith("boundedElastic-"));
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
 	void streamingClosesStreamResponse() {
 		StreamResponse<RawMessageStreamEvent> streamResponse = mock(StreamResponse.class);
 		given(streamResponse.stream()).willReturn(Stream.empty());
@@ -1507,11 +1732,9 @@ class AnthropicChatModelTests {
 		given(rawResponse.parse()).willReturn(streamResponse);
 		given(rawResponse.headers()).willReturn(Headers.builder().build());
 
-		given(this.anthropicClientAsync.messages()).willReturn(this.messageServiceAsync);
-		given(this.messageServiceAsync.withRawResponse()).willReturn(this.messageServiceAsyncWithRawResponse);
-		given(this.messageServiceAsyncWithRawResponse.createStreaming(any(MessageCreateParams.class),
+		given(this.messageServiceWithRawResponse.createStreaming(any(MessageCreateParams.class),
 				any(RequestOptions.class)))
-			.willReturn(CompletableFuture.completedFuture(rawResponse));
+			.willReturn(rawResponse);
 
 		this.chatModel.stream(new Prompt("test")).collectList().block();
 
@@ -1519,6 +1742,70 @@ class AnthropicChatModelTests {
 		// close() runs in the doFinally callback on the boundedElastic worker, which
 		// can lag block() returning, so allow a short window.
 		verify(streamResponse, timeout(1000)).close();
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void streamingClosesResponseThatArrivesAfterCancel() throws Exception {
+		HttpResponseFor<StreamResponse<RawMessageStreamEvent>> rawResponse = mock(HttpResponseFor.class);
+		CountDownLatch requestSent = new CountDownLatch(1);
+		CountDownLatch cancelled = new CountDownLatch(1);
+		given(this.messageServiceWithRawResponse.createStreaming(any(MessageCreateParams.class),
+				any(RequestOptions.class)))
+			.willAnswer(invocation -> {
+				requestSent.countDown();
+				// Like a blocking socket read, waiting for the response ignores the
+				// interrupt that the cancel sends to the worker.
+				while (true) {
+					try {
+						cancelled.await();
+						return rawResponse;
+					}
+					catch (InterruptedException ex) {
+						// keep waiting
+					}
+				}
+			});
+
+		Disposable subscription = this.chatModel.stream(new Prompt("test")).subscribe();
+		assertThat(requestSent.await(5, TimeUnit.SECONDS)).isTrue();
+		subscription.dispose();
+		cancelled.countDown();
+
+		verify(rawResponse, timeout(1000)).close();
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void streamingUsesAsyncClientWhenOneIsSet() {
+		StreamResponse<RawMessageStreamEvent> streamResponse = mock(StreamResponse.class);
+		given(streamResponse.stream()).willReturn(Stream.empty());
+		HttpResponseFor<StreamResponse<RawMessageStreamEvent>> rawResponse = mock(HttpResponseFor.class);
+		given(rawResponse.parse()).willReturn(streamResponse);
+		given(rawResponse.headers()).willReturn(Headers.builder().build());
+
+		AnthropicClientAsync anthropicClientAsync = mock(AnthropicClientAsync.class);
+		MessageServiceAsync messageServiceAsync = mock(MessageServiceAsync.class);
+		MessageServiceAsync.WithRawResponse messageServiceAsyncWithRawResponse = mock(
+				MessageServiceAsync.WithRawResponse.class);
+		given(anthropicClientAsync.messages()).willReturn(messageServiceAsync);
+		given(messageServiceAsync.withRawResponse()).willReturn(messageServiceAsyncWithRawResponse);
+		given(messageServiceAsyncWithRawResponse.createStreaming(any(MessageCreateParams.class),
+				any(RequestOptions.class)))
+			.willReturn(CompletableFuture.completedFuture(rawResponse));
+
+		AnthropicChatModel model = AnthropicChatModel.builder()
+			.anthropicClient(this.anthropicClient)
+			.anthropicClientAsync(anthropicClientAsync)
+			.options(AnthropicChatOptions.builder().model(Model.CLAUDE_SONNET_4_6).maxTokens(1024).build())
+			.build();
+
+		model.stream(new Prompt("test")).collectList().block();
+
+		verify(messageServiceAsyncWithRawResponse).createStreaming(any(MessageCreateParams.class),
+				any(RequestOptions.class));
+		verify(this.messageServiceWithRawResponse, never()).createStreaming(any(MessageCreateParams.class),
+				any(RequestOptions.class));
 	}
 
 	@Test
@@ -1561,11 +1848,9 @@ class AnthropicChatModelTests {
 		given(rawResponse.parse()).willReturn(streamResponse);
 		given(rawResponse.headers()).willReturn(rateLimitHeaders);
 
-		given(this.anthropicClientAsync.messages()).willReturn(this.messageServiceAsync);
-		given(this.messageServiceAsync.withRawResponse()).willReturn(this.messageServiceAsyncWithRawResponse);
-		given(this.messageServiceAsyncWithRawResponse.createStreaming(any(MessageCreateParams.class),
+		given(this.messageServiceWithRawResponse.createStreaming(any(MessageCreateParams.class),
 				any(RequestOptions.class)))
-			.willReturn(CompletableFuture.completedFuture(rawResponse));
+			.willReturn(rawResponse);
 
 		List<ChatResponse> responses = this.chatModel.stream(new Prompt("test")).collectList().block();
 
@@ -1607,16 +1892,16 @@ class AnthropicChatModelTests {
 		List<MessageParam> messages = captor.getValue().messages();
 		assertThat(messages).hasSize(3);
 
-		List<ContentBlockParam> firstUserBlocks = messages.get(0).content().blockParams().orElseThrow();
+		List<ContentBlockParam> firstUserBlocks = messages.get(0).content().contentBlockParams().orElseThrow();
 		assertThat(firstUserBlocks).hasSize(2);
 		assertThat(firstUserBlocks.get(0).isDocument()).isTrue();
 		assertThat(firstUserBlocks.get(1).asText().text()).isEqualTo("First question");
 
 		assertThat(messages.get(2).content().string()).contains("Second question");
-		assertThat(messages.get(2).content().blockParams()).isEmpty();
+		assertThat(messages.get(2).content().contentBlockParams()).isEmpty();
 
 		long documentBlocks = messages.stream()
-			.flatMap(message -> message.content().blockParams().stream().flatMap(List::stream))
+			.flatMap(message -> message.content().contentBlockParams().stream().flatMap(List::stream))
 			.filter(ContentBlockParam::isDocument)
 			.count();
 		assertThat(documentBlocks).isEqualTo(1);
@@ -1642,7 +1927,7 @@ class AnthropicChatModelTests {
 
 		MessageCreateParams request = this.chatModel.createRequest(new Prompt("Question", options), false);
 
-		List<ContentBlockParam> blocks = request.messages().get(0).content().blockParams().orElseThrow();
+		List<ContentBlockParam> blocks = request.messages().get(0).content().contentBlockParams().orElseThrow();
 		assertThat(blocks).hasSize(3);
 		assertThat(blocks.get(0).asDocument().cacheControl()).isEmpty();
 		assertThat(blocks.get(1).asDocument().cacheControl()).isPresent();
@@ -1663,7 +1948,7 @@ class AnthropicChatModelTests {
 
 		MessageCreateParams request = this.chatModel.createRequest(new Prompt("Question", options), false);
 
-		List<ContentBlockParam> blocks = request.messages().get(0).content().blockParams().orElseThrow();
+		List<ContentBlockParam> blocks = request.messages().get(0).content().contentBlockParams().orElseThrow();
 		assertThat(blocks).hasSize(2);
 		assertThat(blocks.get(0).asDocument().cacheControl()).isPresent();
 		assertThat(blocks.get(1).asText().cacheControl()).isPresent();
@@ -1694,7 +1979,11 @@ class AnthropicChatModelTests {
 
 		assertThat(request.system().orElseThrow().asTextBlockParams().get(0).cacheControl()).isPresent();
 
-		List<ContentBlockParam> firstUserBlocks = request.messages().get(0).content().blockParams().orElseThrow();
+		List<ContentBlockParam> firstUserBlocks = request.messages()
+			.get(0)
+			.content()
+			.contentBlockParams()
+			.orElseThrow();
 		assertThat(firstUserBlocks.get(0).asDocument().cacheControl()).isPresent();
 		assertThat(firstUserBlocks.get(1).asText().cacheControl()).isPresent();
 
@@ -1703,6 +1992,100 @@ class AnthropicChatModelTests {
 		List<ToolUnion> tools = request.tools().orElseThrow();
 		assertThat(tools).hasSize(1);
 		assertThat(tools.get(0).asTool().cacheControl()).isEmpty();
+	}
+
+	@Test
+	void toolInputSchemaKeepsDefsForReusedTypes() throws Exception {
+		Method method = SchemaTestTools.class.getDeclaredMethod("bookFlight", Flight.class);
+		String inputSchema = JsonSchemaGenerator.generateForMethodInput(method);
+		AnthropicChatOptions options = AnthropicChatOptions.builder()
+			.toolCallbacks(List.of(new TestToolCallback("bookFlight", inputSchema)))
+			.build();
+
+		MessageCreateParams request = this.chatModel.createRequest(new Prompt("Book a flight", options), false);
+
+		JsonNode sentSchema = sentInputSchema(request);
+		assertThat(sentSchema.at("/properties/flight/properties/origin/$ref").asString()).isEqualTo("#/$defs/City");
+		assertThat(sentSchema.at("/properties/flight/properties/destination/$ref").asString())
+			.isEqualTo("#/$defs/City");
+		assertThat(sentSchema.at("/$defs/City/properties/name/type").asString()).isEqualTo("string");
+	}
+
+	@Test
+	void toolInputSchemaKeepsDefsForRecursiveTypes() throws Exception {
+		Method method = SchemaTestTools.class.getDeclaredMethod("searchBooks", BookQuery.class);
+		String inputSchema = JsonSchemaGenerator.generateForMethodInput(method);
+		AnthropicChatOptions options = AnthropicChatOptions.builder()
+			.toolCallbacks(List.of(new TestToolCallback("searchBooks", inputSchema)))
+			.build();
+
+		MessageCreateParams request = this.chatModel.createRequest(new Prompt("Find books", options), false);
+
+		JsonNode sentSchema = sentInputSchema(request);
+		assertThat(sentSchema.at("/properties/query/properties/filters/items/$ref").asString())
+			.isEqualTo("#/$defs/Filter");
+		assertThat(sentSchema.at("/$defs/Filter/properties/field/type").asString()).isEqualTo("string");
+		assertThat(sentSchema.at("/$defs/Filter/properties/children/items/$ref").asString())
+			.isEqualTo("#/$defs/Filter");
+	}
+
+	@Test
+	void toolInputSchemaKeepsDefinitionsUsedByReferences() {
+		String inputSchema = """
+				{
+					"type": "object",
+					"properties": {
+						"billing": {"$ref": "#/definitions/Address"},
+						"shipping": {"$ref": "#/definitions/Address"}
+					},
+					"required": ["billing", "shipping"],
+					"definitions": {
+						"Address": {"type": "object", "properties": {"street": {"type": "string"}}}
+					}
+				}
+				""";
+		AnthropicChatOptions options = AnthropicChatOptions.builder()
+			.toolCallbacks(List.of(new TestToolCallback("book", inputSchema)))
+			.build();
+
+		MessageCreateParams request = this.chatModel.createRequest(new Prompt("Book it", options), false);
+
+		JsonNode sentSchema = sentInputSchema(request);
+		assertThat(sentSchema.at("/properties/billing/$ref").asString()).isEqualTo("#/definitions/Address");
+		assertThat(sentSchema.at("/properties/shipping/$ref").asString()).isEqualTo("#/definitions/Address");
+		assertThat(sentSchema.at("/definitions/Address/properties/street/type").asString()).isEqualTo("string");
+	}
+
+	@Test
+	void toolInputSchemaKeepsRootKeywordsExceptSchema() {
+		String inputSchema = """
+				{
+					"$schema": "https://json-schema.org/draft/2020-12/schema",
+					"type": "object",
+					"title": "bookArguments",
+					"properties": {"seat": {"type": "string"}},
+					"required": ["seat"],
+					"additionalProperties": false
+				}
+				""";
+		AnthropicChatOptions options = AnthropicChatOptions.builder()
+			.toolCallbacks(List.of(new TestToolCallback("book", inputSchema)))
+			.build();
+
+		MessageCreateParams request = this.chatModel.createRequest(new Prompt("Book it", options), false);
+
+		JsonNode sentSchema = sentInputSchema(request);
+		assertThat(sentSchema.has("$schema")).isFalse();
+		assertThat(sentSchema.path("type").asString()).isEqualTo("object");
+		assertThat(sentSchema.path("title").asString()).isEqualTo("bookArguments");
+		assertThat(sentSchema.path("properties").has("seat")).isTrue();
+		assertThat(sentSchema.path("required").get(0).asString()).isEqualTo("seat");
+		assertThat(sentSchema.path("additionalProperties")).isEqualTo(BooleanNode.FALSE);
+	}
+
+	private static JsonNode sentInputSchema(MessageCreateParams request) {
+		Tool.InputSchema inputSchema = request.tools().orElseThrow().get(0).asTool().inputSchema();
+		return JsonMapper.shared().valueToTree(JsonValue.from(inputSchema).convert(Map.class));
 	}
 
 	private boolean lastDocumentHasCacheControl(AnthropicCacheStrategy strategy) {
@@ -1714,7 +2097,7 @@ class AnthropicChatModelTests {
 
 		MessageCreateParams request = this.chatModel.createRequest(new Prompt("Question", options), false);
 
-		List<ContentBlockParam> blocks = request.messages().get(0).content().blockParams().orElseThrow();
+		List<ContentBlockParam> blocks = request.messages().get(0).content().contentBlockParams().orElseThrow();
 		return blocks.get(0).asDocument().cacheControl().isPresent();
 	}
 
@@ -1723,7 +2106,11 @@ class AnthropicChatModelTests {
 		private final ToolDefinition toolDefinition;
 
 		TestToolCallback(String name) {
-			this.toolDefinition = DefaultToolDefinition.builder().name(name).inputSchema("{}").build();
+			this(name, "{}");
+		}
+
+		TestToolCallback(String name, String inputSchema) {
+			this.toolDefinition = DefaultToolDefinition.builder().name(name).inputSchema(inputSchema).build();
 		}
 
 		@Override
@@ -1734,6 +2121,28 @@ class AnthropicChatModelTests {
 		@Override
 		public String call(String toolInput) {
 			return "Mission accomplished!";
+		}
+
+	}
+
+	record BookQuery(List<Filter> filters) {
+	}
+
+	record Filter(String field, List<Filter> children) {
+	}
+
+	record Flight(City origin, City destination) {
+	}
+
+	record City(String name) {
+	}
+
+	static class SchemaTestTools {
+
+		void searchBooks(BookQuery query) {
+		}
+
+		void bookFlight(Flight flight) {
 		}
 
 	}

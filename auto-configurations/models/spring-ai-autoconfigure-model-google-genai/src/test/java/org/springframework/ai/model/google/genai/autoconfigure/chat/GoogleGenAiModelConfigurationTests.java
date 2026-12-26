@@ -1,21 +1,15 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.model.google.genai.autoconfigure.chat;
 
+import java.util.Optional;
+
+import com.google.genai.ApiClient;
+import com.google.genai.Client;
+import com.google.genai.types.HttpOptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
@@ -24,6 +18,7 @@ import org.springframework.ai.model.tool.autoconfigure.ToolCallingAutoConfigurat
 import org.springframework.ai.retry.autoconfigure.SpringAiRetryAutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * @author Ilayaperumal Gopinathan
  * @author Issam El-atif
+ * @author Christian Tzolov
  */
 class GoogleGenAiModelConfigurationTests {
 
@@ -97,6 +93,32 @@ class GoogleGenAiModelConfigurationTests {
 				assertThat(context.getBeansOfType(GoogleGenAiChatProperties.class)).isNotEmpty();
 				assertThat(context.getBeansOfType(GoogleGenAiChatModel.class)).isNotEmpty();
 			});
+	}
+
+	@Test
+	void apiKeyClientKeepsTheApiVersionOfTheBuilder() {
+		Client.Builder configured = Client.builder()
+			.apiKey("test-key")
+			.vertexAI(false)
+			.httpOptions(HttpOptions.builder().apiVersion("v1alpha").build());
+
+		assertThat(apiVersion(GoogleGenAiChatAutoConfiguration.apiKeyClient(configured))).contains("v1alpha");
+	}
+
+	@Test
+	void apiKeyClientForVertexAiKeepsTheApiVersionOfTheSdk() {
+		Client.Builder expressMode = Client.builder().apiKey("test-key").vertexAI(true);
+
+		Client client = GoogleGenAiChatAutoConfiguration.apiKeyClient(expressMode);
+
+		assertThat(client.vertexAI()).isTrue();
+		assertThat(apiVersion(client)).isEqualTo(apiVersion(expressMode.build()));
+	}
+
+	private static Optional<String> apiVersion(Client client) {
+		ApiClient apiClient = (ApiClient) ReflectionTestUtils.getField(client, "apiClient");
+		assertThat(apiClient).isNotNull();
+		return apiClient.httpOptions().apiVersion();
 	}
 
 }

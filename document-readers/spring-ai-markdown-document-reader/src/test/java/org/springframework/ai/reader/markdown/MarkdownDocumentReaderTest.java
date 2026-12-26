@@ -1,30 +1,25 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.reader.markdown;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.reader.markdown.config.MarkdownDocumentReaderConfig;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.groups.Tuple.tuple;
 
 /**
@@ -33,12 +28,14 @@ import static org.assertj.core.groups.Tuple.tuple;
  * @author Piotr Olaszewski
  * @author shown.Ji
  * @author Eric Bottard
+ * @author Soby Chacko
  */
 class MarkdownDocumentReaderTest {
 
 	@Test
-	void testDirPathSingle() {
-		MarkdownDocumentReader reader = new MarkdownDocumentReader("classpath:/dir-test-1/*.md");
+	void testDirPathSingle() throws IOException {
+		MarkdownDocumentReader reader = new MarkdownDocumentReader(resolve("classpath:/dir-test-1/*.md"),
+				MarkdownDocumentReaderConfig.defaultConfig());
 
 		List<Document> documents = reader.get();
 
@@ -51,8 +48,9 @@ class MarkdownDocumentReaderTest {
 	}
 
 	@Test
-	void testDirPathMultiple() {
-		MarkdownDocumentReader reader = new MarkdownDocumentReader("classpath:/dir-test-2/*.md");
+	void testDirPathMultiple() throws IOException {
+		MarkdownDocumentReader reader = new MarkdownDocumentReader(resolve("classpath:/dir-test-2/*.md"),
+				MarkdownDocumentReaderConfig.defaultConfig());
 		List<Document> documents = reader.get();
 
 		assertThat(documents).hasSize(6)
@@ -69,6 +67,44 @@ class MarkdownDocumentReaderTest {
 							"Proin vel laoreet leo, sed luctus augue. Sed et ligula commodo, commodo lacus at, consequat turpis. Maecenas eget sapien odio. Maecenas urna lectus, pellentesque in accumsan aliquam, congue eu libero."),
 					tuple(Map.of("category", "header_2", "title", "Header 2c"),
 							"Ut rhoncus nec justo a porttitor. Pellentesque auctor pharetra eros, viverra sodales lorem aliquet id. Curabitur semper nisi vel sem interdum suscipit."));
+	}
+
+	@Test
+	void testStringLocationReadsSingleResource() {
+		MarkdownDocumentReader reader = new MarkdownDocumentReader("classpath:/dir-test-1/blockquote.md");
+
+		List<Document> documents = reader.get();
+
+		// blockquote.md has a paragraph and a blockquote, which is a separate document
+		// with the default configuration
+		assertThat(documents).hasSize(2)
+			.extracting(Document::getMetadata, Document::getText)
+			.containsOnly(tuple(Map.of(),
+					"Lorem ipsum dolor sit amet, consectetur adipiscing elit. Curabitur diam eros, laoreet sit amet cursus vitae, varius sed nisi. Cras sit amet quam quis velit commodo porta consectetur id nisi. Phasellus tincidunt pulvinar augue."),
+					tuple(Map.of("category", "blockquote"),
+							"Proin vel laoreet leo, sed luctus augue. Sed et ligula commodo, commodo lacus at, consequat turpis. Maecenas eget sapien odio. Maecenas urna lectus, pellentesque in accumsan aliquam, congue eu libero. Ut rhoncus nec justo a porttitor. Pellentesque auctor pharetra eros, viverra sodales lorem aliquet id. Curabitur semper nisi vel sem interdum suscipit."));
+	}
+
+	@Test
+	void testStringLocationRejectsPattern() {
+		assertThatIllegalArgumentException().isThrownBy(() -> new MarkdownDocumentReader("classpath:/dir-test-1/*.md"))
+			.withMessageContaining("ResourcePatternResolver");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "classpath:/dir-test-1/**/blockquote.md", "classpath:/dir-test-1/blockquote.?d",
+			"file:/tmp/*.md", "classpath:/{dir}/blockquote.md" })
+	void testStringLocationRejectsOtherPatterns(String location) {
+		assertThatIllegalArgumentException().isThrownBy(() -> new MarkdownDocumentReader(location))
+			.withMessageContaining("ResourcePatternResolver");
+	}
+
+	@Test
+	void testStringLocationRejectsClasspathAllPrefix() {
+		assertThatIllegalArgumentException()
+			.isThrownBy(() -> new MarkdownDocumentReader("classpath*:/dir-test-1/blockquote.md",
+					MarkdownDocumentReaderConfig.defaultConfig()))
+			.withMessageContaining("ResourcePatternResolver");
 	}
 
 	@Test
@@ -281,6 +317,10 @@ class MarkdownDocumentReaderTest {
 		Document documentsFirst = documents.get(0);
 		assertThat(documentsFirst.getMetadata()).isEqualTo(Map.of("service", "some-service-name", "env", "prod"));
 		assertThat(documentsFirst.getText()).startsWith("Lorem ipsum dolor sit amet, consectetur adipiscing elit.");
+	}
+
+	private static List<Resource> resolve(String locationPattern) throws IOException {
+		return List.of(new PathMatchingResourcePatternResolver().getResources(locationPattern));
 	}
 
 }

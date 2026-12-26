@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.anthropic.http.okhttp;
@@ -48,13 +37,38 @@ class AnthropicHttpClientBuilderCustomizerTests {
 			""";
 
 	@Test
+	void usesBearerAuthenticationAndNewApiVersion() throws Exception {
+		try (MockWebServer server = new MockWebServer()) {
+			server.enqueue(mockMessagesResponse());
+			server.start();
+			AnthropicClient client = AnthropicSetup.setupSyncClient(server.url("/").toString(), "test-key",
+					Duration.ofSeconds(10), 0, null, null);
+			try {
+				client.messages()
+					.create(MessageCreateParams.builder()
+						.model(Model.CLAUDE_HAIKU_4_5)
+						.maxTokens(10)
+						.addUserMessage("Hi")
+						.build());
+				RecordedRequest request = server.takeRequest();
+				assertThat(request.getHeader("Authorization")).isEqualTo("Bearer test-key");
+				assertThat(request.getHeader("x-api-key")).isNull();
+				assertThat(request.getHeader("anthropic-version")).isEqualTo("2026-10-21");
+			}
+			finally {
+				client.close();
+			}
+		}
+	}
+
+	@Test
 	void userInterceptorCanOverrideApiKeyHeader() throws Exception {
 		try (MockWebServer server = new MockWebServer()) {
 			server.enqueue(mockMessagesResponse());
 			server.start();
 
-			AnthropicHttpClientBuilderCustomizer customizer = builder -> builder.interceptor(
-					chain -> chain.proceed(chain.request().newBuilder().header("x-api-key", "custom-token").build()));
+			AnthropicHttpClientBuilderCustomizer customizer = builder -> builder.interceptor(chain -> chain
+				.proceed(chain.request().newBuilder().header("Authorization", "Bearer custom-token").build()));
 
 			AnthropicClient client = AnthropicSetup.setupSyncClient(server.url("/").toString(), "original-api-key",
 					Duration.ofSeconds(10), 0, null, null, ObservationRegistry.NOOP, null, null, List.of(customizer));
@@ -67,9 +81,9 @@ class AnthropicHttpClientBuilderCustomizerTests {
 					.build());
 
 			RecordedRequest request = server.takeRequest();
-			assertThat(request.getHeader("x-api-key"))
+			assertThat(request.getHeader("Authorization"))
 				.as("User interceptor runs last so it can override the API key header")
-				.isEqualTo("custom-token");
+				.isEqualTo("Bearer custom-token");
 		}
 	}
 

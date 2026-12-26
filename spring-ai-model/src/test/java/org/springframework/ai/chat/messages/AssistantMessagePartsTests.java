@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.chat.messages;
@@ -26,6 +15,7 @@ import org.springframework.ai.chat.messages.part.MediaPart;
 import org.springframework.ai.chat.messages.part.MessagePart;
 import org.springframework.ai.chat.messages.part.OpaquePayload;
 import org.springframework.ai.chat.messages.part.ReasoningPart;
+import org.springframework.ai.chat.messages.part.StreamingParts;
 import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.messages.part.UnknownPart;
@@ -130,6 +120,25 @@ class AssistantMessagePartsTests {
 		assertThat(message.hasToolCalls()).isFalse();
 		assertThat(message.getToolCalls()).isEmpty();
 		assertThat(message.getReasoning()).isEmpty();
+	}
+
+	@Test
+	void streamedToolCallArgumentDeltaIsNotAToolCall() {
+		MessagePart delta = StreamingParts
+			.partial(ToolCallPart.of(new ToolCall("toolu_01", "function", "getWeather", "{\"city\":")), 0);
+
+		AssistantMessage deltaOnly = AssistantMessage.builder().part(delta).build();
+		AssistantMessage withCompleteCall = AssistantMessage.builder()
+			.part(delta)
+			.part(StreamingParts.complete(ToolCallPart.of(TIME_CALL), 1))
+			.build();
+
+		assertThat(deltaOnly.getParts()).containsExactly(delta);
+		assertThat(deltaOnly.hasToolCalls()).isFalse();
+		assertThat(deltaOnly.getToolCalls()).isEmpty();
+		assertThat(deltaOnly.getText()).isEmpty();
+		assertThat(withCompleteCall.hasToolCalls()).isTrue();
+		assertThat(withCompleteCall.getToolCalls()).containsExactly(TIME_CALL);
 	}
 
 	@Test

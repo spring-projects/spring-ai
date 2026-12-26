@@ -1,23 +1,13 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.model.tool.autoconfigure;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import io.micrometer.observation.ObservationRegistry;
 import org.apache.commons.logging.Log;
@@ -25,6 +15,7 @@ import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.model.tool.ToolCallConfirmationPolicy;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
@@ -69,6 +60,15 @@ public class ToolCallingAutoConfiguration {
 	private static final int UNLIMITED = -1;
 
 	/**
+	 * The MCP tool callback providers, whose tools are not resolved at startup.
+	 */
+	private static final Set<String> MCP_TOOL_CALLBACK_PROVIDERS = Set.of(
+			"org.springframework.ai.mcp.SyncMcpToolCallbackProvider",
+			"org.springframework.ai.mcp.AsyncMcpToolCallbackProvider",
+			"org.springframework.ai.mcp.modern.client.SyncModernMcpToolCallbackProvider",
+			"org.springframework.ai.mcp.modern.client.AsyncModernMcpToolCallbackProvider");
+
+	/**
 	 * The default {@link ToolCallbackResolver} resolves tools by name for methods,
 	 * functions, and {@link ToolCallbackProvider} beans.
 	 * <p>
@@ -104,8 +104,7 @@ public class ToolCallingAutoConfiguration {
 	}
 
 	private static boolean isMcpToolCallbackProvider(ResolvableType type) {
-		if (type.getType().getTypeName().equals("org.springframework.ai.mcp.SyncMcpToolCallbackProvider")
-				|| type.getType().getTypeName().equals("org.springframework.ai.mcp.AsyncMcpToolCallbackProvider")) {
+		if (MCP_TOOL_CALLBACK_PROVIDERS.contains(type.getType().getTypeName())) {
 			return true;
 		}
 		var superType = type.getSuperType();
@@ -137,12 +136,15 @@ public class ToolCallingAutoConfiguration {
 	ToolCallingManager toolCallingManager(ToolCallbackResolver toolCallbackResolver,
 			ToolExecutionExceptionProcessor toolExecutionExceptionProcessor, ToolCallingProperties properties,
 			ObjectProvider<ObservationRegistry> observationRegistry,
-			ObjectProvider<ToolCallingObservationConvention> observationConvention) {
+			ObjectProvider<ToolCallingObservationConvention> observationConvention,
+			ObjectProvider<ToolCallConfirmationPolicy> confirmationPolicies) {
 		var builder = ToolCallingManager.builder()
 			.observationRegistry(observationRegistry.getIfUnique(() -> ObservationRegistry.NOOP))
 			.toolCallbackResolver(toolCallbackResolver)
 			.toolExecutionExceptionProcessor(toolExecutionExceptionProcessor)
-			.resolutionFallbackEnabled(properties.getResolution().getFallback().isEnabled());
+			.resolutionFallbackEnabled(properties.getResolution().getFallback().isEnabled())
+			.toolCallConfirmationPolicy(
+					confirmationPolicy(properties.getConfirmation(), confirmationPolicies.orderedStream().toList()));
 
 		ToolCallingProperties.Limits limits = properties.getLimits();
 
@@ -194,6 +196,34 @@ public class ToolCallingAutoConfiguration {
 		logger.warn(
 				"You have enabled the inclusion of the tool call arguments and result in the observations, with the risk of exposing sensitive or private information. Please, be careful!");
 		return new ToolCallingContentObservationFilter();
+	}
+
+	/**
+	 * The policy the properties and the {@link ToolCallConfirmationPolicy} beans make
+	 * together. They are combined with {@link ToolCallConfirmationPolicy#or}, so that a
+	 * property or a bean can only add calls that need confirmation, never remove them.
+	 * The one way to stop honoring the tools' {@code requiresConfirmation} flag is the
+	 * explicit {@code spring.ai.tools.confirmation.enabled=false}.
+	 */
+	static ToolCallConfirmationPolicy confirmationPolicy(ToolCallingProperties.Confirmation confirmation,
+			List<ToolCallConfirmationPolicy> beans) {
+		ToolCallConfirmationPolicy policy;
+		if (confirmation.isEnabled()) {
+			policy = ToolCallConfirmationPolicy.fromToolMetadata();
+		}
+		else {
+			logger.warn("Tool call confirmation is disabled (" + ToolCallingProperties.CONFIG_PREFIX
+					+ ".confirmation.enabled=false): tools marked requiresConfirmation run as soon as the model "
+					+ "calls them, without a person's confirmation.");
+			policy = ToolCallConfirmationPolicy.none();
+		}
+		if (!confirmation.getTools().isEmpty()) {
+			policy = policy.or(ToolCallConfirmationPolicy.forTools(confirmation.getTools().toArray(String[]::new)));
+		}
+		for (ToolCallConfirmationPolicy bean : beans) {
+			policy = policy.or(bean);
+		}
+		return policy;
 	}
 
 	private static @Nullable Class<? extends RuntimeException> getClassOrNull(String className) {

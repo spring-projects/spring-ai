@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.mcp.annotation.method.progress;
@@ -99,7 +88,7 @@ public abstract class AbstractMcpProgressMethodCallback {
 		// Check parameter types
 		if (parameters.length == 1) {
 			// Single parameter must be ProgressNotification
-			if (!ProgressNotification.class.isAssignableFrom(parameters[0].getType())) {
+			if (!this.isNotificationType(parameters[0].getType())) {
 				throw new IllegalArgumentException("Single parameter must be of type ProgressNotification: "
 						+ method.getName() + " in " + method.getDeclaringClass().getName() + " has parameter of type "
 						+ parameters[0].getType().getName());
@@ -124,6 +113,18 @@ public abstract class AbstractMcpProgressMethodCallback {
 						+ parameters[2].getType().getName());
 			}
 		}
+	}
+
+	/**
+	 * Checks if a parameter type is a progress notification that the callback can pass to
+	 * the method. The default accepts the {@code ProgressNotification} of the legacy
+	 * protocol.
+	 * @param paramType The parameter type to check
+	 * @return true if the callback supports the parameter type
+	 * @since 2.1.0
+	 */
+	protected boolean isNotificationType(Class<?> paramType) {
+		return ProgressNotification.class.isAssignableFrom(paramType);
 	}
 
 	/**

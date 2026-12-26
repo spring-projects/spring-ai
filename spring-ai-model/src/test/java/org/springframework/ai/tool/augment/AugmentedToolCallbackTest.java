@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.tool.augment;
@@ -32,11 +21,13 @@ import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.ai.tool.metadata.ToolMetadata;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -169,6 +160,34 @@ class AugmentedToolCallbackTest {
 
 			assertThrows(IllegalArgumentException.class,
 					() -> new AugmentedToolCallback<>(mockDelegate, EmptyRecord.class, consumer, false));
+		}
+
+	}
+
+	@Nested
+	@DisplayName("Tool Metadata Tests")
+	class ToolMetadataTests {
+
+		@Test
+		@DisplayName("Should keep the delegate's tool metadata")
+		void shouldKeepTheDelegatesToolMetadata() {
+			// A tool that needs confirmation must keep needing it once its arguments are
+			// augmented
+			ToolMetadata metadata = ToolMetadata.builder().returnDirect(true).requiresConfirmation(true).build();
+			when(mockDelegate.getToolDefinition()).thenReturn(mockToolDefinition);
+			when(mockDelegate.getToolMetadata()).thenReturn(metadata);
+			when(mockToolDefinition.name()).thenReturn("testTool");
+			when(mockToolDefinition.description()).thenReturn("Test tool description");
+			when(mockToolDefinition.inputSchema()).thenReturn("""
+					{"type": "object", "properties": {}}
+					""");
+
+			AugmentedToolCallback<SimpleArguments> callback = new AugmentedToolCallback<>(mockDelegate,
+					SimpleArguments.class, null, false);
+
+			assertSame(metadata, callback.getToolMetadata());
+			assertTrue(callback.getToolMetadata().requiresConfirmation());
+			assertTrue(callback.getToolMetadata().returnDirect());
 		}
 
 	}

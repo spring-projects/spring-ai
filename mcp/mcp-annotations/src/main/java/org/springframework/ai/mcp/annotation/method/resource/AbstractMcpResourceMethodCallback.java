@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.mcp.annotation.method.resource;
@@ -34,7 +23,10 @@ import io.modelcontextprotocol.util.McpUriTemplateManagerFactory;
 
 import org.springframework.ai.mcp.annotation.McpMeta;
 import org.springframework.ai.mcp.annotation.McpProgressToken;
+import org.springframework.ai.mcp.annotation.McpResource;
 import org.springframework.ai.mcp.annotation.common.McpPredicates;
+import org.springframework.ai.mcp.annotation.common.McpRequiredCapabilities;
+import org.springframework.ai.mcp.annotation.common.McpResourceCacheHints;
 import org.springframework.ai.mcp.annotation.context.DefaultMcpAsyncRequestContext;
 import org.springframework.ai.mcp.annotation.context.DefaultMcpSyncRequestContext;
 import org.springframework.ai.mcp.annotation.context.McpAsyncRequestContext;
@@ -597,7 +589,23 @@ public abstract class AbstractMcpResourceMethodCallback {
 		@SuppressWarnings("unchecked")
 		public T method(Method method) {
 			this.method = method;
+			if (method != null && !supportsCacheHints()) {
+				McpResource annotation = method.getAnnotation(McpResource.class);
+				if (annotation != null) {
+					McpResourceCacheHints.warnIfIgnored(method, annotation);
+					McpRequiredCapabilities.warnIfIgnored(method, "McpResource", annotation.requiredCapabilities());
+				}
+			}
 			return (T) this;
+		}
+
+		/**
+		 * Whether the callback built by this builder transmits the {@code @McpResource}
+		 * {@code ttlMs}/{@code cacheScope} hints. Only the 2026-07-28 ("modern") callback
+		 * does; every other builder warns when the hints are set.
+		 */
+		protected boolean supportsCacheHints() {
+			return false;
 		}
 
 		/**

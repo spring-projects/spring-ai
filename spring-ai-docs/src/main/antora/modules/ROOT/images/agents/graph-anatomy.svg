@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="background:#FFFFFF" viewBox="0 0 880 290" width="880" height="290" role="img" aria-label="Anatomy of a typed graph">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#34302d"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 17px; fill: #34302d; }
+    .m { font-size: 14.5px; fill: #6a6a6a; }
+    .c { font-family: Menlo, Consolas, monospace; font-size: 14.5px; }
+    .n { fill: #f1f8ec; stroke: #6db33f; stroke-width: 2; }
+    .e { stroke: #34302d; stroke-width: 1.8; fill: none; marker-end: url(#a); }
+    .bad { stroke: #c0392b; stroke-width: 1.8; fill: none; stroke-dasharray: 6 4; marker-end: url(#r); }
+  </style>
+  <text class="c" x="440" y="22" text-anchor="middle">Graph&lt;Trip, PackingList&gt;</text>
+  <circle class="n" cx="30" cy="135" r="10"/>
+  <text class="m" x="30" y="168" text-anchor="middle">start</text>
+  <rect class="n" x="65" y="105" width="200" height="60" rx="8"/>
+  <text x="165" y="130" text-anchor="middle">forecast</text><text class="c" x="165" y="152" text-anchor="middle">Trip → Forecast</text>
+  <rect class="n" x="310" y="105" width="225" height="60" rx="8"/>
+  <text x="422" y="130" text-anchor="middle">approve</text><text class="c" x="422" y="152" text-anchor="middle">Forecast → Approval</text>
+  <rect class="n" x="580" y="105" width="235" height="60" rx="8"/>
+  <text x="697" y="130" text-anchor="middle">pack</text><text class="c" x="697" y="152" text-anchor="middle">Approval → PackingList</text>
+  <circle cx="850" cy="135" r="12" fill="#fff" stroke="#6db33f" stroke-width="2"/><circle cx="850" cy="135" r="7" fill="#6db33f"/>
+  <text class="m" x="850" y="168" text-anchor="middle">end</text>
+  <path class="e" d="M40,135 L65,135"/>
+  <path class="e" d="M265,135 L310,135"/>
+  <path class="e" d="M535,135 L580,135"/>
+  <path class="e" d="M815,135 L837,135"/>
+  <path class="e" d="M422,165 C422,215 697,215 697,167"/>
+  <text class="m" x="560" y="232" text-anchor="middle">conditional edge: only when the output matches</text>
+  <path class="bad" d="M165,105 C165,50 697,50 697,103"/>
+  <text class="m" x="431" y="56" text-anchor="middle" style="fill:#c0392b">Trip → Approval: does not compile</text>
+  <text class="m" x="440" y="272" text-anchor="middle">Each node declares its input and output types, and the context it needs.</text>
+</svg>

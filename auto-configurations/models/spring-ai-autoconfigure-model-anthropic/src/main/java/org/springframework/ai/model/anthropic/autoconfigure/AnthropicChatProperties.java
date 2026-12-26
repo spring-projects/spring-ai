@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.model.anthropic.autoconfigure;
@@ -115,26 +104,35 @@ public class AnthropicChatProperties {
 		this.stopSequences = stopSequences;
 	}
 
+	@DeprecatedConfigurationProperty(reason = "Anthropic API 2026-10-21 rejects sampling options")
+	@Deprecated(since = "2.1.0", forRemoval = true)
 	public @Nullable Double getTemperature() {
 		return this.temperature;
 	}
 
+	@Deprecated(since = "2.1.0", forRemoval = true)
 	public void setTemperature(@Nullable Double temperature) {
 		this.temperature = temperature;
 	}
 
+	@DeprecatedConfigurationProperty(reason = "Anthropic API 2026-10-21 rejects sampling options")
+	@Deprecated(since = "2.1.0", forRemoval = true)
 	public @Nullable Double getTopP() {
 		return this.topP;
 	}
 
+	@Deprecated(since = "2.1.0", forRemoval = true)
 	public void setTopP(@Nullable Double topP) {
 		this.topP = topP;
 	}
 
+	@DeprecatedConfigurationProperty(reason = "Anthropic API 2026-10-21 rejects sampling options")
+	@Deprecated(since = "2.1.0", forRemoval = true)
 	public @Nullable Integer getTopK() {
 		return this.topK;
 	}
 
+	@Deprecated(since = "2.1.0", forRemoval = true)
 	public void setTopK(@Nullable Integer topK) {
 		this.topK = topK;
 	}
@@ -292,7 +290,7 @@ public class AnthropicChatProperties {
 			AnthropicChatProperties.this.setStopSequences(stopSequences);
 		}
 
-		@DeprecatedConfigurationProperty(replacement = "spring.ai.anthropic.chat.temperature")
+		@DeprecatedConfigurationProperty(reason = "Anthropic API 2026-10-21 rejects sampling options")
 		@Deprecated(since = "2.0.0", forRemoval = true)
 		public @Nullable Double getTemperature() {
 			return AnthropicChatProperties.this.getTemperature();
@@ -302,7 +300,7 @@ public class AnthropicChatProperties {
 			AnthropicChatProperties.this.setTemperature(temperature);
 		}
 
-		@DeprecatedConfigurationProperty(replacement = "spring.ai.anthropic.chat.top-p")
+		@DeprecatedConfigurationProperty(reason = "Anthropic API 2026-10-21 rejects sampling options")
 		@Deprecated(since = "2.0.0", forRemoval = true)
 		public @Nullable Double getTopP() {
 			return AnthropicChatProperties.this.getTopP();
@@ -312,7 +310,7 @@ public class AnthropicChatProperties {
 			AnthropicChatProperties.this.setTopP(topP);
 		}
 
-		@DeprecatedConfigurationProperty(replacement = "spring.ai.anthropic.chat.top-k")
+		@DeprecatedConfigurationProperty(reason = "Anthropic API 2026-10-21 rejects sampling options")
 		@Deprecated(since = "2.0.0", forRemoval = true)
 		public @Nullable Integer getTopK() {
 			return AnthropicChatProperties.this.getTopK();

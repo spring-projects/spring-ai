@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.audio.tts.observation;
@@ -26,6 +15,7 @@ import org.springframework.ai.observation.conventions.AiObservationAttributes;
 /**
  * Documented conventions for text-to-speech model observations.
  *
+ * @author Christian Tzolov
  * @author Olivier Le Quellec
  * @since 2.0.2
  */
@@ -91,35 +81,43 @@ public enum TextToSpeechModelObservationDocumentation implements ObservationDocu
 	 */
 	public enum HighCardinalityKeyNames implements KeyName {
 
-		// Request
-
 		/**
-		 * The voice used to generate the speech audio.
+		 * The voice to synthesize speech with.
 		 */
-		REQUEST_TTS_VOICE {
+		REQUEST_AUDIO_VOICE {
 			@Override
 			public String asString() {
-				return AiObservationAttributes.REQUEST_TTS_VOICE.value();
+				return AiObservationAttributes.REQUEST_AUDIO_VOICE.value();
 			}
 		},
 
 		/**
-		 * The output format of the generated speech audio.
+		 * The format in which the synthesized audio is returned.
 		 */
-		REQUEST_TTS_FORMAT {
+		REQUEST_AUDIO_RESPONSE_FORMAT {
 			@Override
 			public String asString() {
-				return AiObservationAttributes.REQUEST_TTS_FORMAT.value();
+				return AiObservationAttributes.REQUEST_AUDIO_RESPONSE_FORMAT.value();
 			}
 		},
 
 		/**
-		 * The speed of the generated speech audio.
+		 * The speed of the synthesized speech.
 		 */
-		REQUEST_TTS_SPEED {
+		REQUEST_AUDIO_SPEED {
 			@Override
 			public String asString() {
-				return AiObservationAttributes.REQUEST_TTS_SPEED.value();
+				return AiObservationAttributes.REQUEST_AUDIO_SPEED.value();
+			}
+		},
+
+		/**
+		 * Whether the request was made in streaming mode.
+		 */
+		REQUEST_STREAM {
+			@Override
+			public String asString() {
+				return AiObservationAttributes.REQUEST_STREAM.value();
 			}
 		}
 

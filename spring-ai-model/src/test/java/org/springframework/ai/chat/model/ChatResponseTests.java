@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.chat.model;
@@ -27,6 +16,7 @@ import reactor.core.publisher.Flux;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -127,6 +117,40 @@ class ChatResponseTests {
 		assertThat(resultToolCall.id()).isEqualTo("tool-id-123");
 		assertThat(resultToolCall.name()).isEqualTo("getCurrentWeather");
 		assertThat(resultToolCall.arguments()).isEqualTo("{\"location\": \"Seoul\"}");
+	}
+
+	@Test
+	void whenAGenerationFinishedInTheCategoryThenReturnTrue() {
+		ChatResponse chatResponse = ChatResponse.builder()
+			.generations(List.of(
+					new Generation(new AssistantMessage("Result"),
+							ChatGenerationMetadata.builder().finishReason("end_turn").build()),
+					new Generation(new AssistantMessage(""),
+							ChatGenerationMetadata.builder()
+								.finishReason("guardrail_intervened")
+								.finishReasonCategory(FinishReasonCategory.FILTERED)
+								.build())))
+			.build();
+
+		assertThat(chatResponse.hasFinishReasonCategory(FinishReasonCategory.FILTERED)).isTrue();
+		assertThat(chatResponse.hasFinishReasonCategory(FinishReasonCategory.COMPLETED)).isTrue();
+		assertThat(chatResponse.hasFinishReasonCategory(FinishReasonCategory.TRUNCATED)).isFalse();
+	}
+
+	@Test
+	void whenNoGenerationsThenNoFinishReasonCategory() {
+		ChatResponse chatResponse = ChatResponse.builder().generations(List.of()).build();
+
+		assertThat(chatResponse.hasFinishReasonCategory(FinishReasonCategory.UNSPECIFIED)).isFalse();
+	}
+
+	@Test
+	void whenFinishReasonCategoryIsNullThenThrow() {
+		ChatResponse chatResponse = ChatResponse.builder().generations(List.of()).build();
+
+		assertThatThrownBy(() -> chatResponse.hasFinishReasonCategory(null))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessage("category cannot be null");
 	}
 
 	@Test

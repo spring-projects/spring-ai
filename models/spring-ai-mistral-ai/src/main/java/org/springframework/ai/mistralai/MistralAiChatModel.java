@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.mistralai;
@@ -51,6 +40,7 @@ import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.metadata.EmptyUsage;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -246,8 +236,8 @@ public class MistralAiChatModel implements ChatModel {
 				ChatCompletion chatCompletion = completionEntity.getBody();
 
 				if (chatCompletion == null) {
-					if (logger.isWarnEnabled()) {
-						logger.warn("No chat completion returned for prompt: " + prompt);
+					if (logger.isDebugEnabled()) {
+						logger.debug("No chat completion returned for prompt: " + prompt);
 					}
 					return new ChatResponse(List.of());
 				}
@@ -387,6 +377,21 @@ public class MistralAiChatModel implements ChatModel {
 	}
 
 	/**
+	 * Classifies the finish reason of a choice. Mistral reports no safety stop.
+	 */
+	static FinishReasonCategory finishReasonCategory(MistralAiApi.@Nullable FinishReason finishReason) {
+		if (finishReason == null) {
+			return FinishReasonCategory.UNSPECIFIED;
+		}
+		return switch (finishReason) {
+			case STOP -> FinishReasonCategory.COMPLETED;
+			case LENGTH, MODEL_LENGTH -> FinishReasonCategory.TRUNCATED;
+			case TOOL_CALLS -> FinishReasonCategory.TOOL_CALL;
+			case ERROR -> FinishReasonCategory.OTHER;
+		};
+	}
+
+	/**
 	 * Builds the generation of one choice. When {@code partIndexer} is not {@code null}
 	 * the choice is a streamed chunk, and its parts are stamped with their stream index,
 	 * see {@link StreamingPartIndexer}.
@@ -398,7 +403,10 @@ public class MistralAiChatModel implements ChatModel {
 			.properties(metadata)
 			.build();
 		var finishReason = choice.finishReason() != null ? choice.finishReason().name() : "";
-		var generationMetadata = ChatGenerationMetadata.builder().finishReason(finishReason).build();
+		var generationMetadata = ChatGenerationMetadata.builder()
+			.finishReason(finishReason)
+			.finishReasonCategory(finishReasonCategory(choice.finishReason()))
+			.build();
 
 		return new Generation(assistantMessage, generationMetadata);
 	}

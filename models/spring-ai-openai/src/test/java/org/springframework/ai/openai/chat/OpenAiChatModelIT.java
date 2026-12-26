@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.openai.chat;
@@ -53,6 +42,7 @@ import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.metadata.EmptyRateLimit;
 import org.springframework.ai.chat.metadata.EmptyUsage;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.metadata.RateLimit;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -115,7 +105,7 @@ public class OpenAiChatModelIT {
 	@Test
 	void reasoningContentTest() {
 		var promptOptions = OpenAiChatOptions.builder()
-			.model("o3-mini")
+			.model("gpt-5.4-mini")
 			.reasoningEffort(ReasoningEffort.LOW.toString())
 			.build();
 
@@ -227,14 +217,34 @@ public class OpenAiChatModelIT {
 			.collectList()
 			.block();
 
-		// The tool calls stream once, complete, as before the parts model
-		List<MessagePart> streamedToolCallParts = responses.stream()
+		// The argument deltas stream first, as partial parts that are not tool calls,
+		// then each tool call streams once, complete
+		List<ToolCallPart> streamedToolCallParts = responses.stream()
 			.filter(chunk -> chunk.getResult() != null)
 			.flatMap(chunk -> chunk.getResult().getOutput().getParts().stream())
 			.filter(ToolCallPart.class::isInstance)
+			.map(ToolCallPart.class::cast)
 			.toList();
-		assertThat(streamedToolCallParts).isNotEmpty()
-			.allSatisfy(part -> assertThat(StreamingParts.isPartial(part)).isFalse());
+		List<ToolCallPart> deltas = streamedToolCallParts.stream().filter(StreamingParts::isPartial).toList();
+		List<ToolCallPart> completeCalls = streamedToolCallParts.stream()
+			.filter(part -> !StreamingParts.isPartial(part))
+			.toList();
+		assertThat(deltas).isNotEmpty();
+		assertThat(completeCalls).isNotEmpty().allSatisfy(complete -> {
+			String joinedDeltas = deltas.stream()
+				.filter(delta -> delta.toolCall().id().equals(complete.toolCall().id()))
+				.map(delta -> delta.toolCall().arguments())
+				.collect(Collectors.joining());
+			assertThat(joinedDeltas).isEqualTo(complete.toolCall().arguments());
+		});
+		assertThat(responses)
+			.filteredOn(chunk -> chunk.getResult() != null && chunk.getResult()
+				.getOutput()
+				.getParts()
+				.stream()
+				.anyMatch(part -> part instanceof ToolCallPart && StreamingParts.isPartial(part)))
+			.isNotEmpty()
+			.allSatisfy(chunk -> assertThat(chunk.hasToolCalls()).isFalse());
 
 		AssistantMessage aggregated = aggregatedRef.get().getResult().getOutput();
 		assertThat(aggregated.hasToolCalls()).isTrue();
@@ -317,7 +327,7 @@ public class OpenAiChatModelIT {
 			.doOnComplete(() -> latch.countDown());
 		chatResponseFlux.subscribe();
 		assertThat(latch.await(120, TimeUnit.SECONDS)).isTrue();
-		assertThat(answer).contains("1st ");
+		assertThat(answer).contains("1st", "George Washington");
 	}
 
 	@Test
@@ -337,7 +347,7 @@ public class OpenAiChatModelIT {
 			.doOnComplete(() -> latch.countDown());
 		chatResponseFlux.subscribe();
 		assertThat(latch.await(120, TimeUnit.SECONDS)).isTrue();
-		assertThat(answer).contains("1st ");
+		assertThat(answer).contains("1st", "George Washington");
 	}
 
 	@Test
@@ -355,8 +365,13 @@ public class OpenAiChatModelIT {
 		// All intermediate chunks must have a null finish reason
 		withResult.subList(0, withResult.size() - 1)
 			.forEach(r -> assertThat(r.getResult().getMetadata().getFinishReason()).isNull());
+		withResult.subList(0, withResult.size() - 1)
+			.forEach(r -> assertThat(r.getResult().getMetadata().getFinishReasonCategory())
+				.isEqualTo(FinishReasonCategory.UNSPECIFIED));
 		// The final chunk must carry a non-null finish reason (e.g. "STOP")
 		assertThat(withResult.get(withResult.size() - 1).getResult().getMetadata().getFinishReason()).isNotNull();
+		assertThat(withResult.get(withResult.size() - 1).getResult().getMetadata().getFinishReasonCategory())
+			.isEqualTo(FinishReasonCategory.COMPLETED);
 	}
 
 	@Test
@@ -386,7 +401,7 @@ public class OpenAiChatModelIT {
 	void streamingWithTokenUsage() {
 		var promptOptions = OpenAiChatOptions.builder()
 			.streamOptions(StreamOptions.builder().includeUsage(true).build())
-			.reasoningEffort(ReasoningEffort.MINIMAL.toString())
+			.reasoningEffort(ReasoningEffort.NONE.toString())
 			.seed(1)
 			.build();
 
@@ -634,7 +649,7 @@ public class OpenAiChatModelIT {
 			.advisors(ToolCallingAdvisor.builder().build())
 			.options(OpenAiChatOptions.builder()
 				.streamOptions(StreamOptions.builder().includeUsage(true).build())
-				.reasoningEffort(ReasoningEffort.MINIMAL.toString()))
+				.reasoningEffort(ReasoningEffort.NONE.toString()))
 			.user("What's the weather like in San Francisco, Tokyo, and Paris? Answer in Celsius.")
 			.tools(weatherToolCallback)
 			.stream()
@@ -856,7 +871,7 @@ public class OpenAiChatModelIT {
 	@Test
 	void toolChoiceRequiredForcesToolCall() {
 		OpenAiChatOptions options = OpenAiChatOptions.builder()
-			.model("gpt-4o-mini")
+			.model("gpt-5.4-mini")
 			.toolChoice("required")
 			.toolCallbacks(List.of(FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
 				.description("Get the weather in location")
@@ -875,7 +890,7 @@ public class OpenAiChatModelIT {
 	@Test
 	void toolChoiceNonePreventsToolCall() {
 		OpenAiChatOptions options = OpenAiChatOptions.builder()
-			.model("gpt-4o-mini")
+			.model("gpt-5.4-mini")
 			.toolChoice("none")
 			.toolCallbacks(List.of(FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
 				.description("Get the weather in location")

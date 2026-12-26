@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.chat.client.advisor;
@@ -41,7 +30,10 @@ import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.model.GuardrailRefusal;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.util.JacksonUtils;
 import org.springframework.ai.util.json.schema.JsonSchemaGenerator;
@@ -55,6 +47,11 @@ import org.springframework.util.StringUtils;
  * <p>
  * When validation fails, the advisor appends the validation error to the user message and
  * re-invokes the model, repeating up to {@code maxRepeatAttempts} times.
+ * <p>
+ * A response that is not the model's output is returned as it is, without validation or
+ * another attempt: a tool call, and the refusal of a guardrail (see
+ * {@link GuardrailRefusal}). A response that a safety filter or a refusal of the model
+ * stopped is validated, and returned without another attempt when it is not valid.
  * <p>
  * Streaming responses are not supported.
  *
@@ -137,6 +134,12 @@ public final class StructuredOutputValidationAdvisor implements CallAdvisor, Str
 			ChatResponse chatResponse = chatClientResponse.chatResponse();
 			usageAccumulator.addRoundResponse(chatResponse);
 
+			if (GuardrailRefusal.isRefusal(chatResponse)) {
+				// A guardrail refused the turn. Its refusal is not the model's output, so
+				// there is nothing to validate, and asking again would be refused again.
+				break;
+			}
+
 			// We should not validate tool call requests, only the content of the final
 			// response.
 			if (chatResponse == null || !chatResponse.hasToolCalls()) {
@@ -144,6 +147,13 @@ public final class StructuredOutputValidationAdvisor implements CallAdvisor, Str
 						currentAttemptNumber - 1);
 
 				isValidationSuccess = validationResponse.success();
+
+				if (!isValidationSuccess && isContentFiltered(chatResponse)) {
+					// A safety filter or a refusal of the model stopped the response.
+					// The validation error is not why it is invalid, so asking again
+					// with that error would only repeat the stop.
+					break;
+				}
 
 				if (!isValidationSuccess) {
 
@@ -179,6 +189,15 @@ public final class StructuredOutputValidationAdvisor implements CallAdvisor, Str
 		}
 
 		return usageAccumulator.applyAccumulatedUsage(Objects.requireNonNull(chatClientResponse));
+	}
+
+	/**
+	 * Whether a safety filter or a refusal of the model stopped the generation that is
+	 * validated, which is the first.
+	 */
+	private static boolean isContentFiltered(@Nullable ChatResponse chatResponse) {
+		Generation result = (chatResponse != null) ? chatResponse.getResult() : null;
+		return result != null && result.getMetadata().getFinishReasonCategory() == FinishReasonCategory.FILTERED;
 	}
 
 	private SchemaValidation validateOutputSchema(ChatClientResponse chatClientResponse, int leftAttemptsCounter) {

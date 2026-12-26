@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.vectorstore.typesense.autoconfigure;
@@ -24,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.typesense.TypesenseContainer;
+import org.typesense.api.Client;
+import org.typesense.model.Field;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -107,6 +98,38 @@ public class TypesenseVectorStoreAutoConfigurationIT {
 
 				results = vectorStore.similaritySearch(SearchRequest.builder().query("Spring").topK(1).build());
 				assertThat(results).hasSize(0);
+			});
+	}
+
+	@Test
+	public void sizeIsTakenFromTheEmbeddingModelWhenNotConfigured() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.vectorstore.typesense.collection-name=modelSizedCollection",
+					"spring.ai.vectorstore.typesense.initialize-schema=true",
+					"spring.ai.vectorstore.typesense.client.api-key=" + typesense.getApiKey(),
+					"spring.ai.vectorstore.typesense.client.protocol=http",
+					"spring.ai.vectorstore.typesense.client.host=" + typesense.getHost(),
+					"spring.ai.vectorstore.typesense.client.port=" + typesense.getHttpPort())
+			.run(context -> {
+				assertThat(context.getBean(TypesenseVectorStoreProperties.class).getEmbeddingDimension())
+					.isEqualTo(TypesenseVectorStore.INVALID_EMBEDDING_DIMENSION);
+
+				// The collection is created with the size of the model, not 1536
+				Field embedding = context.getBean(Client.class)
+					.collections("modelSizedCollection")
+					.retrieve()
+					.getFields()
+					.stream()
+					.filter(field -> TypesenseVectorStore.EMBEDDING_FIELD_NAME.equals(field.getName()))
+					.findFirst()
+					.orElseThrow();
+				assertThat(embedding.getNumDim()).isEqualTo(384);
+
+				VectorStore vectorStore = context.getBean(VectorStore.class);
+				vectorStore.add(this.documents);
+				List<Document> results = vectorStore
+					.similaritySearch(SearchRequest.builder().query("Spring").topK(1).build());
+				assertThat(results).extracting(Document::getId).containsExactly(this.documents.get(0).getId());
 			});
 	}
 

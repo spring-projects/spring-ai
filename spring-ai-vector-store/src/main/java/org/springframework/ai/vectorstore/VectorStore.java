@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.vectorstore;
@@ -64,6 +53,8 @@ public interface VectorStore extends DocumentWriter, VectorStoreRetriever {
 	 * ingestion job that uses stable ids is safe to re-run — the same input yields the
 	 * same rows with no duplicates. This is in contrast to {@link #add(List)}, whose
 	 * behavior for a repeated id is left to the underlying provider.
+	 * <p>
+	 * An empty list does nothing.
 	 * <p>
 	 * If any entry fails, the operation throws. A backend may have written some entries
 	 * before failing, so callers should treat the batch outcome as unknown and retry the

@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.vectorstore.redis;
@@ -152,26 +141,33 @@ public class RedisFilterExpressionConverter extends AbstractFilterExpressionConv
 	private String textStringValue(Expression expression, Value value) {
 		String delimiter = tagValueDelimiter(expression);
 		if (value.value() instanceof List<?> list) {
-			return list.stream()
-				.map(String::valueOf)
-				.map(RediSearchUtil::escapeQuery)
-				.collect(Collectors.joining(delimiter));
+			return list.stream().map(String::valueOf).map(this::escapeTextValue).collect(Collectors.joining(delimiter));
 		}
-		return RediSearchUtil.escapeQuery(String.valueOf(value.value()));
+		return escapeTextValue(String.valueOf(value.value()));
+	}
+
+	/**
+	 * Escapes characters that have special meaning inside a RediSearch TEXT query clause
+	 * ({@code @field:(value)}). {@link RediSearchUtil#escapeQuery(String)} escapes the
+	 * query separators but not the backslash itself, so the backslashes are doubled first
+	 * to keep them literal.
+	 */
+	private String escapeTextValue(String value) {
+		return RediSearchUtil.escapeQuery(value.replace("\\", "\\\\"));
 	}
 
 	/**
 	 * Escapes characters that have special meaning inside a RediSearch TAG query clause
 	 * ({@code @field:\{value\}}). The following characters are escaped with a backslash:
 	 * {@code $}, {@code \}, {@code |}, {@code {}, {@code }}, {@code (}, {@code )},
-	 * {@code [}, {@code ]}, {@code -}, and {@code '}.
+	 * {@code [}, {@code ]}, {@code -}, {@code '} and {@code *}.
 	 */
 	private String escapeTagValue(String value) {
 		StringBuilder sb = new StringBuilder(value.length());
 		for (int i = 0; i < value.length(); i++) {
 			char c = value.charAt(i);
 			switch (c) {
-				case '\\', '$', '|', '{', '}', '(', ')', '[', ']', '-', '\'' -> sb.append('\\').append(c);
+				case '\\', '$', '|', '{', '}', '(', ')', '[', ']', '-', '\'', '*' -> sb.append('\\').append(c);
 				default -> sb.append(c);
 			}
 		}

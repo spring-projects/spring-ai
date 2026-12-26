@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.tool.support;
@@ -86,6 +75,20 @@ public final class ToolUtils {
 		Assert.notNull(method, "method cannot be null");
 		var tool = AnnotatedElementUtils.findMergedAnnotation(method, Tool.class);
 		return tool != null && tool.returnDirect();
+	}
+
+	/**
+	 * Whether calls of the {@code @Tool} method need a person's confirmation before they
+	 * run.
+	 * @param method the tool method
+	 * @return {@code true} when the method's {@code @Tool} sets
+	 * {@code requiresConfirmation}
+	 * @since 2.1.0
+	 */
+	public static boolean getToolRequiresConfirmation(Method method) {
+		Assert.notNull(method, "method cannot be null");
+		var tool = AnnotatedElementUtils.findMergedAnnotation(method, Tool.class);
+		return tool != null && tool.requiresConfirmation();
 	}
 
 	public static ToolCallResultConverter getToolCallResultConverter(Method method) {

@@ -1,23 +1,13 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.bedrock.converse;
 
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -27,16 +17,22 @@ import java.util.concurrent.atomic.AtomicReference;
 import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Answers;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import reactor.core.publisher.Flux;
+import software.amazon.awssdk.auth.credentials.AnonymousCredentialsProvider;
 import software.amazon.awssdk.awscore.DefaultAwsResponseMetadata;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.core.async.SdkPublisher;
+import software.amazon.awssdk.core.client.config.SdkAdvancedClientOption;
 import software.amazon.awssdk.core.document.Document;
 import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.regions.providers.DefaultAwsRegionProviderChain;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeAsyncClient;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
@@ -52,6 +48,11 @@ import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamOutput
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamRequest;
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamResponse;
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamResponseHandler;
+import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamTrace;
+import software.amazon.awssdk.services.bedrockruntime.model.ConverseTrace;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailStreamProcessingMode;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailTrace;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailTraceAssessment;
 import software.amazon.awssdk.services.bedrockruntime.model.Message;
 import software.amazon.awssdk.services.bedrockruntime.model.ReasoningContentBlock;
 import software.amazon.awssdk.services.bedrockruntime.model.ReasoningContentBlockDelta;
@@ -81,6 +82,7 @@ import org.springframework.ai.chat.messages.part.StreamingParts;
 import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.messages.part.ToolResultPart;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.MessageAggregator;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -88,6 +90,7 @@ import org.springframework.ai.content.Media;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.function.FunctionToolCallback;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.MimeType;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -97,6 +100,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -143,6 +147,40 @@ class BedrockProxyChatModelTest {
 				ObservationRegistry.NOOP, ToolCallingManager.builder().build());
 	}
 
+	@ParameterizedTest
+	@CsvSource(value = { "1000, 200, 1250", "null, null, 50", "1000, null, 1050", "null, 200, 250" },
+			nullValues = "null")
+	void streamingPromptTokensIncludeCachedTokens(Integer cacheRead, Integer cacheWrite, int expectedPromptTokens) {
+		TokenUsage tokenUsage = TokenUsage.builder()
+			.inputTokens(50)
+			.outputTokens(20)
+			.totalTokens(expectedPromptTokens + 20)
+			.cacheReadInputTokens(cacheRead)
+			.cacheWriteInputTokens(cacheWrite)
+			.build();
+		given(this.asyncClient.converseStream(any(ConverseStreamRequest.class),
+				any(ConverseStreamResponseHandler.class)))
+			.willAnswer(invocation -> {
+				ConverseStreamResponseHandler handler = invocation.getArgument(1);
+				handler.onEventStream(SdkPublisher
+					.adapt(Flux.just(ConverseStreamOutput.messageStopBuilder().stopReason(StopReason.END_TURN).build(),
+							ConverseStreamOutput.metadataBuilder().usage(tokenUsage).build())));
+				handler.complete();
+				return CompletableFuture.completedFuture(null);
+			});
+
+		ChatResponse response = newModel().stream(new Prompt("Weather in Paris?")).blockLast();
+
+		assertThat(response).isNotNull();
+		var usage = response.getMetadata().getUsage();
+		assertThat(usage.getPromptTokens()).isEqualTo(expectedPromptTokens);
+		assertThat(usage.getCompletionTokens()).isEqualTo(20);
+		assertThat(usage.getTotalTokens()).isEqualTo(expectedPromptTokens + 20);
+		assertThat(usage.getCacheReadInputTokens()).isEqualTo(cacheRead != null ? cacheRead.longValue() : null);
+		assertThat(usage.getCacheWriteInputTokens()).isEqualTo(cacheWrite != null ? cacheWrite.longValue() : null);
+		assertThat(((TokenUsage) usage.getNativeUsage()).inputTokens()).isEqualTo(50);
+	}
+
 	@Test
 	void shouldIgnoreExceptionAndUseDefault() {
 		try (MockedStatic<DefaultAwsRegionProviderChain> mocked = mockStatic(DefaultAwsRegionProviderChain.class)) {
@@ -150,6 +188,37 @@ class BedrockProxyChatModelTest {
 				.thenThrow(SdkClientException.builder().message("failed load").build());
 			mocked.when(DefaultAwsRegionProviderChain::builder).thenReturn(this.awsRegionProviderBuilder);
 			BedrockProxyChatModel.builder().build();
+		}
+	}
+
+	@Test
+	void builderDefaultSocketTimeoutMatchesAutoConfiguration() {
+		// Same default as spring.ai.bedrock.aws.socket-timeout: a non-streaming Converse
+		// call receives no data until the whole response has been generated.
+		assertThat(ReflectionTestUtils.getField(BedrockProxyChatModel.builder(), "socketTimeout"))
+			.isEqualTo(Duration.ofSeconds(90));
+	}
+
+	@Test
+	void builderClientsAppendSpringAiToUserAgent() {
+		BedrockProxyChatModel model = BedrockProxyChatModel.builder()
+			.region(Region.US_EAST_1)
+			.credentialsProvider(AnonymousCredentialsProvider.create())
+			.build();
+
+		var syncClient = (BedrockRuntimeClient) ReflectionTestUtils.getField(model, "bedrockRuntimeClient");
+		var asyncClient = (BedrockRuntimeAsyncClient) ReflectionTestUtils.getField(model, "bedrockRuntimeAsyncClient");
+		try {
+			assertThat(syncClient.serviceClientConfiguration()
+				.overrideConfiguration()
+				.advancedOption(SdkAdvancedClientOption.USER_AGENT_SUFFIX)).hasValue("spring-ai");
+			assertThat(asyncClient.serviceClientConfiguration()
+				.overrideConfiguration()
+				.advancedOption(SdkAdvancedClientOption.USER_AGENT_SUFFIX)).hasValue("spring-ai");
+		}
+		finally {
+			syncClient.close();
+			asyncClient.close();
 		}
 	}
 
@@ -269,6 +338,132 @@ class BedrockProxyChatModelTest {
 	}
 
 	// -------------------------------------------------------------------------
+	// Guardrail configuration tests
+	// -------------------------------------------------------------------------
+
+	@Test
+	void shouldIncludeGuardrailConfigWhenBothFieldsAreSet() {
+		BedrockProxyChatModel model = newModel();
+		BedrockChatOptions options = BedrockChatOptions.builder()
+			.model("test-model")
+			.guardrailId("test-guardrail-123")
+			.guardrailVersion("1")
+			.build();
+
+		ConverseRequest request = model.createRequest(new Prompt("hello", options));
+
+		assertThat(request.guardrailConfig()).isNotNull();
+		assertThat(request.guardrailConfig().guardrailIdentifier()).isEqualTo("test-guardrail-123");
+		assertThat(request.guardrailConfig().guardrailVersion()).isEqualTo("1");
+	}
+
+	@Test
+	void shouldNotIncludeGuardrailConfigWhenFieldsAreMissing() {
+		BedrockProxyChatModel model = newModel();
+		BedrockChatOptions options = BedrockChatOptions.builder().model("test-model").build();
+
+		ConverseRequest request = model.createRequest(new Prompt("hello", options));
+
+		assertThat(request.guardrailConfig()).isNull();
+	}
+
+	@Test
+	void shouldNotIncludeGuardrailConfigWhenOnlyGuardrailIdIsSet() {
+		BedrockProxyChatModel model = newModel();
+		BedrockChatOptions options = BedrockChatOptions.builder()
+			.model("test-model")
+			.guardrailId("test-guardrail-123")
+			.build();
+
+		ConverseRequest request = model.createRequest(new Prompt("hello", options));
+
+		assertThat(request.guardrailConfig()).isNull();
+	}
+
+	@Test
+	void shouldNotIncludeGuardrailConfigWhenOnlyGuardrailVersionIsSet() {
+		BedrockProxyChatModel model = newModel();
+		BedrockChatOptions options = BedrockChatOptions.builder().model("test-model").guardrailVersion("1").build();
+
+		ConverseRequest request = model.createRequest(new Prompt("hello", options));
+
+		assertThat(request.guardrailConfig()).isNull();
+	}
+
+	@Test
+	void guardrailTraceIsSetOnRequest() {
+		BedrockChatOptions options = BedrockChatOptions.builder()
+			.model("test-model")
+			.guardrailId("test-guardrail-123")
+			.guardrailVersion("1")
+			.guardrailTrace(GuardrailTrace.ENABLED)
+			.build();
+
+		ConverseRequest request = newModel().createRequest(new Prompt("hello", options));
+
+		assertThat(request.guardrailConfig().trace()).isEqualTo(GuardrailTrace.ENABLED);
+	}
+
+	@Test
+	void blockedCallKeepsBedrockFinishReasonAndAddsGuardrailTrace() {
+		GuardrailTraceAssessment trace = GuardrailTraceAssessment.builder().modelOutput("blocked").build();
+		ConverseResponse blocked = converseResponse(StopReason.GUARDRAIL_INTERVENED,
+				ContentBlock.fromText("Sorry, I can't help with that."))
+			.toBuilder()
+			.trace(ConverseTrace.builder().guardrail(trace).build())
+			.build();
+		given(this.syncClient.converse(isA(ConverseRequest.class))).willReturn(blocked);
+
+		ChatResponse response = newModel().call(new Prompt("hello", guardrailOptions()));
+
+		assertThat(response.getResult().getMetadata().getFinishReason()).isEqualTo("guardrail_intervened");
+		assertThat(response.getResult().getMetadata().getFinishReasonCategory())
+			.isEqualTo(FinishReasonCategory.FILTERED);
+		assertThat(response.getMetadata().<Object>get("bedrock.guardrailTrace")).isEqualTo(trace);
+	}
+
+	@Test
+	void streamingRequestCarriesGuardrailAndLastResponseCarriesTrace() {
+		GuardrailTraceAssessment trace = GuardrailTraceAssessment.builder().modelOutput("blocked").build();
+		given(this.asyncClient.converseStream(any(ConverseStreamRequest.class),
+				any(ConverseStreamResponseHandler.class)))
+			.willAnswer(invocation -> {
+				ConverseStreamResponseHandler handler = invocation.getArgument(1);
+				handler.onEventStream(SdkPublisher.adapt(Flux.just(
+						ConverseStreamOutput.messageStopBuilder().stopReason(StopReason.GUARDRAIL_INTERVENED).build(),
+						ConverseStreamOutput.metadataBuilder()
+							.usage(TokenUsage.builder().inputTokens(5).outputTokens(0).totalTokens(5).build())
+							.trace(ConverseStreamTrace.builder().guardrail(trace).build())
+							.build())));
+				handler.complete();
+				return CompletableFuture.completedFuture(null);
+			});
+
+		ChatResponse response = newModel().stream(new Prompt("hello", guardrailOptions())).blockLast();
+
+		ArgumentCaptor<ConverseStreamRequest> request = ArgumentCaptor.forClass(ConverseStreamRequest.class);
+		verify(this.asyncClient).converseStream(request.capture(), any(ConverseStreamResponseHandler.class));
+		assertThat(request.getValue().guardrailConfig().guardrailIdentifier()).isEqualTo("test-guardrail-123");
+		assertThat(request.getValue().guardrailConfig().guardrailVersion()).isEqualTo("1");
+		assertThat(request.getValue().guardrailConfig().trace()).isEqualTo(GuardrailTrace.ENABLED);
+		assertThat(request.getValue().guardrailConfig().streamProcessingMode())
+			.isEqualTo(GuardrailStreamProcessingMode.ASYNC);
+		assertThat(response.getResult().getMetadata().getFinishReasonCategory())
+			.isEqualTo(FinishReasonCategory.FILTERED);
+		assertThat(response.getMetadata().<Object>get(ConverseApiUtils.GUARDRAIL_TRACE_METADATA_KEY)).isEqualTo(trace);
+	}
+
+	private static BedrockChatOptions guardrailOptions() {
+		return BedrockChatOptions.builder()
+			.model("test-model")
+			.guardrailId("test-guardrail-123")
+			.guardrailVersion("1")
+			.guardrailTrace(GuardrailTrace.ENABLED)
+			.guardrailStreamProcessingMode(GuardrailStreamProcessingMode.ASYNC)
+			.build();
+	}
+
+	// -------------------------------------------------------------------------
 	// MediaFetcher injection allows restricting media sources (allowlist)
 	// -------------------------------------------------------------------------
 
@@ -307,6 +502,29 @@ class BedrockProxyChatModelTest {
 		Document outputConfig = additionalModelRequestFields.asMap().get("output_config");
 		assertThat(outputConfig.isMap()).isTrue();
 		assertThat(outputConfig.asMap().get("effort").asString()).isEqualTo("low");
+	}
+
+	@Test
+	void builderMediaFetcherIsUsedByModel() {
+		try (MockedStatic<DefaultAwsRegionProviderChain> mocked = mockStatic(DefaultAwsRegionProviderChain.class)) {
+			when(this.awsRegionProviderBuilder.build().getRegion())
+				.thenThrow(SdkClientException.builder().message("failed load").build());
+			mocked.when(DefaultAwsRegionProviderChain::builder).thenReturn(this.awsRegionProviderBuilder);
+
+			BedrockProxyChatModel model = BedrockProxyChatModel.builder()
+				.mediaFetcher(new MediaFetcher(java.util.Set.of("trusted-cdn.com")))
+				.build();
+
+			Media media = Media.builder()
+				.mimeType(MimeType.valueOf("image/png"))
+				.data("http://babaluga.com/image.png")
+				.build();
+
+			assertThatThrownBy(() -> model.mapMediaToContentBlock(media)).isInstanceOf(RuntimeException.class)
+				.cause()
+				.isInstanceOf(SecurityException.class)
+				.hasMessageContaining("babaluga.com");
+		}
 	}
 
 	@Test
@@ -627,6 +845,8 @@ class BedrockProxyChatModelTest {
 		assertThat(output.getToolCalls()).containsExactly(WEATHER_CALL);
 		assertThat(chatResponse.hasToolCalls()).isTrue();
 		assertThat(chatResponse.getResult().getMetadata().getFinishReason()).isEqualTo("tool_use");
+		assertThat(chatResponse.getResult().getMetadata().getFinishReasonCategory())
+			.isEqualTo(FinishReasonCategory.TOOL_CALL);
 	}
 
 	@Test
@@ -685,6 +905,23 @@ class BedrockProxyChatModelTest {
 	}
 
 	@Test
+	void toolCallArgumentDeltaIsNotReplayed() {
+		// An assistant message built from the parts of raw stream chunks; the delta's
+		// arguments are not valid JSON
+		AssistantMessage assistant = AssistantMessage.builder()
+			.part(StreamingParts.partial(ToolCallPart
+				.of(new AssistantMessage.ToolCall("tooluse_123", "function", "getCurrentWeather", "{\"location\":")),
+					0))
+			.part(StreamingParts.complete(ToolCallPart.of(WEATHER_CALL), 0))
+			.build();
+
+		List<ContentBlock> content = replayedAssistantContent(assistant);
+
+		assertThat(content).extracting(ContentBlock::type).containsExactly(ContentBlock.Type.TOOL_USE);
+		assertThat(content.get(0).toolUse().input().asMap().get("location").asString()).isEqualTo("Paris");
+	}
+
+	@Test
 	void unsignedReasoningProducedByBedrockIsReplayedWithoutSignature() {
 		AssistantMessage assistant = AssistantMessage.builder()
 			.part(UNSIGNED_REASONING)
@@ -731,7 +968,7 @@ class BedrockProxyChatModelTest {
 	// -------------------------------------------------------------------------
 
 	@Test
-	void streamingEmitsIndexedPartsAndBuffersToolUseUntilTheFinalChunk() {
+	void streamingEmitsIndexedPartsAndToolUseDeltasBeforeTheCompleteCall() {
 		givenStream(reasoningDelta(0, "Think "), reasoningDelta(0, "hard."), signatureDelta(0, SIGNATURE), blockStop(0),
 				textDelta(1, "Let me "), textDelta(1, "check."), blockStop(1),
 				ConverseStreamOutput.contentBlockStartBuilder()
@@ -749,9 +986,10 @@ class BedrockProxyChatModelTest {
 			.collectList()
 			.block();
 
-		// 2 reasoning deltas, the signature on block stop, 2 text deltas and the final
-		// chunk; the tool use input is buffered until the final chunk
-		assertThat(chunks).hasSize(6);
+		// 2 reasoning deltas, the signature on block stop, 2 text deltas, the tool use
+		// announced with empty arguments, its 2 input deltas and the final chunk with the
+		// complete call
+		assertThat(chunks).hasSize(9);
 		assertThat(chunks).allSatisfy(chunk -> assertThat(chunk.getMetadata().getId()).isEqualTo("req-1"));
 		assertThat(chunks.get(0).getResult().getOutput().getParts())
 			.containsExactly(StreamingParts.partial(new ReasoningPart("Think ", null, null, BEDROCK_ATTRIBUTES), 0));
@@ -761,15 +999,18 @@ class BedrockProxyChatModelTest {
 		assertThat(chunks.get(3).getResult().getOutput().getParts())
 			.containsExactly(StreamingParts.partial(TextPart.of("Let me "), 1));
 		assertThat(chunks.get(3).getResult().getOutput().getText()).isEqualTo("Let me ");
-		assertThat(chunks.subList(0, 5)).allSatisfy(chunk -> assertThat(chunk.hasToolCalls()).isFalse());
+		assertThat(chunks.subList(5, 8)).extracting(chunk -> chunk.getResult().getOutput().getParts())
+			.containsExactly(List.of(toolCallDelta("", 2)), List.of(toolCallDelta("{\"location\":", 2)),
+					List.of(toolCallDelta("\"Paris\"}", 2)));
+		assertThat(chunks.subList(0, 8)).allSatisfy(chunk -> assertThat(chunk.hasToolCalls()).isFalse());
 
-		AssistantMessage last = chunks.get(5).getResult().getOutput();
+		AssistantMessage last = chunks.get(8).getResult().getOutput();
 		assertThat(last.getToolCalls()).containsExactly(WEATHER_CALL);
 		MessagePart toolCallPart = last.getParts().get(0);
 		assertThat(StreamingParts.partIndex(toolCallPart)).isEqualTo(2);
 		assertThat(StreamingParts.isPartial(toolCallPart)).isFalse();
 		assertThat(last.getText()).isEmpty();
-		assertThat(chunks.get(5).getResult().getMetadata().getFinishReason()).isEqualTo("tool_use");
+		assertThat(chunks.get(8).getResult().getMetadata().getFinishReason()).isEqualTo("tool_use");
 
 		AssistantMessage aggregated = aggregatedRef.get().getResult().getOutput();
 		assertThat(aggregated.getParts()).containsExactly(
@@ -998,6 +1239,12 @@ class BedrockProxyChatModelTest {
 			.contentBlockIndex(index)
 			.delta(ContentBlockDelta.builder().toolUse(ToolUseBlockDelta.builder().input(input).build()).build())
 			.build();
+	}
+
+	private static MessagePart toolCallDelta(String arguments, int index) {
+		return StreamingParts.partial(ToolCallPart
+			.of(new AssistantMessage.ToolCall(WEATHER_CALL.id(), WEATHER_CALL.type(), WEATHER_CALL.name(), arguments)),
+				index);
 	}
 
 	private static ConverseStreamOutput blockStop(int index) {

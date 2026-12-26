@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.anthropic.chat;
@@ -36,6 +25,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.publisher.Flux;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
@@ -54,6 +45,8 @@ import org.springframework.ai.chat.messages.part.MessagePart;
 import org.springframework.ai.chat.messages.part.ReasoningPart;
 import org.springframework.ai.chat.messages.part.StreamingParts;
 import org.springframework.ai.chat.messages.part.TextPart;
+import org.springframework.ai.chat.messages.part.ToolCallPart;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -68,7 +61,9 @@ import org.springframework.ai.converter.MapOutputConverter;
 import org.springframework.ai.model.tool.DefaultToolCallingManager;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionResult;
+import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.function.FunctionToolCallback;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -85,6 +80,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Integration tests for {@link AnthropicChatModel}.
  *
  * @author Soby Chacko
+ * @author Raphael Vullriede
+ * @author Dimitar Proynov
  */
 @SpringBootTest(classes = AnthropicTestConfiguration.class)
 @EnabledIfEnvironmentVariable(named = "ANTHROPIC_API_KEY", matches = ".+")
@@ -115,7 +112,7 @@ class AnthropicChatModelIT {
 	}
 
 	@ParameterizedTest(name = "{0} : {displayName} ")
-	@ValueSource(strings = { "claude-sonnet-4-5" })
+	@ValueSource(strings = { "claude-sonnet-4-6" })
 	void roleTest(String modelName) {
 		UserMessage userMessage = new UserMessage(
 				"Tell me about 3 famous pirates from the Golden Age of Piracy and why they did.");
@@ -133,6 +130,7 @@ class AnthropicChatModelIT {
 		Generation generation = response.getResults().get(0);
 		assertThat(generation.getOutput().getText()).contains("Blackbeard");
 		assertThat(generation.getMetadata().getFinishReason()).isEqualTo("end_turn");
+		assertThat(generation.getMetadata().getFinishReasonCategory()).isEqualTo(FinishReasonCategory.COMPLETED);
 	}
 
 	@Test
@@ -143,7 +141,7 @@ class AnthropicChatModelIT {
 		SystemPromptTemplate systemPromptTemplate = new SystemPromptTemplate(this.systemResource);
 		Message systemMessage = systemPromptTemplate.createMessage(Map.of("name", "Bob", "voice", "pirate"));
 		Prompt prompt = new Prompt(List.of(systemMessage, firstUserMessage),
-				AnthropicChatOptions.builder().model(Model.CLAUDE_SONNET_4_5).build());
+				AnthropicChatOptions.builder().model(Model.CLAUDE_SONNET_4_6).build());
 
 		ChatResponse response = this.chatModel.call(prompt);
 		assertThat(response.getResult().getOutput().getText()).containsAnyOf("Blackbeard", "Bartholomew");
@@ -221,7 +219,7 @@ class AnthropicChatModelIT {
 
 	@Test
 	void validateCallResponseMetadata() {
-		String model = Model.CLAUDE_SONNET_4_5.asString();
+		String model = Model.CLAUDE_SONNET_4_6.asString();
 		// @formatter:off
 		ChatResponse response = ChatClient.create(this.chatModel).prompt()
 				.options(AnthropicChatOptions.builder().model(model))
@@ -363,6 +361,59 @@ class AnthropicChatModelIT {
 	}
 
 	@Test
+	void streamingToolCallArgumentDeltasJoinToTheCompleteCall() {
+		AnthropicChatOptions options = AnthropicChatOptions.builder()
+			.model(Model.CLAUDE_HAIKU_5_5.asString())
+			.toolCallbacks(FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
+				.description("Get the weather in location. Return temperature in 36°F or 36°C format.")
+				.inputType(MockWeatherService.Request.class)
+				.build())
+			.build();
+		Prompt prompt = new Prompt(
+				List.of(new UserMessage("What's the weather like in Paris? Return the result in Celsius.")), options);
+
+		AtomicReference<ChatResponse> aggregatedRef = new AtomicReference<>();
+		List<ChatResponse> responses = new MessageAggregator()
+			.aggregate(this.chatModel.stream(prompt), aggregatedRef::set)
+			.collectList()
+			.block();
+
+		// The argument deltas stream first, as partial parts that are not tool calls,
+		// then each tool call streams once, complete
+		List<ToolCallPart> streamedToolCallParts = responses.stream()
+			.filter(chunk -> chunk.getResult() != null)
+			.flatMap(chunk -> chunk.getResult().getOutput().getParts().stream())
+			.filter(ToolCallPart.class::isInstance)
+			.map(ToolCallPart.class::cast)
+			.toList();
+		List<ToolCallPart> deltas = streamedToolCallParts.stream().filter(StreamingParts::isPartial).toList();
+		List<ToolCallPart> completeCalls = streamedToolCallParts.stream()
+			.filter(part -> !StreamingParts.isPartial(part))
+			.toList();
+		assertThat(deltas).isNotEmpty();
+		assertThat(completeCalls).isNotEmpty().allSatisfy(complete -> {
+			String joinedDeltas = deltas.stream()
+				.filter(delta -> delta.toolCall().id().equals(complete.toolCall().id()))
+				.map(delta -> delta.toolCall().arguments())
+				.collect(Collectors.joining());
+			assertThat(joinedDeltas).isEqualTo(complete.toolCall().arguments());
+		});
+		assertThat(responses)
+			.filteredOn(chunk -> chunk.getResult() != null && chunk.getResult()
+				.getOutput()
+				.getParts()
+				.stream()
+				.anyMatch(part -> part instanceof ToolCallPart && StreamingParts.isPartial(part)))
+			.isNotEmpty()
+			.allSatisfy(chunk -> assertThat(chunk.hasToolCalls()).isFalse());
+
+		AssistantMessage aggregated = aggregatedRef.get().getResult().getOutput();
+		assertThat(aggregated.getToolCalls()).isNotEmpty()
+			.allSatisfy(toolCall -> assertThat(toolCall.arguments()).contains("Paris"));
+		assertThat(aggregated.getParts()).noneMatch(StreamingParts::isPartial);
+	}
+
+	@Test
 	void streamFunctionCallUsageTest() {
 		ToolCallback weatherToolCallback = FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
 			.description(
@@ -426,7 +477,7 @@ class AnthropicChatModelIT {
 
 	@Test
 	void validateStreamCallResponseMetadata() {
-		String model = Model.CLAUDE_SONNET_4_5.asString();
+		String model = Model.CLAUDE_SONNET_4_6.asString();
 		// @formatter:off
 		ChatResponse response = ChatClient.create(this.chatModel).prompt()
 				.options(AnthropicChatOptions.builder().model(model))
@@ -475,7 +526,7 @@ class AnthropicChatModelIT {
 		List<Message> messages = new ArrayList<>(List.of(userMessage));
 
 		var promptOptions = AnthropicChatOptions.builder()
-			.model(Model.CLAUDE_SONNET_4_5.asString())
+			.model(Model.CLAUDE_SONNET_4_6.asString())
 			.toolChoice(ToolChoice.ofAny(ToolChoiceAny.builder().build()))
 			.toolCallbacks(FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
 				.description(
@@ -501,7 +552,7 @@ class AnthropicChatModelIT {
 		List<Message> messages = new ArrayList<>(List.of(userMessage));
 
 		var promptOptions = AnthropicChatOptions.builder()
-			.model(Model.CLAUDE_SONNET_4_5.asString())
+			.model(Model.CLAUDE_SONNET_4_6.asString())
 			.toolChoice(ToolChoice.ofTool(ToolChoiceTool.builder().name("getFunResponse").build()))
 			// A forced tool choice does not stop the model from also calling other tools
 			// in parallel; disable that so the forced tool is the only call.
@@ -539,7 +590,7 @@ class AnthropicChatModelIT {
 		List<Message> messages = new ArrayList<>(List.of(userMessage));
 
 		var promptOptions = AnthropicChatOptions.builder()
-			.model(Model.CLAUDE_SONNET_4_5.asString())
+			.model(Model.CLAUDE_SONNET_4_6.asString())
 			.toolChoice(ToolChoice.ofNone(ToolChoiceNone.builder().build()))
 			.toolCallbacks(FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
 				.description(
@@ -591,8 +642,7 @@ class AnthropicChatModelIT {
 				"Are there an infinite number of prime numbers such that n mod 4 == 3?");
 
 		var promptOptions = AnthropicChatOptions.builder()
-			.model(Model.CLAUDE_SONNET_4_5.asString())
-			.temperature(1.0) // temperature must be 1 when thinking is enabled
+			.model(Model.CLAUDE_SONNET_4_6.asString())
 			.maxTokens(16000)
 			.thinkingEnabled(10000L)
 			.build();
@@ -625,8 +675,7 @@ class AnthropicChatModelIT {
 				"Are there an infinite number of prime numbers such that n mod 4 == 3?");
 
 		var promptOptions = AnthropicChatOptions.builder()
-			.model(Model.CLAUDE_SONNET_4_5.asString())
-			.temperature(1.0) // temperature must be 1 when thinking is enabled
+			.model(Model.CLAUDE_SONNET_4_6.asString())
 			.maxTokens(16000)
 			.thinkingEnabled(10000L)
 			.build();
@@ -693,8 +742,7 @@ class AnthropicChatModelIT {
 		ToolCallingManager toolCallingManager = DefaultToolCallingManager.builder().build();
 
 		AnthropicChatOptions options = AnthropicChatOptions.builder()
-			.model(Model.CLAUDE_SONNET_4_5.asString())
-			.temperature(1.0) // temperature must be 1 when thinking is enabled
+			.model(Model.CLAUDE_SONNET_4_6.asString())
 			.maxTokens(16000)
 			.thinkingEnabled(2048L)
 			.toolCallbacks(FunctionToolCallback.builder("getCurrentWeather", new MockWeatherService())
@@ -752,9 +800,8 @@ class AnthropicChatModelIT {
 				"Based solely on the provided document, where is the Eiffel Tower located and when was it completed?");
 
 		AnthropicChatOptions options = AnthropicChatOptions.builder()
-			.model(Model.CLAUDE_SONNET_4_5.asString())
+			.model(Model.CLAUDE_SONNET_4_6.asString())
 			.maxTokens(2048)
-			.temperature(0.0)
 			.citationDocuments(document)
 			.build();
 
@@ -799,9 +846,8 @@ class AnthropicChatModelIT {
 				"Based solely on the provided documents, what is the capital of France and who designed the Eiffel Tower?");
 
 		AnthropicChatOptions options = AnthropicChatOptions.builder()
-			.model(Model.CLAUDE_SONNET_4_5.asString())
+			.model(Model.CLAUDE_SONNET_4_6.asString())
 			.maxTokens(1024)
-			.temperature(0.0)
 			.citationDocuments(parisDoc, eiffelDoc)
 			.build();
 
@@ -846,9 +892,8 @@ class AnthropicChatModelIT {
 				"Based solely on the provided document, how long is the Great Wall of China and when was it started?");
 
 		AnthropicChatOptions options = AnthropicChatOptions.builder()
-			.model(Model.CLAUDE_SONNET_4_5.asString())
+			.model(Model.CLAUDE_SONNET_4_6.asString())
 			.maxTokens(1024)
-			.temperature(0.0)
 			.citationDocuments(document)
 			.build();
 
@@ -886,9 +931,8 @@ class AnthropicChatModelIT {
 		UserMessage userMessage = new UserMessage("Based solely on the provided document, what is Spring AI?");
 
 		AnthropicChatOptions options = AnthropicChatOptions.builder()
-			.model(Model.CLAUDE_SONNET_4_5.asString())
+			.model(Model.CLAUDE_SONNET_4_6.asString())
 			.maxTokens(1024)
-			.temperature(0.0)
 			.citationDocuments(document)
 			.build();
 
@@ -946,6 +990,45 @@ class AnthropicChatModelIT {
 	}
 
 	@Test
+	void structuredOutputWithJsonSchemaDefinitions() {
+		String schema = """
+				{
+					"$defs": {
+						"City": {
+							"type": "object",
+							"properties": {
+								"name": {"type": "string"},
+								"country": {"type": "string"}
+							},
+							"required": ["name", "country"],
+							"additionalProperties": false
+						}
+					},
+					"type": "object",
+					"properties": {
+						"origin": {"$ref": "#/$defs/City"},
+						"destination": {"$ref": "#/$defs/City"}
+					},
+					"required": ["origin", "destination"],
+					"additionalProperties": false
+				}
+				""";
+
+		AnthropicChatOptions options = AnthropicChatOptions.builder()
+			.model(Model.CLAUDE_SONNET_4_6)
+			.outputSchema(schema)
+			.build();
+
+		ChatResponse response = this.chatModel
+			.call(new Prompt("Describe a flight from Paris to Tokyo. Respond in JSON.", options));
+
+		assertThat(response).isNotNull();
+		String text = response.getResult().getOutput().getText();
+		assertThat(text).contains("origin");
+		assertThat(text).contains("destination");
+	}
+
+	@Test
 	void structuredOutputWithEffort() {
 		String schema = """
 				{
@@ -999,7 +1082,94 @@ class AnthropicChatModelIT {
 		}
 	}
 
+	@Test
+	void toolInputSchemaWithReusedType() {
+		AnthropicChatOptions options = AnthropicChatOptions.builder()
+			.model(Model.CLAUDE_HAIKU_4_5)
+			.toolCallbacks(ToolCallbacks.from(new FlightBookingTools()))
+			.toolChoice(ToolChoice.ofTool(ToolChoiceTool.builder().name("bookFlight").build()))
+			.build();
+
+		ChatResponse response = this.chatModel.call(new Prompt("Book a flight from Paris to Tokyo.", options));
+
+		JsonNode arguments = toolCallArguments(response, "bookFlight");
+		assertThat(arguments.at("/flight/origin/name").asString()).containsIgnoringCase("Paris");
+		assertThat(arguments.at("/flight/destination/name").asString()).containsIgnoringCase("Tokyo");
+	}
+
+	@Test
+	void toolInputSchemaWithPydanticDefs() {
+		// The input schema a Python MCP server built with FastMCP sends for
+		// book_order(billing: Address, shipping: Address)
+		String inputSchema = """
+				{
+					"$defs": {
+						"Address": {
+							"properties": {
+								"street": {"title": "Street", "type": "string"},
+								"city": {"title": "City", "type": "string"}
+							},
+							"required": ["street", "city"],
+							"title": "Address",
+							"type": "object"
+						}
+					},
+					"properties": {
+						"billing": {"$ref": "#/$defs/Address"},
+						"shipping": {"$ref": "#/$defs/Address"}
+					},
+					"required": ["billing", "shipping"],
+					"title": "book_orderArguments",
+					"type": "object"
+				}
+				""";
+		ToolCallback bookOrder = FunctionToolCallback.builder("book_order", (Map<String, Object> input) -> "Booked")
+			.description("Book an order with a billing and a shipping address")
+			.inputType(Map.class)
+			.inputSchema(inputSchema)
+			.build();
+		AnthropicChatOptions options = AnthropicChatOptions.builder()
+			.model(Model.CLAUDE_HAIKU_4_5)
+			.toolCallbacks(bookOrder)
+			.toolChoice(ToolChoice.ofTool(ToolChoiceTool.builder().name("book_order").build()))
+			.build();
+
+		ChatResponse response = this.chatModel.call(new Prompt(
+				"Book my order. Bill it to 1 Main Street, Springfield and ship it to 5 Elm Street, Shelbyville.",
+				options));
+
+		JsonNode arguments = toolCallArguments(response, "book_order");
+		assertThat(arguments.at("/billing/street").asString()).containsIgnoringCase("Main");
+		assertThat(arguments.at("/billing/city").asString()).containsIgnoringCase("Springfield");
+		assertThat(arguments.at("/shipping/street").asString()).containsIgnoringCase("Elm");
+		assertThat(arguments.at("/shipping/city").asString()).containsIgnoringCase("Shelbyville");
+	}
+
+	private static JsonNode toolCallArguments(ChatResponse response, String toolName) {
+		List<AssistantMessage.ToolCall> toolCalls = response.getResult().getOutput().getToolCalls();
+		assertThat(toolCalls).hasSize(1);
+		assertThat(toolCalls.get(0).name()).isEqualTo(toolName);
+		return JsonMapper.shared().readTree(toolCalls.get(0).arguments());
+	}
+
 	record ActorsFilmsRecord(String actor, List<String> movies) {
+
+	}
+
+	record Flight(City origin, City destination) {
+
+	}
+
+	record City(String name) {
+
+	}
+
+	static class FlightBookingTools {
+
+		@Tool(description = "Book a flight between two cities")
+		String bookFlight(Flight flight) {
+			return "Booked";
+		}
 
 	}
 

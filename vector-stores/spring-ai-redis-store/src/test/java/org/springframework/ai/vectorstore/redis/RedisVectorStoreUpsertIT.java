@@ -1,21 +1,11 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.vectorstore.redis;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -24,6 +14,8 @@ import java.util.function.Consumer;
 import com.redis.testcontainers.RedisStackContainer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.containers.wait.strategy.WaitAllStrategy;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import redis.clients.jedis.DefaultJedisClientConfig;
@@ -66,7 +58,10 @@ public class RedisVectorStoreUpsertIT extends AbstractVectorStoreUpsertTests {
 
 	@Container
 	static RedisStackContainer redisContainer = new RedisStackContainer(
-			RedisStackContainer.DEFAULT_IMAGE_NAME.withTag(RedisStackContainer.DEFAULT_TAG));
+			RedisStackContainer.DEFAULT_IMAGE_NAME.withTag(RedisStackContainer.DEFAULT_TAG))
+		.waitingFor(new WaitAllStrategy().withStrategy(Wait.forLogMessage(".*Ready to accept connections.*\\s", 1))
+			.withStrategy(Wait.forListeningPort())
+			.withStartupTimeout(Duration.ofSeconds(60)));
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
 		.withUserConfiguration(TestApplication.class);
@@ -162,9 +157,11 @@ public class RedisVectorStoreUpsertIT extends AbstractVectorStoreUpsertTests {
 				.builder(RedisClient.builder()
 					.hostAndPort(redisContainer.getHost(), redisContainer.getFirstMappedPort())
 					.build(), embeddingModel)
-				// Redis returns only the fields declared here, so both the suite's "tag"
-				// and the content_ref pointer have to be declared to survive a read.
-				.metadataFields(MetadataField.tag("tag"), MetadataField.tag(DocumentMetadata.CONTENT_REF.value()))
+				// Redis returns only the fields declared here, so the suite's "tag" and
+				// "removed" and the content_ref pointer have to be declared to survive a
+				// read.
+				.metadataFields(MetadataField.tag("tag"), MetadataField.tag("removed"),
+						MetadataField.tag(DocumentMetadata.CONTENT_REF.value()))
 				.initializeSchema(true)
 				.build();
 		}

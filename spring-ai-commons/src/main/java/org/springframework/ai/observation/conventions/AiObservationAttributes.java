@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.observation.conventions;
@@ -102,17 +91,17 @@ public enum AiObservationAttributes {
 	REQUEST_IMAGE_STYLE("gen_ai.request.image.style"),
 
 	/**
-	 * The voice used to generate the speech audio.
+	 * The voice to synthesize speech with.
 	 */
-	REQUEST_TTS_VOICE("gen_ai.request.tts.voice"),
+	REQUEST_AUDIO_VOICE("gen_ai.request.audio.voice"),
 	/**
-	 * The output format of the generated speech audio.
+	 * The format in which the synthesized audio is returned.
 	 */
-	REQUEST_TTS_FORMAT("gen_ai.request.tts.format"),
+	REQUEST_AUDIO_RESPONSE_FORMAT("gen_ai.request.audio.response_format"),
 	/**
-	 * The speed of the generated speech audio.
+	 * The speed of the synthesized speech.
 	 */
-	REQUEST_TTS_SPEED("gen_ai.request.tts.speed"),
+	REQUEST_AUDIO_SPEED("gen_ai.request.audio.speed"),
 
 	// GenAI Response
 

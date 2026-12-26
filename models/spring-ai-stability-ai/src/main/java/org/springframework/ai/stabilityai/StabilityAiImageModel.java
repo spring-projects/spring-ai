@@ -1,23 +1,14 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.stabilityai;
 
 import java.util.List;
+import java.util.Objects;
 
+import io.micrometer.observation.ObservationRegistry;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.image.Image;
@@ -27,7 +18,12 @@ import org.springframework.ai.image.ImageOptions;
 import org.springframework.ai.image.ImagePrompt;
 import org.springframework.ai.image.ImageResponse;
 import org.springframework.ai.image.ImageResponseMetadata;
+import org.springframework.ai.image.observation.DefaultImageModelObservationConvention;
+import org.springframework.ai.image.observation.ImageModelObservationContext;
+import org.springframework.ai.image.observation.ImageModelObservationConvention;
+import org.springframework.ai.image.observation.ImageModelObservationDocumentation;
 import org.springframework.ai.model.ModelOptionsUtils;
+import org.springframework.ai.observation.conventions.AiProvider;
 import org.springframework.ai.stabilityai.api.StabilityAiApi;
 import org.springframework.ai.stabilityai.api.StabilityAiImageOptions;
 import org.springframework.util.Assert;
@@ -42,15 +38,46 @@ public class StabilityAiImageModel implements ImageModel {
 
 	private final StabilityAiApi stabilityAiApi;
 
+	private final ObservationRegistry observationRegistry;
+
+	private ImageModelObservationConvention observationConvention = DEFAULT_OBSERVATION_CONVENTION;
+
+	private static final ImageModelObservationConvention DEFAULT_OBSERVATION_CONVENTION = new DefaultImageModelObservationConvention();
+
 	public StabilityAiImageModel(StabilityAiApi stabilityAiApi) {
 		this(stabilityAiApi, StabilityAiImageOptions.builder().build());
 	}
 
 	public StabilityAiImageModel(StabilityAiApi stabilityAiApi, StabilityAiImageOptions options) {
+		this(stabilityAiApi, options, ObservationRegistry.NOOP);
+	}
+
+	/**
+	 * Creates a model that reports its calls to the given observation registry.
+	 * @param stabilityAiApi the Stability AI API client
+	 * @param options the default options
+	 * @param observationRegistry the observation registry,
+	 * {@link ObservationRegistry#NOOP} for none
+	 * @since 2.0.2
+	 */
+	public StabilityAiImageModel(StabilityAiApi stabilityAiApi, StabilityAiImageOptions options,
+			ObservationRegistry observationRegistry) {
 		Assert.notNull(stabilityAiApi, "StabilityAiApi must not be null");
 		Assert.notNull(options, "StabilityAiImageOptions must not be null");
+		Assert.notNull(observationRegistry, "ObservationRegistry must not be null");
 		this.stabilityAiApi = stabilityAiApi;
 		this.options = options;
+		this.observationRegistry = observationRegistry;
+	}
+
+	/**
+	 * Use the provided convention for reporting observation data.
+	 * @param observationConvention the provided convention
+	 * @since 2.0.2
+	 */
+	public void setObservationConvention(ImageModelObservationConvention observationConvention) {
+		Assert.notNull(observationConvention, "observationConvention cannot be null");
+		this.observationConvention = observationConvention;
 	}
 
 	private static StabilityAiApi.GenerateImageRequest getGenerateImageRequest(ImagePrompt stabilityAiImagePrompt,
@@ -96,12 +123,26 @@ public class StabilityAiImageModel implements ImageModel {
 		StabilityAiApi.GenerateImageRequest generateImageRequest = getGenerateImageRequest(imagePrompt,
 				requestImageOptions);
 
-		// Make the request
-		StabilityAiApi.GenerateImageResponse generateImageResponse = this.stabilityAiApi
-			.generateImage(generateImageRequest);
+		var observationContext = ImageModelObservationContext.builder()
+			.imagePrompt(new ImagePrompt(imagePrompt.getInstructions(), requestImageOptions))
+			.provider(AiProvider.STABILITY_AI.value())
+			.build();
 
-		// Convert to org.springframework.ai.model derived ImageResponse data type
-		return convertResponse(generateImageResponse);
+		return Objects.requireNonNull(
+				ImageModelObservationDocumentation.IMAGE_MODEL_OPERATION
+					.observation(this.observationConvention, DEFAULT_OBSERVATION_CONVENTION, () -> observationContext,
+							this.observationRegistry)
+					.observe(() -> {
+						// Make the request
+						StabilityAiApi.GenerateImageResponse generateImageResponse = this.stabilityAiApi
+							.generateImage(generateImageRequest);
+
+						// Convert to org.springframework.ai.model derived ImageResponse
+						// data type
+						ImageResponse response = convertResponse(generateImageResponse);
+						observationContext.setResponse(response);
+						return response;
+					}));
 	}
 
 	private ImageResponse convertResponse(StabilityAiApi.GenerateImageResponse generateImageResponse) {

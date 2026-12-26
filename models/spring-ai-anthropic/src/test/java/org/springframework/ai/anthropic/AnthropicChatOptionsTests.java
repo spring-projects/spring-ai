@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.anthropic;
@@ -31,7 +20,10 @@ import com.anthropic.models.messages.ThinkingConfigEnabled;
 import com.anthropic.models.messages.ThinkingConfigParam;
 import com.anthropic.models.messages.ToolChoice;
 import com.anthropic.models.messages.ToolChoiceAuto;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.anthropic.AnthropicChatOptions.Builder;
 import org.springframework.ai.model.tool.StructuredOutputChatOptions;
@@ -46,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * @author Soby Chacko
  * @author Sebastien Deleuze
+ * @author Raphael Vullriede
  */
 class AnthropicChatOptionsTests extends AbstractChatOptionsTests<AnthropicChatOptions, Builder> {
 
@@ -95,9 +88,9 @@ class AnthropicChatOptionsTests extends AbstractChatOptionsTests<AnthropicChatOp
 
 	@Test
 	void testBuilderWithModelEnum() {
-		AnthropicChatOptions options = AnthropicChatOptions.builder().model(Model.CLAUDE_SONNET_4_5).build();
+		AnthropicChatOptions options = AnthropicChatOptions.builder().model(Model.CLAUDE_SONNET_4_6).build();
 
-		assertThat(options.getModel()).isEqualTo("claude-sonnet-4-5");
+		assertThat(options.getModel()).isEqualTo("claude-sonnet-4-6");
 	}
 
 	@Test
@@ -246,6 +239,49 @@ class AnthropicChatOptionsTests extends AbstractChatOptionsTests<AnthropicChatOp
 		assertThat(roundTripped).contains("\"properties\"");
 		assertThat(roundTripped).contains("\"name\"");
 		assertThat(roundTripped).contains("\"required\"");
+	}
+
+	@Test
+	void testOutputSchemaKeepsDefinitionsUsedByReferences() {
+		String schema = """
+				{
+					"$defs": {
+						"Address": {
+							"type": "object",
+							"properties": {"street": {"type": "string"}},
+							"required": ["street"],
+							"additionalProperties": false
+						}
+					},
+					"type": "object",
+					"properties": {
+						"billingAddress": {"$ref": "#/$defs/Address"},
+						"shippingAddress": {"$ref": "#/$defs/Address"}
+					},
+					"required": ["billingAddress", "shippingAddress"],
+					"additionalProperties": false
+				}
+				""";
+
+		AnthropicChatOptions options = AnthropicChatOptions.builder().outputSchema(schema).build();
+
+		assertThat(sentSchema(options)).extractingByKey("$defs", InstanceOfAssertFactories.MAP)
+			.containsOnlyKeys("Address");
+	}
+
+	@Test
+	void testOutputSchemaDropsSchemaKeyword() {
+		String schema = """
+				{
+					"$schema": "https://json-schema.org/draft/2020-12/schema",
+					"type": "object",
+					"properties": {"name": {"type": "string"}}
+				}
+				""";
+
+		AnthropicChatOptions options = AnthropicChatOptions.builder().outputSchema(schema).build();
+
+		assertThat(sentSchema(options)).doesNotContainKey("$schema").containsKey("properties");
 	}
 
 	@Test
@@ -751,6 +787,11 @@ class AnthropicChatOptionsTests extends AbstractChatOptionsTests<AnthropicChatOp
 		assertThat(cloned.getCustomHeaders()).isNull();
 		assertThat(cloned.getCitationDocuments()).isNull();
 		assertThat(cloned.getHttpHeaders()).isNull();
+	}
+
+	private static Map<String, Object> sentSchema(AnthropicChatOptions options) {
+		return JsonMapper.shared().readValue(options.getOutputSchema(), new TypeReference<>() {
+		});
 	}
 
 }

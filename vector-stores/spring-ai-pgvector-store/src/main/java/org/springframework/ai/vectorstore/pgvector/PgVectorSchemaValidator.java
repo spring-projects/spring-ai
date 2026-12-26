@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.vectorstore.pgvector;
@@ -35,6 +24,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * @author Christian Tzolov
  * @author Yanming Zhou
  * @author Siarhei Dudzin
+ * @author Minju Kim
  * @since 1.0.0
  */
 class PgVectorSchemaValidator {
@@ -59,6 +49,17 @@ class PgVectorSchemaValidator {
 				AND a.attnum > 0
 				AND NOT a.attisdropped
 			""";
+
+	/**
+	 * Result of {@link #vectorColumnDimensions} for a column declared as plain
+	 * {@code vector}, which accepts any size.
+	 */
+	static final int UNCONSTRAINED_VECTOR_COLUMN = 0;
+
+	/**
+	 * Result of {@link #vectorColumnDimensions} when the table or column does not exist.
+	 */
+	static final int NO_VECTOR_COLUMN = -1;
 
 	private final JdbcTemplate jdbcTemplate;
 
@@ -102,11 +103,17 @@ class PgVectorSchemaValidator {
 	/**
 	 * Returns the vector size the table's embedding column accepts, as declared in its
 	 * {@code vector(n)} type.
+	 * <p>
+	 * A failed lookup is not reported as "no column": the {@link DataAccessException}
+	 * propagates, so a caller can tell an absent or unconstrained column from a lookup
+	 * that did not work.
 	 * @param schemaName the schema of the vector table
 	 * @param tableName the vector table
 	 * @param embeddingFieldName the name of the embedding column
-	 * @return the declared size, or -1 when the table or column does not exist or the
-	 * column was declared without a size
+	 * @return the declared size, {@link #UNCONSTRAINED_VECTOR_COLUMN} when the column was
+	 * declared without a size, or {@link #NO_VECTOR_COLUMN} when the table or column does
+	 * not exist
+	 * @throws DataAccessException if the lookup itself fails
 	 */
 	int vectorColumnDimensions(String schemaName, String tableName, String embeddingFieldName) {
 		// The store writes schema, table and column names unquoted, so Postgres folds
@@ -114,10 +121,10 @@ class PgVectorSchemaValidator {
 		List<Integer> result = this.jdbcTemplate.queryForList(VECTOR_COLUMN_DIMENSIONS_QUERY, Integer.class,
 				schemaName.toLowerCase(Locale.ROOT), tableName.toLowerCase(Locale.ROOT),
 				embeddingFieldName.toLowerCase(Locale.ROOT));
-		if (result.isEmpty() || result.get(0) == null || result.get(0) <= 0) {
-			return -1;
+		if (result.isEmpty() || result.get(0) == null) {
+			return NO_VECTOR_COLUMN;
 		}
-		return result.get(0);
+		return (result.get(0) > 0) ? result.get(0) : UNCONSTRAINED_VECTOR_COLUMN;
 	}
 
 	void validateNames(String schemaName, String tableName) {
@@ -181,12 +188,15 @@ class PgVectorSchemaValidator {
 				throw new IllegalStateException("Missing fields " + expectedColumns);
 			}
 
-			// Query the actual dimensions
-			Integer actualDimensions = this.jdbcTemplate.queryForObject(VECTOR_COLUMN_DIMENSIONS_QUERY, Integer.class,
-					schemaName, tableName, embeddingFieldName.toLowerCase(Locale.ROOT));
-			if (actualDimensions == null || actualDimensions != dimensions) {
-				throw new IllegalStateException("Actual vector dimensions is " + actualDimensions
-						+ ", required vector dimensions is " + dimensions);
+			// Without configured dimensions there is no required size to compare the
+			// table against.
+			if (dimensions > 0) {
+				Integer actualDimensions = this.jdbcTemplate.queryForObject(VECTOR_COLUMN_DIMENSIONS_QUERY,
+						Integer.class, schemaName, tableName, embeddingFieldName.toLowerCase(Locale.ROOT));
+				if (actualDimensions == null || actualDimensions != dimensions) {
+					throw new IllegalStateException("Actual vector dimensions is " + actualDimensions
+							+ ", required vector dimensions is " + dimensions);
+				}
 			}
 		}
 		catch (DataAccessException | IllegalStateException e) {

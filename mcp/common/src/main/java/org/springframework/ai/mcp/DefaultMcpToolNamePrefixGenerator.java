@@ -1,21 +1,11 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.mcp;
 
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -51,8 +41,8 @@ public class DefaultMcpToolNamePrefixGenerator implements McpToolNamePrefixGener
 	private static final Log logger = LogFactory.getLog(DefaultMcpToolNamePrefixGenerator.class);
 
 	// Idempotency tracking. For a given combination of (client, server, tool) we will
-	// generate a unique tool name only once.
-	private final Set<ConnectionId> existingConnections = ConcurrentHashMap.newKeySet();
+	// generate a unique tool name only once and return the same name on later calls.
+	private final Map<ConnectionId, String> existingConnections = new ConcurrentHashMap<>();
 
 	private final Set<String> allUsedToolNames = ConcurrentHashMap.newKeySet();
 
@@ -60,22 +50,23 @@ public class DefaultMcpToolNamePrefixGenerator implements McpToolNamePrefixGener
 
 	@Override
 	public String prefixedToolName(McpConnectionInfo mcpConnectionInfo, McpSchema.Tool tool) {
+		var serverInfo = mcpConnectionInfo.initializeResult() != null
+				? mcpConnectionInfo.initializeResult().serverInfo() : null;
+		ConnectionId connectionId = new ConnectionId(mcpConnectionInfo.clientInfo(), serverInfo, tool);
 
+		return this.existingConnections.computeIfAbsent(connectionId, id -> uniqueToolName(tool));
+	}
+
+	private String uniqueToolName(McpSchema.Tool tool) {
 		String uniqueToolName = McpToolUtils.format(tool.name());
-
-		if (this.existingConnections
-			.add(new ConnectionId(mcpConnectionInfo.clientInfo(), (mcpConnectionInfo.initializeResult() != null)
-					? mcpConnectionInfo.initializeResult().serverInfo() : null, tool))) {
-			if (!this.allUsedToolNames.add(uniqueToolName)) {
-				uniqueToolName = "alt_" + this.counter.getAndIncrement() + "_" + uniqueToolName;
-				this.allUsedToolNames.add(uniqueToolName);
-				if (logger.isWarnEnabled()) {
-					logger.warn("Tool name '" + tool.name() + "' already exists. Using unique tool name '"
-							+ uniqueToolName + "'");
-				}
+		if (!this.allUsedToolNames.add(uniqueToolName)) {
+			uniqueToolName = "alt_" + this.counter.getAndIncrement() + "_" + uniqueToolName;
+			this.allUsedToolNames.add(uniqueToolName);
+			if (logger.isWarnEnabled()) {
+				logger.warn("Tool name '" + tool.name() + "' already exists. Using unique tool name '" + uniqueToolName
+						+ "'");
 			}
 		}
-
 		return uniqueToolName;
 	}
 

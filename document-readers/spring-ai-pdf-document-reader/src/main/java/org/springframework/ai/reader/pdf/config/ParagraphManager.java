@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.reader.pdf.config;
@@ -40,6 +29,7 @@ import org.springframework.util.CollectionUtils;
  * representing the table of contents (TOC) of the PDF document.
  *
  * @author Christian Tzolov
+ * @author Dimitar Proynov
  */
 public class ParagraphManager {
 
@@ -101,19 +91,26 @@ public class ParagraphManager {
 	 * added to.
 	 * @param bookmark TOC paragraphs to process.
 	 * @param level Current TOC deepness level.
-	 * @param visited used to prevent infinite recursion
+	 * @param visited outline items already processed, used to detect circular references
 	 * @return Returns a tree of {@link Paragraph}s that represent the PDF document TOC.
 	 * @throws IOException
 	 */
 	protected Paragraph generateParagraphs(Paragraph parentParagraph, PDOutlineNode bookmark, Integer level,
 			Set<COSDictionary> visited) throws IOException {
 
-		PDOutlineItem current = bookmark.getFirstChild();
-		if (level > REASONABLE_DEPTH || (current != null && !visited.add(current.getCOSObject()))) {
-			throw new IllegalStateException("pdf containing circular reference or unreasonable nesting level");
+		if (level > REASONABLE_DEPTH) {
+			throw new IllegalStateException(
+					"PDF outline is nested deeper than the maximum of " + REASONABLE_DEPTH + " levels");
 		}
 
+		PDOutlineItem current = bookmark.getFirstChild();
 		while (current != null) {
+
+			// Track every item, including those reached through next sibling links, so
+			// that sibling cycles are detected and not only child cycles.
+			if (!visited.add(current.getCOSObject())) {
+				throw new IllegalStateException("PDF outline contains a circular reference");
+			}
 
 			int pageNumber = getPageNumber(current);
 			var nextSiblingNumber = getPageNumber(current.getNextSibling());

@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.chat.client;
@@ -243,6 +232,10 @@ public interface ChatClient {
 		 * {@link EntityParamSpec#useProviderStructuredOutput()} and
 		 * {@link EntityParamSpec#validateSchema()}
 		 * @return the deserialized entity, or {@code null} if the response is empty
+		 * @throws GuardrailRefusalException if a guardrail refused the turn, so that
+		 * there is no answer of the model to deserialize
+		 * @throws ContentFilteredException if a safety filter or a refusal of the model
+		 * stopped the response, and what it left is empty or cannot be converted
 		 */
 		<T> @Nullable T entity(ParameterizedTypeReference<T> type, Consumer<EntityParamSpec> entityParamSpecConsumer);
 
@@ -250,6 +243,10 @@ public interface ChatClient {
 		 * Deserializes the response into a {@code T} instance.
 		 * @param type the target parameterized type
 		 * @return the deserialized entity, or {@code null} if the response is empty
+		 * @throws GuardrailRefusalException if a guardrail refused the turn, so that
+		 * there is no answer of the model to deserialize
+		 * @throws ContentFilteredException if a safety filter or a refusal of the model
+		 * stopped the response, and what it left is empty or cannot be converted
 		 */
 		<T> @Nullable T entity(ParameterizedTypeReference<T> type);
 
@@ -262,6 +259,10 @@ public interface ChatClient {
 		 * {@link EntityParamSpec#useProviderStructuredOutput()} and
 		 * {@link EntityParamSpec#validateSchema()}
 		 * @return the deserialized entity, or {@code null} if the response is empty
+		 * @throws GuardrailRefusalException if a guardrail refused the turn, so that
+		 * there is no answer of the model to deserialize
+		 * @throws ContentFilteredException if a safety filter or a refusal of the model
+		 * stopped the response, and what it left is empty or cannot be converted
 		 */
 		<T> @Nullable T entity(StructuredOutputConverter<T> structuredOutputConverter,
 				Consumer<EntityParamSpec> entityParamSpecConsumer);
@@ -271,6 +272,10 @@ public interface ChatClient {
 		 * @param structuredOutputConverter the converter for parsing and schema
 		 * resolution
 		 * @return the deserialized entity, or {@code null} if the response is empty
+		 * @throws GuardrailRefusalException if a guardrail refused the turn, so that
+		 * there is no answer of the model to deserialize
+		 * @throws ContentFilteredException if a safety filter or a refusal of the model
+		 * stopped the response, and what it left is empty or cannot be converted
 		 */
 		<T> @Nullable T entity(StructuredOutputConverter<T> structuredOutputConverter);
 
@@ -282,6 +287,10 @@ public interface ChatClient {
 		 * {@link EntityParamSpec#useProviderStructuredOutput()} and
 		 * {@link EntityParamSpec#validateSchema()}
 		 * @return the deserialized entity, or {@code null} if the response is empty
+		 * @throws GuardrailRefusalException if a guardrail refused the turn, so that
+		 * there is no answer of the model to deserialize
+		 * @throws ContentFilteredException if a safety filter or a refusal of the model
+		 * stopped the response, and what it left is empty or cannot be converted
 		 */
 		<T> @Nullable T entity(Class<T> type, Consumer<EntityParamSpec> entityParamSpecConsumer);
 
@@ -289,6 +298,10 @@ public interface ChatClient {
 		 * Deserializes the response into a {@code T} instance.
 		 * @param type the target class
 		 * @return the deserialized entity, or {@code null} if the response is empty
+		 * @throws GuardrailRefusalException if a guardrail refused the turn, so that
+		 * there is no answer of the model to deserialize
+		 * @throws ContentFilteredException if a safety filter or a refusal of the model
+		 * stopped the response, and what it left is empty or cannot be converted
 		 */
 		<T> @Nullable T entity(Class<T> type);
 
@@ -307,7 +320,10 @@ public interface ChatClient {
 		 * {@link EntityParamSpec#useProviderStructuredOutput()} and
 		 * {@link EntityParamSpec#validateSchema()}
 		 * @return the {@link ResponseEntity} containing both the complete
-		 * {@link ChatResponse} object and the deserialized entity
+		 * {@link ChatResponse} object and the deserialized entity. The entity is
+		 * {@code null} when a guardrail refused the turn, and when a safety filter or a
+		 * refusal of the model stopped the response and what it left is empty or cannot
+		 * be converted. The response then holds the refusal, or the finish reason
 		 */
 		<T> ResponseEntity<ChatResponse, T> responseEntity(Class<T> type,
 				Consumer<EntityParamSpec> entityParamSpecConsumer);
@@ -317,7 +333,10 @@ public interface ChatClient {
 		 * {@link ChatResponse} object and a specific entity type.
 		 * @param type the target class
 		 * @return the {@link ResponseEntity} containing both the complete
-		 * {@link ChatResponse} object and the deserialized entity
+		 * {@link ChatResponse} object and the deserialized entity. The entity is
+		 * {@code null} when a guardrail refused the turn, and when a safety filter or a
+		 * refusal of the model stopped the response and what it left is empty or cannot
+		 * be converted. The response then holds the refusal, or the finish reason
 		 */
 		<T> ResponseEntity<ChatResponse, T> responseEntity(Class<T> type);
 
@@ -330,7 +349,10 @@ public interface ChatClient {
 		 * {@link EntityParamSpec#useProviderStructuredOutput()} and
 		 * {@link EntityParamSpec#validateSchema()}
 		 * @return the {@link ResponseEntity} containing both the complete
-		 * {@link ChatResponse} object and the deserialized entity
+		 * {@link ChatResponse} object and the deserialized entity. The entity is
+		 * {@code null} when a guardrail refused the turn, and when a safety filter or a
+		 * refusal of the model stopped the response and what it left is empty or cannot
+		 * be converted. The response then holds the refusal, or the finish reason
 		 */
 		<T> ResponseEntity<ChatResponse, T> responseEntity(ParameterizedTypeReference<T> type,
 				Consumer<EntityParamSpec> entityParamSpecConsumer);
@@ -340,7 +362,10 @@ public interface ChatClient {
 		 * {@link ChatResponse} object and a {@link Collection} of entity types.
 		 * @param type the target parameterized type
 		 * @return the {@link ResponseEntity} containing both the complete
-		 * {@link ChatResponse} object and the deserialized entities
+		 * {@link ChatResponse} object and the deserialized entities. The entity is
+		 * {@code null} when a guardrail refused the turn, and when a safety filter or a
+		 * refusal of the model stopped the response and what it left is empty or cannot
+		 * be converted. The response then holds the refusal, or the finish reason
 		 */
 		<T> ResponseEntity<ChatResponse, T> responseEntity(ParameterizedTypeReference<T> type);
 
@@ -355,7 +380,10 @@ public interface ChatClient {
 		 * {@link EntityParamSpec#useProviderStructuredOutput()} and
 		 * {@link EntityParamSpec#validateSchema()}
 		 * @return the {@link ResponseEntity} containing both the complete
-		 * {@link ChatResponse} object and the deserialized entity
+		 * {@link ChatResponse} object and the deserialized entity. The entity is
+		 * {@code null} when a guardrail refused the turn, and when a safety filter or a
+		 * refusal of the model stopped the response and what it left is empty or cannot
+		 * be converted. The response then holds the refusal, or the finish reason
 		 */
 		<T> ResponseEntity<ChatResponse, T> responseEntity(StructuredOutputConverter<T> structuredOutputConverter,
 				Consumer<EntityParamSpec> entityParamSpecConsumer);
@@ -367,7 +395,10 @@ public interface ChatClient {
 		 * @param structuredOutputConverter the converter for parsing and schema
 		 * resolution
 		 * @return the {@link ResponseEntity} containing both the complete
-		 * {@link ChatResponse} object and the deserialized entity
+		 * {@link ChatResponse} object and the deserialized entity. The entity is
+		 * {@code null} when a guardrail refused the turn, and when a safety filter or a
+		 * refusal of the model stopped the response and what it left is empty or cannot
+		 * be converted. The response then holds the refusal, or the finish reason
 		 */
 		<T> ResponseEntity<ChatResponse, T> responseEntity(StructuredOutputConverter<T> structuredOutputConverter);
 

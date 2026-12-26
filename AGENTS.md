@@ -19,7 +19,7 @@ Concise extract of [CONTRIBUTING.md](CONTRIBUTING.md), which remains the referen
 - Tabs, LF, UTF-8, no trailing whitespace; wrap Javadoc at 90 and code at ~120 characters.
 - Import order, groups separated by a blank line: `java.*`, then `javax.*` + `jakarta.*`, then others, then `org.springframework.*`, then static imports.
 - No wildcard imports. No static imports in production code except constants/enum constants and third-party DSL factory methods; use them in tests (e.g. `assertThat`).
-- Every source file: Apache 2.0 license header (`Copyright 2023-present the original author or authors.`, copy from an existing file), package, imports, exactly one top-level class.
+- Every source file: the dateless license header pointing to `NOTICE` and `LICENSE` (copy from an existing file or `src/checkstyle/checkstyle-header.txt`), package, imports, exactly one top-level class.
 - Add `@since` on new public types and methods (e.g. `@since 2.0.0`).
 - Add or update tests for any code change.
 - In `.adoc` and `.md` files, write one sentence per line.

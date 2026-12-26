@@ -1,20 +1,11 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.vectorstore.redis.cache.semantic.autoconfigure;
+
+import java.time.Duration;
 
 import redis.clients.jedis.DefaultJedisClientConfig;
 import redis.clients.jedis.JedisClientConfig;
@@ -22,6 +13,7 @@ import redis.clients.jedis.RedisClient;
 
 import org.springframework.ai.chat.cache.semantic.SemanticCache;
 import org.springframework.ai.chat.cache.semantic.SemanticCacheAdvisor;
+import org.springframework.ai.chat.cache.semantic.SemanticCacheScopeResolver;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -127,15 +119,29 @@ public class RedisSemanticCacheAutoConfiguration {
 	}
 
 	/**
-	 * Creates the semantic cache advisor for ChatClient integration.
+	 * Creates the semantic cache advisor for ChatClient integration. Only created when
+	 * the application defines a {@link SemanticCacheScopeResolver}, since the scope that
+	 * isolates cached responses can only be decided by the application.
 	 * @param semanticCache the semantic cache
+	 * @param scopeResolver the resolver of the scope that isolates cached responses
+	 * @param properties the semantic cache properties
 	 * @return the semantic cache advisor
 	 */
 	@Bean
 	@ConditionalOnMissingBean
-	@ConditionalOnBean(SemanticCache.class)
-	public SemanticCacheAdvisor semanticCacheAdvisor(final SemanticCache semanticCache) {
-		return new SemanticCacheAdvisor(semanticCache);
+	@ConditionalOnBean({ SemanticCache.class, SemanticCacheScopeResolver.class })
+	public SemanticCacheAdvisor semanticCacheAdvisor(final SemanticCache semanticCache,
+			final SemanticCacheScopeResolver scopeResolver, final RedisSemanticCacheProperties properties) {
+		SemanticCacheAdvisor.Builder builder = SemanticCacheAdvisor.builder()
+			.cache(semanticCache)
+			.scopeResolver(scopeResolver);
+
+		Duration ttl = properties.getTtl();
+		if (ttl != null) {
+			builder.ttl(ttl);
+		}
+
+		return builder.build();
 	}
 
 }

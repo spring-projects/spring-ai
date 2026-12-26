@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.bedrock.converse.api;
@@ -40,8 +29,10 @@ import software.amazon.awssdk.services.bedrockruntime.model.ContentBlockStopEven
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamMetadataEvent;
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamRequest;
 import software.amazon.awssdk.services.bedrockruntime.model.ConverseStreamResponseHandler;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailTraceAssessment;
 import software.amazon.awssdk.services.bedrockruntime.model.MessageStopEvent;
 import software.amazon.awssdk.services.bedrockruntime.model.ReasoningContentBlockDelta;
+import software.amazon.awssdk.services.bedrockruntime.model.StopReason;
 import software.amazon.awssdk.services.bedrockruntime.model.TokenUsage;
 
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -69,9 +60,11 @@ import org.springframework.util.Assert;
  * the response in block order. Text and reasoning text deltas are partial parts. The
  * signature that closes a reasoning block is buffered and emitted once its block stops,
  * as a partial {@link ReasoningPart} with an empty text and the payload; redacted
- * reasoning is buffered too and emitted as one complete part. Tool use input is buffered
- * until the end of the response, and the final chunk carries the complete tool calls, any
- * reasoning whose block never stopped, and an empty text.
+ * reasoning is buffered too and emitted as one complete part. A tool use is announced
+ * when its block starts, and each of its input deltas follows, as partial
+ * {@link ToolCallPart}s that are not tool calls yet. The input is also buffered until the
+ * end of the response, and the final chunk carries the complete tool calls, any reasoning
+ * whose block never stopped, and an empty text.
  *
  * @author Jared Rufer
  * @author Dimitar Proynov
@@ -136,9 +129,11 @@ public class ConverseChatResponseStream implements ConverseStreamResponseHandler
 	@Override
 	public void visitContentBlockStart(ContentBlockStartEvent event) {
 		if (ContentBlockStart.Type.TOOL_USE.equals(event.start().type())) {
-			this.toolUseMap.put(event.contentBlockIndex(),
-					new StreamingToolCallBuilder().id(event.start().toolUse().toolUseId())
-						.name(event.start().toolUse().name()));
+			StreamingToolCallBuilder toolCallBuilder = new StreamingToolCallBuilder()
+				.id(event.start().toolUse().toolUseId())
+				.name(event.start().toolUse().name());
+			this.toolUseMap.put(event.contentBlockIndex(), toolCallBuilder);
+			this.emitToolCallDelta(event.contentBlockIndex(), toolCallBuilder, "");
 		}
 	}
 
@@ -147,7 +142,11 @@ public class ConverseChatResponseStream implements ConverseStreamResponseHandler
 		StreamingToolCallBuilder toolCallBuilder = this.toolUseMap.get(event.contentBlockIndex());
 
 		if (toolCallBuilder != null) {
-			toolCallBuilder.delta(event.delta().toolUse().input());
+			String input = event.delta().toolUse().input();
+			toolCallBuilder.delta(input);
+			if (input != null) {
+				this.emitToolCallDelta(event.contentBlockIndex(), toolCallBuilder, input);
+			}
 		}
 		else if (ContentBlockDelta.Type.TEXT.equals(event.delta().type())) {
 			this.emitPart(StreamingParts.partial(TextPart.of(event.delta().text()), event.contentBlockIndex()));
@@ -198,13 +197,19 @@ public class ConverseChatResponseStream implements ConverseStreamResponseHandler
 
 	@Override
 	public void visitMetadata(ConverseStreamMetadataEvent event) {
-		this.promptTokens.addAndGet(event.usage().inputTokens());
+		Integer cacheRead = event.usage().cacheReadInputTokens();
+		Integer cacheWrite = event.usage().cacheWriteInputTokens();
+		this.promptTokens.addAndGet(event.usage().inputTokens() + (cacheRead != null ? cacheRead : 0)
+				+ (cacheWrite != null ? cacheWrite : 0));
 		this.generationTokens.addAndGet(event.usage().outputTokens());
 		this.totalTokens.addAndGet(event.usage().totalTokens());
 		this.mergeNativeTokenUsage(event.usage());
 
+		String stopReason = this.stopReason.get();
 		ChatGenerationMetadata generationMetadata = ChatGenerationMetadata.builder()
-			.finishReason(this.stopReason.get())
+			.finishReason(stopReason)
+			.finishReasonCategory(ConverseApiUtils
+				.finishReasonCategory((stopReason != null) ? StopReason.fromValue(stopReason) : null))
 			.build();
 
 		// Any signature or redacted reasoning whose block never stopped, and the complete
@@ -232,7 +237,9 @@ public class ConverseChatResponseStream implements ConverseStreamResponseHandler
 		// before the tool calls.
 		parts.add(TextPart.of(""));
 
-		this.emitChatResponse(new Generation(AssistantMessage.builder().parts(parts).build(), generationMetadata));
+		GuardrailTraceAssessment guardrailTrace = (event.trace() != null) ? event.trace().guardrail() : null;
+		this.emitChatResponse(new Generation(AssistantMessage.builder().parts(parts).build(), generationMetadata),
+				guardrailTrace);
 	}
 
 	/**
@@ -250,6 +257,17 @@ public class ConverseChatResponseStream implements ConverseStreamResponseHandler
 				new OpaquePayload(ConverseApiUtils.BEDROCK_PROVIDER, ConverseApiUtils.PAYLOAD_REDACTED_CONTENT,
 						Base64.getEncoder().encodeToString(redactedContent.toByteArray())),
 				BEDROCK_ATTRIBUTES);
+	}
+
+	/**
+	 * Emits a tool-call argument delta, carrying the id and name of the call, as a
+	 * partial {@link ToolCallPart}, see {@link StreamingParts}.
+	 */
+	private void emitToolCallDelta(int index, StreamingToolCallBuilder toolCallBuilder, String argumentsDelta) {
+		AssistantMessage.ToolCall delta = toolCallBuilder.argumentsDelta(argumentsDelta);
+		if (delta != null) {
+			this.emitPart(StreamingParts.partial(ToolCallPart.of(delta), index));
+		}
 	}
 
 	private void emitPart(MessagePart part) {
@@ -284,9 +302,16 @@ public class ConverseChatResponseStream implements ConverseStreamResponseHandler
 	}
 
 	private void emitChatResponse(Generation generation) {
+		this.emitChatResponse(generation, null);
+	}
+
+	private void emitChatResponse(Generation generation, @Nullable GuardrailTraceAssessment guardrailTrace) {
 		var metadataBuilder = ChatResponseMetadata.builder();
 		metadataBuilder.id(this.requestIdRef.get());
 		metadataBuilder.usage(this.getCurrentUsage());
+		if (guardrailTrace != null) {
+			metadataBuilder.keyValue(ConverseApiUtils.GUARDRAIL_TRACE_METADATA_KEY, guardrailTrace);
+		}
 
 		ChatResponse chatResponse = new ChatResponse(generation == null ? List.of() : List.of(generation),
 				metadataBuilder.build());

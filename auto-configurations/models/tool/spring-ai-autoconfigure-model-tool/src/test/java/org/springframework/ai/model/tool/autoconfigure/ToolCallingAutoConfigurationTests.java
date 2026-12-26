@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.model.tool.autoconfigure;
@@ -19,9 +8,13 @@ package org.springframework.ai.model.tool.autoconfigure;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import io.micrometer.observation.ObservationRegistry;
+import io.modelcontextprotocol.modern.McpSchema.Implementation;
+import io.modelcontextprotocol.modern.client.McpClient;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Flux;
 
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -31,6 +24,11 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.mcp.AsyncMcpToolCallbackProvider;
 import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
+import org.springframework.ai.mcp.modern.client.AsyncModernMcpConnection;
+import org.springframework.ai.mcp.modern.client.AsyncModernMcpToolCallbackProvider;
+import org.springframework.ai.mcp.modern.client.McpModernConnectionInfo;
+import org.springframework.ai.mcp.modern.client.SyncModernMcpConnection;
+import org.springframework.ai.mcp.modern.client.SyncModernMcpToolCallbackProvider;
 import org.springframework.ai.model.tool.DefaultToolCallingManager;
 import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
@@ -248,6 +246,20 @@ class ToolCallingAutoConfigurationTests {
 
 				verify(syncMcpToolCallbackProvider, never()).getToolCallbacks();
 				verify(asyncMcpToolCallbackProvider, never()).getToolCallbacks();
+			});
+	}
+
+	@Test
+	void toolCallbackResolverDoesNotUseTheModernMcpToolCallbackProvider() {
+		new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(ToolCallingAutoConfiguration.class))
+			.withUserConfiguration(Config.class, ModernMcpConfig.class)
+			.run(context -> {
+				var toolCallbackResolver = context.getBean(ToolCallbackResolver.class);
+				assertThat(toolCallbackResolver.resolve("getForecast")).isNotNull();
+
+				// The providers, synchronous and asynchronous, create a client each time
+				// they list their tools.
+				assertThat(context.getBean(ModernMcpConfig.class).clientsCreated).hasValue(0);
 			});
 	}
 
@@ -843,6 +855,37 @@ class ToolCallingAutoConfigurationTests {
 			AsyncMcpToolCallbackProvider provider = mock(AsyncMcpToolCallbackProvider.class);
 			when(provider.getToolCallbacks()).thenReturn(new ToolCallback[0]);
 			return provider;
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class ModernMcpConfig {
+
+		final AtomicInteger clientsCreated = new AtomicInteger();
+
+		@Bean
+		SyncModernMcpToolCallbackProvider modernMcpToolCallbackProvider() {
+			McpModernConnectionInfo info = new McpModernConnectionInfo("tickets",
+					Implementation.builder("test-client", "1").build());
+			return SyncModernMcpToolCallbackProvider.builder()
+				.connection(SyncModernMcpConnection.perRequest(info, () -> {
+					this.clientsCreated.incrementAndGet();
+					return McpClient.sync(request -> Flux.empty()).build();
+				}))
+				.build();
+		}
+
+		@Bean
+		AsyncModernMcpToolCallbackProvider asyncModernMcpToolCallbackProvider() {
+			McpModernConnectionInfo info = new McpModernConnectionInfo("billing",
+					Implementation.builder("test-client", "1").build());
+			return AsyncModernMcpToolCallbackProvider.builder()
+				.connection(AsyncModernMcpConnection.perRequest(info, () -> {
+					this.clientsCreated.incrementAndGet();
+					return McpClient.async(request -> Flux.empty()).build();
+				}))
+				.build();
 		}
 
 	}

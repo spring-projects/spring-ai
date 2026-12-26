@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.vectorstore.neo4j.autoconfigure;
@@ -21,6 +10,7 @@ import java.util.Map;
 
 import io.micrometer.observation.tck.TestObservationRegistry;
 import org.junit.jupiter.api.Test;
+import org.neo4j.driver.Driver;
 import org.testcontainers.containers.Neo4jContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -112,6 +102,31 @@ public class Neo4jVectorStoreAutoConfigurationIT {
 
 				results = vectorStore.similaritySearch(SearchRequest.builder().query("Spring").topK(1).build());
 				assertThat(results).isEmpty();
+			});
+	}
+
+	@Test
+	void sizeIsTakenFromTheEmbeddingModelWhenNotConfigured() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.vectorstore.neo4j.label=ModelSizedDocument",
+					"spring.ai.vectorstore.neo4j.constraint-name=ModelSizedDocument_unique_idx",
+					"spring.ai.vectorstore.neo4j.index-name=modelSizedIndex")
+			.run(context -> {
+				assertThat(context.getBean(Neo4jVectorStoreProperties.class).getEmbeddingDimension()).isNull();
+
+				// The index is created with the size of the model (384 for the
+				// transformers model)
+				var dimensions = context.getBean(Driver.class)
+					.executableQuery("""
+							SHOW VECTOR INDEXES YIELD name, options WHERE name = 'modelSizedIndex'
+							RETURN options['indexConfig']['vector.dimensions'] AS dimensions""")
+					.execute()
+					.records()
+					.get(0)
+					.get("dimensions")
+					.asInt();
+				assertThat(dimensions).isEqualTo(context.getBean(EmbeddingModel.class).dimensions());
+				assertThat(dimensions).isEqualTo(384);
 			});
 	}
 

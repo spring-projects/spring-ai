@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.audio.transcription.observation;
@@ -31,7 +20,7 @@ import org.springframework.ai.audio.transcription.AudioTranscriptionOptions;
 import org.springframework.ai.audio.transcription.AudioTranscriptionPrompt;
 import org.springframework.ai.audio.transcription.AudioTranscriptionResponse;
 import org.springframework.ai.audio.transcription.AudioTranscriptionResponseMetadata;
-import org.springframework.ai.audio.transcription.observation.AudioTranscriptionModelObservationDocumentation.LowCardinalityKeyNames;
+import org.springframework.ai.audio.transcription.observation.TranscriptionModelObservationDocumentation.LowCardinalityKeyNames;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.observation.conventions.AiObservationMetricAttributes;
 import org.springframework.ai.observation.conventions.AiObservationMetricNames;
@@ -64,7 +53,7 @@ class TranscriptionModelMeterObservationHandlerTests {
 	void shouldCreateAllMetersDuringAnObservation() {
 		var observationContext = generateObservationContext();
 		var observation = Observation
-			.createNotStarted(new DefaultAudioTranscriptionModelObservationConvention(), () -> observationContext,
+			.createNotStarted(new DefaultTranscriptionModelObservationConvention(), () -> observationContext,
 					this.observationRegistry)
 			.start();
 
@@ -95,7 +84,7 @@ class TranscriptionModelMeterObservationHandlerTests {
 	void shouldNotCreateMetersWhenResponseIsNull() {
 		var observationContext = generateObservationContext();
 		var observation = Observation
-			.createNotStarted(new DefaultAudioTranscriptionModelObservationConvention(), () -> observationContext,
+			.createNotStarted(new DefaultTranscriptionModelObservationConvention(), () -> observationContext,
 					this.observationRegistry)
 			.start();
 
@@ -105,9 +94,9 @@ class TranscriptionModelMeterObservationHandlerTests {
 		assertThat(this.meterRegistry.find(AiObservationMetricNames.OPERATION_DURATION.value()).meters()).isEmpty();
 	}
 
-	private AudioTranscriptionModelObservationContext generateObservationContext() {
-		return AudioTranscriptionModelObservationContext.builder()
-			.transcriptionPrompt(generateTranscriptionPrompt(new TestOptions("gemini-2.5-flash-tts")))
+	private TranscriptionModelObservationContext generateObservationContext() {
+		return TranscriptionModelObservationContext.builder()
+			.prompt(generateTranscriptionPrompt(new TestOptions("gemini-2.5-flash-tts")))
 			.provider("superprovider")
 			.build();
 	}

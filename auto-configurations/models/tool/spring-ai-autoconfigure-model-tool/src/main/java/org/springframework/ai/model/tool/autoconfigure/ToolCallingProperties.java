@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.model.tool.autoconfigure;
@@ -24,6 +13,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.model.tool.DefaultToolCallingManager;
+import org.springframework.ai.model.tool.ToolCallConfirmationPolicy;
 import org.springframework.ai.model.tool.ToolCallLimitBehavior;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -45,6 +35,8 @@ public class ToolCallingProperties {
 
 	private final Limits limits = new Limits();
 
+	private final Confirmation confirmation = new Confirmation();
+
 	public Observations getObservations() {
 		return this.observations;
 	}
@@ -55,6 +47,10 @@ public class ToolCallingProperties {
 
 	public Resolution getResolution() {
 		return this.resolution;
+	}
+
+	public Confirmation getConfirmation() {
+		return this.confirmation;
 	}
 
 	/**
@@ -199,6 +195,50 @@ public class ToolCallingProperties {
 				this.enabled = enabled;
 			}
 
+		}
+
+	}
+
+	/**
+	 * Which tool calls need a person's confirmation before they run. The tool-calling
+	 * loop pauses on such a call; see
+	 * {@link org.springframework.ai.model.tool.ToolCallDecisions}. Every
+	 * {@link ToolCallConfirmationPolicy} bean adds to these settings: a call needs
+	 * confirmation when any of them says so.
+	 *
+	 * @since 2.1.0
+	 */
+	public static class Confirmation {
+
+		/**
+		 * Whether calls of tools marked {@code requiresConfirmation} need a person's
+		 * confirmation. Disable only where nobody can confirm, such as tests or batch
+		 * jobs: those tools then run as soon as the model calls them. The tools listed in
+		 * {@code tools} and the {@code ToolCallConfirmationPolicy} beans still apply.
+		 */
+		private boolean enabled = true;
+
+		/**
+		 * Names of tools whose calls need a person's confirmation, whatever their
+		 * metadata says. Use it for tools you cannot annotate, such as MCP tools, with
+		 * the names the model sees (including any prefix).
+		 */
+		private List<String> tools = new ArrayList<>();
+
+		public boolean isEnabled() {
+			return this.enabled;
+		}
+
+		public void setEnabled(boolean enabled) {
+			this.enabled = enabled;
+		}
+
+		public List<String> getTools() {
+			return this.tools;
+		}
+
+		public void setTools(List<String> tools) {
+			this.tools = tools;
 		}
 
 	}

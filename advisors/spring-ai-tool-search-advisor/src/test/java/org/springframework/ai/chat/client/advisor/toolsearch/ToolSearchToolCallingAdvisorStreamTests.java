@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.chat.client.advisor.toolsearch;
@@ -34,9 +23,9 @@ import reactor.core.publisher.Flux;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.DefaultAroundAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.MemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -133,7 +122,7 @@ class ToolSearchToolCallingAdvisorStreamTests {
 				List.of(new SystemMessage("System message"), new UserMessage("test"), toolResponseMessage),
 				new TestToolCallingChatOptions());
 		Map<String, Object> extractContext = new ConcurrentHashMap<>();
-		extractContext.put(ChatMemory.CONVERSATION_ID, "test-session-id");
+		extractContext.put(MemoryAdvisor.CONVERSATION_ID, "test-session-id");
 		ChatClientRequest request = ChatClientRequest.builder()
 			.prompt(prompt)
 			.build()
@@ -160,7 +149,7 @@ class ToolSearchToolCallingAdvisorStreamTests {
 		when(this.toolCallingManager.resolveToolDefinitions(any())).thenReturn(List.of());
 
 		Map<String, Object> ctx = new ConcurrentHashMap<>();
-		ctx.put(ChatMemory.CONVERSATION_ID, conversationId);
+		ctx.put(MemoryAdvisor.CONVERSATION_ID, conversationId);
 		ChatClientRequest request = createRequest().mutate().context(ctx).build();
 
 		StreamAdvisorChain chain = buildChain(advisor, (req, ch) -> Flux.just(withContext(response(false), req)));
@@ -203,7 +192,7 @@ class ToolSearchToolCallingAdvisorStreamTests {
 
 	private ChatClientRequest createRequest() {
 		Map<String, Object> context = new ConcurrentHashMap<>();
-		context.put(ChatMemory.CONVERSATION_ID, "test-session-id");
+		context.put(MemoryAdvisor.CONVERSATION_ID, "test-session-id");
 		return ChatClientRequest.builder()
 			.prompt(new Prompt(List.of(new SystemMessage("System message"), new UserMessage("test")),
 					new TestToolCallingChatOptions()))

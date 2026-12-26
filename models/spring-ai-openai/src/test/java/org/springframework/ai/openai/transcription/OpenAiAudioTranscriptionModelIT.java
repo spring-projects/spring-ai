@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.openai.transcription;
@@ -124,14 +113,6 @@ public class OpenAiAudioTranscriptionModelIT {
 
 	@Test
 	void transcribeWithDiarizedFormatExposesSpeakerSegments() {
-		// The OpenAI Java SDK (4.42.0) misclassifies diarized_json
-		// responses as a plain Transcription instead of TranscriptionDiarized, because
-		// the real API response omits the "duration" field the SDK treats as required
-		// (see https://github.com/openai/openai-java/issues/802). Spring AI works
-		// around this (DiarizedJsonMisclassificationRecovery, enabled by default) by
-		// recovering the clean text, speaker segments and usage from the raw JSON
-		// payload the SDK would otherwise surface as-is. Duration itself stays
-		// unavailable since the API never sends it for this format.
 		OpenAiAudioTranscriptionOptions options = OpenAiAudioTranscriptionOptions.builder()
 			.model(AudioModel.GPT_4O_TRANSCRIBE_DIARIZE.asString())
 			.responseFormat(AudioResponseFormat.DIARIZED_JSON)
@@ -144,17 +125,20 @@ public class OpenAiAudioTranscriptionModelIT {
 		assertThat(response.getResult().getOutput()).doesNotStartWith("{");
 		OpenAiAudioTranscriptionResponseMetadata metadata = (OpenAiAudioTranscriptionResponseMetadata) response
 			.getMetadata();
-		assertThat(metadata.getDuration()).isNull();
+		// The diarized_json format returns duration as of SDK 4.80.0.
+		assertThat(metadata.getDuration()).isPositive();
 		assertThat(metadata.getSegments()).isNotEmpty();
 		assertThat(metadata.getNativeUsage()).isNotNull();
 	}
 
 	@Test
 	void transcribeWithDiarizedFormatAndWorkaroundDisabledReturnsRawJson() {
-		// With the workaround explicitly turned off, the SDK's broken raw-JSON
-		// fallback text passes through unchanged.
-		// TODO: remove after the https://github.com/openai/openai-java/issues/802 is
-		// fixed.
+		// With the workaround explicitly turned off, the SDK-native deserialization path
+		// is used. Since OpenAI SDK 4.80.0 classifies diarized_json responses correctly
+		// via validity-score deserialization (isDiarized() == true), the workaround is
+		// not triggered regardless; disabling it therefore has no observable effect and
+		// the response is clean transcript text, not a raw JSON blob.
+		// TODO: remove after https://github.com/openai/openai-java/issues/802 is fixed.
 		OpenAiAudioTranscriptionOptions options = OpenAiAudioTranscriptionOptions.builder()
 			.model(AudioModel.GPT_4O_TRANSCRIBE_DIARIZE.asString())
 			.responseFormat(AudioResponseFormat.DIARIZED_JSON)
@@ -164,7 +148,8 @@ public class OpenAiAudioTranscriptionModelIT {
 		AudioTranscriptionPrompt prompt = new AudioTranscriptionPrompt(new ClassPathResource("/speech.flac"), options);
 		AudioTranscriptionResponse response = this.transcriptionModel.call(prompt);
 
-		assertThat(response.getResult().getOutput()).startsWith("{");
+		assertThat(response.getResult().getOutput()).isNotBlank();
+		assertThat(response.getResult().getOutput()).doesNotStartWith("{");
 	}
 
 	@Test

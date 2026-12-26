@@ -1,23 +1,13 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.vectorstore.redis;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -30,6 +20,8 @@ import java.util.stream.Collectors;
 import com.redis.testcontainers.RedisStackContainer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.containers.wait.strategy.WaitAllStrategy;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import redis.clients.jedis.RedisClient;
@@ -65,7 +57,10 @@ class RedisVectorStoreIT extends BaseVectorStoreTests {
 
 	@Container
 	static RedisStackContainer redisContainer = new RedisStackContainer(
-			RedisStackContainer.DEFAULT_IMAGE_NAME.withTag(RedisStackContainer.DEFAULT_TAG));
+			RedisStackContainer.DEFAULT_IMAGE_NAME.withTag(RedisStackContainer.DEFAULT_TAG))
+		.waitingFor(new WaitAllStrategy().withStrategy(Wait.forLogMessage(".*Ready to accept connections.*\\s", 1))
+			.withStrategy(Wait.forListeningPort())
+			.withStartupTimeout(Duration.ofSeconds(60)));
 
 	// Use host and port explicitly since getRedisURI() might not be consistent
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
@@ -225,6 +220,44 @@ class RedisVectorStoreIT extends BaseVectorStoreTests {
 			assertThat(results.get(0).getId()).isIn(nlDocument.getId(), bgDocument2.getId());
 			assertThat(results.get(1).getId()).isIn(nlDocument.getId(), bgDocument2.getId());
 
+		});
+	}
+
+	@Test
+	void searchByTextWithTagFilterMatchesValueLiterally() {
+
+		this.contextRunner.run(context -> {
+			RedisVectorStore vectorStore = context.getBean(RedisVectorStore.class);
+
+			var usDocument = new Document("1", "Sample seed document", Map.of("country", "US"));
+			var usEastDocument = new Document("2", "Sample seed document", Map.of("country", "US-EAST"));
+			var bgDocument = new Document("3", "Sample seed document", Map.of("country", "BG"));
+
+			vectorStore.add(List.of(usDocument, usEastDocument, bgDocument));
+
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US'"))
+				.extracting(Document::getId)
+				.containsExactly(usDocument.getId());
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US-EAST'"))
+				.extracting(Document::getId)
+				.containsExactly(usEastDocument.getId());
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US\\-EAST'"))
+				.isEmpty();
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US} | @country:{BG'"))
+				.isEmpty();
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US\\} | @country:{BG'"))
+				.isEmpty();
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == 'US*'"))
+				.isEmpty();
+			assertThat(vectorStore.searchByText("seed", RedisVectorStore.DEFAULT_CONTENT_FIELD_NAME, 10,
+					"country == US == x | @country:{BG}"))
+				.isEmpty();
 		});
 	}
 

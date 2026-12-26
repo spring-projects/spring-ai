@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="background:#FFFFFF" viewBox="0 0 960 300" width="960" height="300" role="img" aria-label="A model in a loop versus a graph">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#34302d"/></marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 17px; fill: #34302d; }
+    .t { font-size: 19px; font-weight: 600; }
+    .m { font-size: 14.5px; fill: #6a6a6a; }
+    .n { fill: #f1f8ec; stroke: #6db33f; stroke-width: 2; }
+    .x { fill: #fdf2e3; stroke: #e0903a; stroke-width: 2; }
+    .e { stroke: #34302d; stroke-width: 1.8; fill: none; marker-end: url(#a); }
+    .p { fill: none; stroke: #d0d0d0; stroke-width: 1.5; stroke-dasharray: 5 4; }
+  </style>
+  <rect class="p" x="10" y="10" width="340" height="280" rx="10"/>
+  <rect class="p" x="370" y="10" width="580" height="280" rx="10"/>
+  <text class="t" x="180" y="40" text-anchor="middle">The model in a loop</text>
+  <rect class="n" x="130" y="80" width="100" height="50" rx="8"/>
+  <text x="180" y="110" text-anchor="middle">LLM</text>
+  <rect class="n" x="130" y="190" width="100" height="50" rx="8"/>
+  <text x="180" y="220" text-anchor="middle">Tools</text>
+  <path class="e" d="M170,130 L170,190"/>
+  <path class="e" d="M230,215 C300,215 300,105 230,105"/>
+  <text class="m" x="180" y="272" text-anchor="middle">the model decides every step</text>
+  <text class="t" x="660" y="40" text-anchor="middle">A graph</text>
+  <circle class="n" cx="400" cy="150" r="9"/>
+  <rect class="n" x="425" y="125" width="95" height="50" rx="8"/>
+  <text x="472" y="155" text-anchor="middle">model call</text>
+  <rect class="x" x="555" y="125" width="90" height="50" rx="8"/>
+  <text x="600" y="155" text-anchor="middle">check</text>
+  <rect class="x" x="680" y="125" width="100" height="50" rx="8"/>
+  <text x="730" y="155" text-anchor="middle">approve</text>
+  <circle cx="830" cy="150" r="11" fill="#fff" stroke="#6db33f" stroke-width="2"/><circle cx="830" cy="150" r="6" fill="#6db33f"/>
+  <path class="e" d="M409,150 L425,150"/>
+  <path class="e" d="M520,150 L555,150"/>
+  <path class="e" d="M645,150 L680,150"/>
+  <path class="e" d="M780,150 L817,150"/>
+  <path class="e" d="M600,125 C600,70 472,70 472,125"/>
+  <text class="m" x="536" y="76" text-anchor="middle">retry</text>
+  <text class="m" x="660" y="272" text-anchor="middle">you decide the shape; the model fills in the steps</text>
+</svg>

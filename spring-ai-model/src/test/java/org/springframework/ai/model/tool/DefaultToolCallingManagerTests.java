@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.model.tool;
@@ -31,6 +20,8 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage.ToolResponse;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.messages.part.StreamingParts;
+import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.ToolContext;
@@ -139,6 +130,26 @@ class DefaultToolCallingManagerTests {
 		DefaultToolCallingManager defaultToolExecutor = DefaultToolCallingManager.builder().build();
 		assertThatThrownBy(() -> defaultToolExecutor.executeToolCalls(mock(Prompt.class),
 				ChatResponse.builder().generations(List.of()).build()))
+			.isInstanceOf(IllegalStateException.class)
+			.hasMessage("No tool call requested by the chat model");
+	}
+
+	@Test
+	void whenOnlyStreamedToolCallDeltasInChatResponseThenThrow() {
+		ToolCallback toolCallback = new TestToolCallback("toolA");
+		ToolCallingManager toolCallingManager = DefaultToolCallingManager.builder()
+			.toolCallbackResolver(new StaticToolCallbackResolver(List.of(toolCallback)))
+			.build();
+		Prompt prompt = new Prompt(new UserMessage("Hello"),
+				ToolCallingChatOptions.builder().toolCallbacks(toolCallback).build());
+		ChatResponse chatResponse = ChatResponse.builder()
+			.generations(List.of(new Generation(AssistantMessage.builder()
+				.part(StreamingParts
+					.partial(ToolCallPart.of(new AssistantMessage.ToolCall("toolA", "function", "toolA", "{}")), 0))
+				.build())))
+			.build();
+
+		assertThatThrownBy(() -> toolCallingManager.executeToolCalls(prompt, chatResponse))
 			.isInstanceOf(IllegalStateException.class)
 			.hasMessage("No tool call requested by the chat model");
 	}

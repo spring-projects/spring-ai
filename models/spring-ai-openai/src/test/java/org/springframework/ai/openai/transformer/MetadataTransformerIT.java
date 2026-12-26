@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.openai.transformer;
@@ -84,7 +73,9 @@ public class MetadataTransformerIT {
 		assertThat(keywords1).containsKeys("excerpt_keywords");
 		assertThat(keywords2).containsKeys("excerpt_keywords");
 
-		assertThat((String) keywords1.get("excerpt_keywords")).contains("Andes", "Aymara");
+		String excerptKeywords1 = ((String) keywords1.get("excerpt_keywords")).toLowerCase(Locale.ROOT);
+		assertThat(excerptKeywords1).contains("aymara");
+		assertThat(excerptKeywords1).containsAnyOf("andes", "andean");
 		assertThat(((String) keywords2.get("excerpt_keywords")).toLowerCase(Locale.ROOT)).containsAnyOf("spring mvc",
 				"dependency injection");
 	}

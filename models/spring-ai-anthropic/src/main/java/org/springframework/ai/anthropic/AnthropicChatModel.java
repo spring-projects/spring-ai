@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.anthropic;
@@ -27,6 +16,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.anthropic.client.AnthropicClient;
@@ -34,6 +24,7 @@ import com.anthropic.client.AnthropicClientAsync;
 import com.anthropic.core.JsonValue;
 import com.anthropic.core.ObjectMappers;
 import com.anthropic.core.RequestOptions;
+import com.anthropic.core.http.HttpResponse;
 import com.anthropic.core.http.HttpResponseFor;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.models.messages.Base64ImageSource;
@@ -51,9 +42,11 @@ import com.anthropic.models.messages.DocumentBlockParam;
 import com.anthropic.models.messages.ImageBlockParam;
 import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.MessageCreateParams;
+import com.anthropic.models.messages.MessageDeltaUsage;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import com.anthropic.models.messages.RedactedThinkingBlock;
 import com.anthropic.models.messages.RedactedThinkingBlockParam;
+import com.anthropic.models.messages.StopReason;
 import com.anthropic.models.messages.TextBlock;
 import com.anthropic.models.messages.TextBlockParam;
 import com.anthropic.models.messages.TextCitation;
@@ -82,6 +75,8 @@ import org.jspecify.annotations.Nullable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.anthropic.http.okhttp.AnthropicHttpClientBuilderCustomizer;
 import org.springframework.ai.anthropic.metadata.AnthropicRateLimit;
@@ -104,6 +99,7 @@ import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.metadata.EmptyRateLimit;
 import org.springframework.ai.chat.metadata.EmptyUsage;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.metadata.RateLimit;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -141,10 +137,8 @@ import org.springframework.util.MimeType;
  * metadata, and request parameters), and an {@code okhttp.requests} span per outbound
  * HTTP attempt (with HTTP method, URI, status code, and {@code traceparent} propagation).
  * Optional OkHttp connection-pool gauges are bound to the
- * {@link io.micrometer.core.instrument.MeterRegistry} when supplied. For synchronous
- * calls the HTTP span nests under the chat-model span; for streaming calls the HTTP span
- * fires but is not parented under the chat-model span due to an SDK-internal thread
- * boundary — see {@link #stream(org.springframework.ai.chat.prompt.Prompt)}.
+ * {@link io.micrometer.core.instrument.MeterRegistry} when supplied. For both synchronous
+ * and streaming calls the HTTP span nests under the chat-model span.
  *
  * @author Christian Tzolov
  * @author luocongqiu
@@ -160,6 +154,7 @@ import org.springframework.util.MimeType;
  * @author Jewoo Shin
  * @author Seeun Kim
  * @author guan xu
+ * @author Dimitar Proynov
  * @since 1.0.0
  * @see AnthropicChatOptions
  * @see <a href="https://docs.anthropic.com/en/api/messages">Anthropic Messages API</a>
@@ -226,6 +221,8 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 	private final AnthropicClientAsync anthropicClientAsync;
 
+	private final boolean streamWithAsyncClient;
+
 	private final AnthropicChatOptions options;
 
 	private final ObservationRegistry observationRegistry;
@@ -261,6 +258,7 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		else {
 			this.options = options;
 		}
+		warnOnIgnoredSamplingOptions(this.options);
 
 		// Must precede the AnthropicSetup calls below so the HTTP client gets the user's
 		// registries and dispatcher.
@@ -274,6 +272,8 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 						this.options.getCustomHeaders(), this.observationRegistry, this.meterRegistry,
 						this.dispatcherExecutor, httpClientCustomizers));
 
+		// An async client supplied by the user keeps being used for streaming, as before.
+		this.streamWithAsyncClient = anthropicClientAsync != null;
 		this.anthropicClientAsync = Objects.requireNonNullElseGet(anthropicClientAsync,
 				() -> AnthropicSetup.setupAsyncClient(this.options.getBaseUrl(), this.options.getApiKey(),
 						this.options.getTimeout(), this.options.getMaxRetries(), this.options.getProxy(),
@@ -319,16 +319,6 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 	/**
 	 * Streams the chat completion as a {@link Flux} of {@link ChatResponse} events.
-	 *
-	 * <p>
-	 * <b>Observability note.</b> The outbound HTTP attempt is observed as
-	 * {@code okhttp.requests} with timer + {@code traceparent}, but for streaming calls
-	 * the HTTP span is not parented under the chat-model's
-	 * {@code gen_ai.client.operation} span. The SDK's async path internally schedules the
-	 * HTTP call on {@code ForkJoinPool.commonPool()} before Spring AI's HTTP client runs,
-	 * which drops the calling thread's observation context. Filter by
-	 * {@code okhttp.requests} + host {@code api.anthropic.com} and correlate by trace ID
-	 * or timestamp if you need to join the spans in your tracing UI.
 	 * @param prompt the prompt
 	 * @return a {@link Flux} of streamed {@link ChatResponse} events
 	 */
@@ -386,17 +376,20 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 			// Use the raw streaming response so rate-limit headers (available once at
 			// stream start) can be captured. The SDK exposes this as a blocking
-			// StreamResponse, so events are pulled on a boundedElastic worker.
-			Flux<ChatResponse> chatResponseFlux = Mono
-				.fromFuture(() -> this.anthropicClientAsync.messages()
-					.withRawResponse()
-					.createStreaming(request, requestOptionsFor(prompt)))
+			// StreamResponse, so its events are pulled on a boundedElastic worker.
+			// If the subscriber cancels while the stream is still opening, an error
+			// caused by the cancel is not reported, and a response that arrives
+			// afterwards is closed (see PendingResponse).
+			PendingResponse pendingResponse = new PendingResponse();
+			Flux<ChatResponse> chatResponseFlux = openStream(request, prompt, observation, pendingResponse)
+				.doOnCancel(pendingResponse::cancel)
+				.onErrorResume(e -> pendingResponse.isCancelled(), e -> Mono.empty())
 				.flatMapMany(rawResponse -> {
 					streamingState.setRateLimit(AnthropicRateLimit.from(rawResponse.headers()));
 					StreamResponse<RawMessageStreamEvent> streamResponse = rawResponse.parse();
 					return Flux.fromStream(streamResponse.stream())
-						.doFinally(signal -> streamResponse.close())
-						.subscribeOn(Schedulers.boundedElastic());
+						.subscribeOn(Schedulers.boundedElastic())
+						.doFinally(signal -> streamResponse.close());
 				})
 				.<ChatResponse>handle((event, sink) -> {
 					ChatResponse chatResponse = convertStreamEventToChatResponse(event, previousChatResponse,
@@ -420,6 +413,33 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 	}
 
 	/**
+	 * Opens a streaming request while the chat observation is the current one, so the
+	 * HTTP observation and the {@code traceparent} header it writes become its children.
+	 * This uses the sync client on purpose. The sync client sends the request on the
+	 * calling thread, while the async client hands it to another thread inside the SDK,
+	 * where the current observation is lost. Both return the same blocking
+	 * {@link StreamResponse}, so the async client would add nothing else here.
+	 * <p>
+	 * An async client set on the builder is still used, so existing setups keep working,
+	 * but then the HTTP observation is not a child of the chat observation.
+	 */
+	private Mono<HttpResponseFor<StreamResponse<RawMessageStreamEvent>>> openStream(MessageCreateParams request,
+			Prompt prompt, Observation observation, PendingResponse pendingResponse) {
+		if (this.streamWithAsyncClient) {
+			return Mono.fromFuture(() -> this.anthropicClientAsync.messages()
+				.withRawResponse()
+				.createStreaming(request, requestOptionsFor(prompt)));
+		}
+		return Mono.fromCallable(() -> {
+			try (Observation.Scope ignored = observation.openScope()) {
+				return pendingResponse.opened(this.anthropicClient.messages()
+					.withRawResponse()
+					.createStreaming(request, requestOptionsFor(prompt)));
+			}
+		}).subscribeOn(Schedulers.boundedElastic());
+	}
+
+	/**
 	 * Converts a streaming event to a ChatResponse. Handles message_start, content_block
 	 * events (text and tool_use), and message_delta for final response with usage.
 	 * @param event the raw message stream event
@@ -431,18 +451,19 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 			@Nullable ChatResponse previousChatResponse, StreamingState streamingState) {
 
 		// -- Event: message_start --
-		// Captures message ID, model, and input tokens from the first event.
+		// Captures message ID, model, and input usage from the first event.
 		if (event.messageStart().isPresent()) {
 			var startEvent = event.messageStart().get();
 			var message = startEvent.message();
-			streamingState.setMessageInfo(message.id(), message.model().asString(), message.usage().inputTokens());
+			streamingState.setMessageInfo(message.id(), message.model().asString(), message.usage());
 			return null;
 		}
 
 		// -- Event: content_block_start --
-		// Starts tracking a tool use block, emits redacted thinking as a complete part,
-		// starts tracking any block type not modeled as a part, and accumulates web
-		// search results for the final response metadata.
+		// Starts tracking a tool use block and announces it as a partial tool call part,
+		// emits redacted thinking as a complete part, starts tracking any block type not
+		// modeled as a part, and accumulates web search results for the final response
+		// metadata.
 		if (event.contentBlockStart().isPresent()) {
 			var startEvent = event.contentBlockStart().get();
 			var contentBlock = startEvent.contentBlock();
@@ -450,6 +471,7 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 			if (contentBlock.isToolUse()) {
 				var toolUseBlock = contentBlock.asToolUse();
 				streamingState.startToolUse(index, toolUseBlock.id(), toolUseBlock.name());
+				return toolCallDeltaChunk(streamingState, index, "");
 			}
 			else if (contentBlock.isRedactedThinking()) {
 				RedactedThinkingBlock redactedBlock = contentBlock.asRedactedThinking();
@@ -479,9 +501,9 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		}
 
 		// -- Event: content_block_delta --
-		// Text, thinking and signature deltas are emitted as indexed partial parts; tool
-		// argument deltas are accumulated for the complete call and citations for the
-		// final response metadata.
+		// Text, thinking, signature and tool argument deltas are emitted as indexed
+		// partial parts; tool arguments are also accumulated for the complete call, and
+		// citations for the final response metadata.
 		if (event.contentBlockDelta().isPresent()) {
 			var deltaEvent = event.contentBlockDelta().get();
 			var delta = deltaEvent.delta();
@@ -493,8 +515,9 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 			}
 
 			if (delta.isInputJson()) {
-				streamingState.appendInputJson(index, delta.asInputJson().partialJson());
-				return null;
+				String partialJson = delta.asInputJson().partialJson();
+				streamingState.appendInputJson(index, partialJson);
+				return toolCallDeltaChunk(streamingState, index, partialJson);
 			}
 
 			if (delta.isThinking()) {
@@ -548,7 +571,10 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		// indexed complete parts so the aggregator places them in block order.
 		Optional<ChatResponse> messageDeltaResponse = event.messageDelta().map(deltaEvent -> {
 			String stopReason = deltaEvent.delta().stopReason().map(r -> r.toString()).orElse("");
-			ChatGenerationMetadata metadata = ChatGenerationMetadata.builder().finishReason(stopReason).build();
+			ChatGenerationMetadata metadata = ChatGenerationMetadata.builder()
+				.finishReason(stopReason)
+				.finishReasonCategory(finishReasonCategory(deltaEvent.delta().stopReason()))
+				.build();
 
 			// The final chunk keeps an empty text, as it always had, so a streamed chunk
 			// never reports a null text and chunk texts can be joined as before.
@@ -559,15 +585,16 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 			messageBuilder.part(TextPart.of(""));
 			Generation generation = new Generation(messageBuilder.build(), metadata);
 
-			// Combine input tokens from message_start with output tokens from
-			// message_delta
+			// Usage counts are cumulative. Retain input counts when a delta omits them.
+			streamingState.updateUsage(deltaEvent.usage());
 			long inputTokens = streamingState.getInputTokens();
 			long outputTokens = deltaEvent.usage().outputTokens();
-			Long cacheRead = deltaEvent.usage().cacheReadInputTokens().orElse(null);
-			Long cacheWrite = deltaEvent.usage().cacheCreationInputTokens().orElse(null);
-			Usage usage = new DefaultUsage(Integer.valueOf(Math.toIntExact(inputTokens)),
+			Long cacheRead = streamingState.getCacheReadInputTokens();
+			Long cacheWrite = streamingState.getCacheCreationInputTokens();
+			long promptTokens = promptTokens(inputTokens, cacheRead, cacheWrite);
+			Usage usage = new DefaultUsage(Integer.valueOf(Math.toIntExact(promptTokens)),
 					Integer.valueOf(Math.toIntExact(outputTokens)),
-					Integer.valueOf(Math.toIntExact(inputTokens + outputTokens)), deltaEvent.usage(), cacheRead,
+					Integer.valueOf(Math.toIntExact(promptTokens + outputTokens)), deltaEvent.usage(), cacheRead,
 					cacheWrite);
 
 			Usage accumulatedUsage = previousChatResponse != null
@@ -593,6 +620,18 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		});
 
 		return messageDeltaResponse.orElse(null);
+	}
+
+	/**
+	 * Builds the chunk of a tool-call argument delta, see {@link StreamingParts}, or
+	 * returns {@code null} when the block at the index is not a tool use, such as a
+	 * server tool use whose input also streams as deltas.
+	 */
+	private static @Nullable ChatResponse toolCallDeltaChunk(StreamingState streamingState, int index,
+			String argumentsDelta) {
+		ToolCall delta = streamingState.toolCallDelta(index, argumentsDelta);
+		return (delta != null)
+				? partChunk(streamingState, StreamingParts.partial(ToolCallPart.of(delta), index), Map.of()) : null;
 	}
 
 	/**
@@ -646,8 +685,8 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 				List<ContentBlock> contentBlocks = message.content();
 				if (contentBlocks.isEmpty()) {
-					if (logger.isWarnEnabled()) {
-						logger.warn("No content blocks returned for prompt: " + prompt);
+					if (logger.isDebugEnabled()) {
+						logger.debug("No content blocks returned for prompt: " + prompt);
 					}
 					return new ChatResponse(List.of());
 				}
@@ -680,6 +719,14 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 				: AnthropicChatOptions.builder().build();
 	}
 
+	private static void warnOnIgnoredSamplingOptions(ChatOptions options) {
+		if ((options.getTemperature() != null || options.getTopP() != null || options.getTopK() != null)
+				&& logger.isWarnEnabled()) {
+			logger.warn("Anthropic API 2026-10-21 does not support temperature, topP or topK; ignoring temperature="
+					+ options.getTemperature() + ", topP=" + options.getTopP() + ", topK=" + options.getTopK());
+		}
+	}
+
 	private static RequestOptions requestOptionsFor(Prompt prompt) {
 		// Carry the resolved timeout as per-call RequestOptions; the SDK only honors a
 		// timeout supplied here, so otherwise AnthropicChatOptions#getTimeout() is
@@ -701,6 +748,9 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 		MessageCreateParams.Builder builder = MessageCreateParams.builder();
 
+		if (prompt.getOptions() != null) {
+			warnOnIgnoredSamplingOptions(prompt.getOptions());
+		}
 		AnthropicChatOptions requestOptions = resolveAnthropicOptions(prompt);
 
 		// Set required fields
@@ -847,7 +897,7 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 						}
 					}
 
-					builder.addUserMessageOfBlockParams(contentBlocks);
+					builder.addUserMessageOfContentBlockParams(contentBlocks);
 				}
 				else {
 					String text = message.getText();
@@ -878,7 +928,7 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 						}
 					}
 					else {
-						builder.addAssistantMessageOfBlockParams(blocks);
+						builder.addAssistantMessageOfContentBlockParams(blocks);
 					}
 				}
 			}
@@ -912,20 +962,11 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 				if (toolCacheControl != null) {
 					cacheResolver.useCacheBlock();
 				}
-				builder.addUserMessageOfBlockParams(toolResultBlocks);
+				builder.addUserMessageOfContentBlockParams(toolResultBlocks);
 			}
 		}
 
 		// Set optional parameters
-		if (requestOptions.getTemperature() != null) {
-			builder.temperature(requestOptions.getTemperature());
-		}
-		if (requestOptions.getTopP() != null) {
-			builder.topP(requestOptions.getTopP());
-		}
-		if (requestOptions.getTopK() != null) {
-			builder.topK(requestOptions.getTopK().longValue());
-		}
 		if (requestOptions.getStopSequences() != null && !requestOptions.getStopSequences().isEmpty()) {
 			builder.stopSequences(requestOptions.getStopSequences());
 		}
@@ -1135,7 +1176,10 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 			List<AnthropicWebSearchResult> webSearchAccumulator) {
 
 		String finishReason = message.stopReason().map(r -> r.toString()).orElse("");
-		ChatGenerationMetadata generationMetadata = ChatGenerationMetadata.builder().finishReason(finishReason).build();
+		ChatGenerationMetadata generationMetadata = ChatGenerationMetadata.builder()
+			.finishReason(finishReason)
+			.finishReasonCategory(finishReasonCategory(message.stopReason()))
+			.build();
 
 		List<MessagePart> parts = new ArrayList<>();
 
@@ -1187,6 +1231,24 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 		AssistantMessage assistantMessage = AssistantMessage.builder().parts(parts).build();
 		return List.of(new Generation(assistantMessage, generationMetadata));
+	}
+
+	/**
+	 * Classifies the stop reason of a message.
+	 */
+	static FinishReasonCategory finishReasonCategory(Optional<StopReason> stopReason) {
+		if (stopReason.isEmpty()) {
+			return FinishReasonCategory.UNSPECIFIED;
+		}
+		return switch (stopReason.get().value()) {
+			case END_TURN, STOP_SEQUENCE -> FinishReasonCategory.COMPLETED;
+			case MAX_TOKENS, MODEL_CONTEXT_WINDOW_EXCEEDED -> FinishReasonCategory.TRUNCATED;
+			case TOOL_USE -> FinishReasonCategory.TOOL_CALL;
+			case REFUSAL -> FinishReasonCategory.FILTERED;
+			// A paused turn, a value the SDK does not know, and one that a newer version
+			// of the SDK adds
+			default -> FinishReasonCategory.OTHER;
+		};
 	}
 
 	private static ReasoningPart thinkingReasoningPart(String thinking, String signature) {
@@ -1246,6 +1308,11 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 					logger.debug("Skipping reasoning part from provider "
 							+ (payload != null ? payload.provider() : "none") + " on replay to Anthropic");
 				}
+			}
+			else if (part instanceof ToolCallPart && StreamingParts.isPartial(part)) {
+				// A tool-call argument delta of a stream, not a tool call
+				// (see StreamingParts)
+				continue;
 			}
 			else if (part instanceof ToolCallPart toolCallPart) {
 				ToolCall toolCall = toolCallPart.toolCall();
@@ -1390,9 +1457,25 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		long outputTokens = usage.outputTokens();
 		Long cacheRead = usage.cacheReadInputTokens().orElse(null);
 		Long cacheWrite = usage.cacheCreationInputTokens().orElse(null);
-		return new DefaultUsage(Integer.valueOf(Math.toIntExact(inputTokens)),
+		long promptTokens = promptTokens(inputTokens, cacheRead, cacheWrite);
+		return new DefaultUsage(Integer.valueOf(Math.toIntExact(promptTokens)),
 				Integer.valueOf(Math.toIntExact(outputTokens)),
-				Integer.valueOf(Math.toIntExact(inputTokens + outputTokens)), usage, cacheRead, cacheWrite);
+				Integer.valueOf(Math.toIntExact(promptTokens + outputTokens)), usage, cacheRead, cacheWrite);
+	}
+
+	/**
+	 * Anthropic reports {@code input_tokens} excluding the tokens read from or written to
+	 * the prompt cache, so the total input is the sum of the three.
+	 * @param inputTokens the uncached input tokens
+	 * @param cacheRead the tokens read from the cache, if reported
+	 * @param cacheWrite the tokens written to the cache, if reported
+	 * @return the total input tokens
+	 * @see <a href=
+	 * "https://docs.claude.com/en/docs/build-with-claude/prompt-caching#tracking-cache-performance">Tracking
+	 * cache performance</a>
+	 */
+	private static long promptTokens(long inputTokens, @Nullable Long cacheRead, @Nullable Long cacheWrite) {
+		return inputTokens + (cacheRead != null ? cacheRead : 0L) + (cacheWrite != null ? cacheWrite : 0L);
 	}
 
 	private @Nullable Citation convertTextCitation(TextCitation textCitation) {
@@ -1468,7 +1551,7 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 	 */
 	private static String toJsonString(@Nullable Object nativeValue) {
 		try {
-			var jsonMapper = tools.jackson.databind.json.JsonMapper.builder().build();
+			var jsonMapper = JsonMapper.builder().build();
 			return jsonMapper.writeValueAsString(nativeValue);
 		}
 		catch (Exception e) {
@@ -1484,7 +1567,7 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 	 */
 	private static @Nullable Object parseJson(String json) {
 		try {
-			var jsonMapper = tools.jackson.databind.json.JsonMapper.builder().build();
+			var jsonMapper = JsonMapper.builder().build();
 			return jsonMapper.readValue(json, Object.class);
 		}
 		catch (Exception e) {
@@ -1530,15 +1613,13 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 			@Override
 			public Object visitArray(List<? extends JsonValue> values) {
-				return values.stream().map(v -> convertJsonValueToNative(v)).toList();
+				return values.stream().map(AnthropicChatModel::convertJsonValueToNative).toList();
 			}
 
 			@Override
-			public Object visitObject(java.util.Map<String, ? extends JsonValue> values) {
-				java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
-				for (java.util.Map.Entry<String, ? extends JsonValue> entry : values.entrySet()) {
-					result.put(entry.getKey(), convertJsonValueToNative(entry.getValue()));
-				}
+			public Object visitObject(Map<String, ? extends JsonValue> values) {
+				Map<String, @Nullable Object> result = new LinkedHashMap<>();
+				values.forEach((key, value) -> result.put(key, convertJsonValueToNative(value)));
 				return result;
 			}
 		});
@@ -1557,13 +1638,10 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		ToolUseBlockParam.Input.Builder inputBuilder = ToolUseBlockParam.Input.builder();
 		if (argumentsJson != null && !argumentsJson.isEmpty()) {
 			try {
-				var jsonMapper = tools.jackson.databind.json.JsonMapper.builder().build();
-				java.util.Map<String, Object> arguments = jsonMapper.readValue(argumentsJson,
-						new tools.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {
-						});
-				for (java.util.Map.Entry<String, Object> entry : arguments.entrySet()) {
-					inputBuilder.putAdditionalProperty(entry.getKey(), JsonValue.from(entry.getValue()));
-				}
+				var jsonMapper = JsonMapper.builder().build();
+				Map<String, Object> arguments = jsonMapper.readValue(argumentsJson, new TypeReference<>() {
+				});
+				arguments.forEach((key, value) -> inputBuilder.putAdditionalProperty(key, JsonValue.from(value)));
 			}
 			catch (Exception e) {
 				if (logger.isWarnEnabled()) {
@@ -1582,28 +1660,24 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 	 * <p>
 	 * Conversion: parses the JSON schema to a Map, extracts "properties" (added via
 	 * {@code putAdditionalProperty()}), extracts "required" fields (added via
-	 * {@code addRequired()}), then builds the Tool with name, description, and schema.
+	 * {@code addRequired()}), keeps every other keyword except "$schema", such as the
+	 * "$defs" that "$ref" pointers resolve against, then builds the Tool with name,
+	 * description, and schema.
 	 * @param toolDefinition the tool definition with name, description, and JSON schema
 	 * @return the Anthropic SDK Tool
 	 * @throws RuntimeException if the JSON schema cannot be parsed
 	 */
-	@SuppressWarnings("unchecked")
 	private Tool toAnthropicTool(ToolDefinition toolDefinition) {
 		try {
 			// Parse the JSON schema string into a Map
-			var jsonMapper = tools.jackson.databind.json.JsonMapper.builder().build();
-			java.util.Map<String, Object> schemaMap = jsonMapper.readValue(toolDefinition.inputSchema(),
-					new tools.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {
-					});
+			Map<String, Object> schemaMap = AnthropicJsonSchemaUtils.parse(toolDefinition.inputSchema());
 
 			// Build properties via putAdditionalProperty (SDK requires structured input)
 			Tool.InputSchema.Properties.Builder propertiesBuilder = Tool.InputSchema.Properties.builder();
 			Object propertiesObj = schemaMap.get("properties");
-			if (propertiesObj instanceof java.util.Map) {
-				java.util.Map<String, Object> properties = (java.util.Map<String, Object>) propertiesObj;
-				for (java.util.Map.Entry<String, Object> entry : properties.entrySet()) {
-					propertiesBuilder.putAdditionalProperty(entry.getKey(), JsonValue.from(entry.getValue()));
-				}
+			if (propertiesObj instanceof Map<?, ?> properties) {
+				properties.forEach(
+						(key, value) -> propertiesBuilder.putAdditionalProperty((String) key, JsonValue.from(value)));
 			}
 
 			Tool.InputSchema.Builder inputSchemaBuilder = Tool.InputSchema.builder()
@@ -1611,12 +1685,14 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 			// Add required fields if present
 			Object requiredObj = schemaMap.get("required");
-			if (requiredObj instanceof java.util.List) {
-				java.util.List<String> required = (java.util.List<String>) requiredObj;
-				for (String req : required) {
-					inputSchemaBuilder.addRequired(req);
-				}
+			if (requiredObj instanceof List<?> required) {
+				required.forEach(field -> inputSchemaBuilder.addRequired((String) field));
 			}
+
+			// Keep the remaining keywords, such as the "$defs" that "$ref" pointers in
+			// the properties resolve against
+			inputSchemaBuilder.putAllAdditionalProperties(
+					AnthropicJsonSchemaUtils.toAdditionalProperties(schemaMap, "type", "properties", "required"));
 
 			return Tool.builder()
 				.name(toolDefinition.name())
@@ -1819,6 +1895,40 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 	}
 
 	/**
+	 * Closes the response of a stream that is still being opened if the subscriber
+	 * cancels first. Reactor drops a value that arrives after a cancel, so without this
+	 * nobody would close the response. Whichever of {@link #opened} and {@link #cancel}
+	 * runs second sees the other one and closes the response.
+	 */
+	private static final class PendingResponse {
+
+		private final AtomicBoolean cancelled = new AtomicBoolean();
+
+		private final AtomicReference<@Nullable HttpResponse> response = new AtomicReference<>();
+
+		<T extends HttpResponse> T opened(T response) {
+			this.response.set(response);
+			if (this.cancelled.get()) {
+				response.close();
+			}
+			return response;
+		}
+
+		void cancel() {
+			this.cancelled.set(true);
+			HttpResponse response = this.response.get();
+			if (response != null) {
+				response.close();
+			}
+		}
+
+		boolean isCancelled() {
+			return this.cancelled.get();
+		}
+
+	}
+
+	/**
 	 * Holds state accumulated during streaming: message metadata (ID, model, input
 	 * tokens), in-flight tool use blocks and blocks not modeled as a part keyed by
 	 * content block index, and metadata accumulated for the final response. Text and
@@ -1827,11 +1937,15 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 	 */
 	private static class StreamingState {
 
-		private final AtomicReference<String> messageId = new AtomicReference<>();
+		private final AtomicReference<@Nullable String> messageId = new AtomicReference<>();
 
-		private final AtomicReference<String> model = new AtomicReference<>();
+		private final AtomicReference<@Nullable String> model = new AtomicReference<>();
 
 		private final AtomicReference<Long> inputTokens = new AtomicReference<>(0L);
+
+		private final AtomicReference<@Nullable Long> cacheReadInputTokens = new AtomicReference<>();
+
+		private final AtomicReference<@Nullable Long> cacheCreationInputTokens = new AtomicReference<>();
 
 		// Tool use blocks being streamed, keyed by content block index
 		private final Map<Integer, InFlightToolUse> inFlightToolUses = new LinkedHashMap<>();
@@ -1849,10 +1963,18 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 		private final AtomicReference<RateLimit> rateLimit = new AtomicReference<>(new EmptyRateLimit());
 
-		void setMessageInfo(String id, String modelName, long tokens) {
+		void setMessageInfo(String id, String modelName, com.anthropic.models.messages.Usage usage) {
 			this.messageId.set(id);
 			this.model.set(modelName);
-			this.inputTokens.set(tokens);
+			this.inputTokens.set(usage.inputTokens());
+			this.cacheReadInputTokens.set(usage.cacheReadInputTokens().orElse(null));
+			this.cacheCreationInputTokens.set(usage.cacheCreationInputTokens().orElse(null));
+		}
+
+		void updateUsage(MessageDeltaUsage usage) {
+			usage.inputTokens().ifPresent(this.inputTokens::set);
+			usage.cacheReadInputTokens().ifPresent(this.cacheReadInputTokens::set);
+			usage.cacheCreationInputTokens().ifPresent(this.cacheCreationInputTokens::set);
 		}
 
 		String getMessageId() {
@@ -1865,6 +1987,14 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 		long getInputTokens() {
 			return this.inputTokens.get();
+		}
+
+		@Nullable Long getCacheReadInputTokens() {
+			return this.cacheReadInputTokens.get();
+		}
+
+		@Nullable Long getCacheCreationInputTokens() {
+			return this.cacheCreationInputTokens.get();
 		}
 
 		void setRateLimit(RateLimit rateLimit) {
@@ -1910,6 +2040,22 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 			if (unknownBlock != null) {
 				unknownBlock.input.append(partialJson);
 			}
+		}
+
+		/**
+		 * The argument delta of the tool use block at the given index, carrying the id
+		 * and name of the call.
+		 * @param index the content block index
+		 * @param argumentsDelta the arguments fragment
+		 * @return the delta, or {@code null} if no tool use with an id and a name is
+		 * tracked there, as {@link #finishToolUse(int)} would not complete it
+		 */
+		@Nullable ToolCall toolCallDelta(int index, String argumentsDelta) {
+			InFlightToolUse toolUse = this.inFlightToolUses.get(index);
+			if (toolUse == null || toolUse.id.isEmpty() || toolUse.name.isEmpty()) {
+				return null;
+			}
+			return new ToolCall(toolUse.id, "function", toolUse.name, argumentsDelta);
 		}
 
 		/**
@@ -2034,6 +2180,11 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 		/**
 		 * Sets the asynchronous Anthropic client.
+		 * <p>
+		 * When set, streaming requests are sent with this client, but their HTTP
+		 * observations are then not children of the chat observation, so they don't join
+		 * the caller's trace. Configure only {@link #anthropicClient(AnthropicClient)} to
+		 * keep streaming requests in the caller's trace.
 		 * @param anthropicClientAsync the asynchronous client
 		 * @return this builder
 		 */

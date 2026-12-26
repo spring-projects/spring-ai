@@ -1,21 +1,11 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.chat.memory.repository.redis;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -23,6 +13,8 @@ import java.util.UUID;
 
 import com.redis.testcontainers.RedisContainer;
 import org.junit.jupiter.api.Test;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.containers.wait.strategy.WaitAllStrategy;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import redis.clients.jedis.RedisClient;
@@ -46,10 +38,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Soby Chacko
  */
 @Testcontainers
+@SuppressWarnings("removal")
 class RedisChatMemoryAdvancedQueryIT {
 
 	@Container
-	static RedisContainer redisContainer = new RedisContainer("redis/redis-stack:latest");
+	static RedisContainer redisContainer = new RedisContainer("redis/redis-stack:latest")
+		.waitingFor(new WaitAllStrategy().withStrategy(Wait.forLogMessage(".*Ready to accept connections.*\\s", 1))
+			.withStrategy(Wait.forListeningPort())
+			.withStartupTimeout(Duration.ofSeconds(60)));
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
 		.withUserConfiguration(TestApplication.class);
@@ -438,6 +434,103 @@ class RedisChatMemoryAdvancedQueryIT {
 			// Clean up
 			chatMemory.clear(conversationA);
 			chatMemory.clear(conversationB);
+		});
+	}
+
+	@Test
+	void shouldNeutralizeContentInjectionInFindByContent() {
+		this.contextRunner.run(context -> {
+			RedisChatMemoryRepository chatMemory = context.getBean(RedisChatMemoryRepository.class);
+
+			// Clear any existing test data
+			chatMemory.findConversationIds().forEach(chatMemory::clear);
+
+			String conversationA = "content-injection-a";
+			String conversationB = "content-injection-b";
+
+			chatMemory.add(conversationA, new UserMessage("apple"));
+			chatMemory.add(conversationB, new UserMessage("banana"));
+
+			// Give Redis time to index the documents
+			Thread.sleep(100);
+
+			// Sanity: a legitimate content pattern matches only its own message
+			assertThat(chatMemory.findByContent("apple", 10)).hasSize(1);
+
+			// A crafted pattern that, unescaped, closes the "@content:(...)" clause and
+			// unions a match-everything tag clause: @content:*) | (@conversation_id:{*}
+			// Expect: pattern treated as a literal content search, matching nothing
+			List<AdvancedRedisChatMemoryRepository.MessageWithConversation> injected = chatMemory
+				.findByContent("*) | (@conversation_id:{*}", 10);
+
+			assertThat(injected).isEmpty();
+
+			// Clean up
+			chatMemory.clear(conversationA);
+			chatMemory.clear(conversationB);
+		});
+	}
+
+	@Test
+	void shouldNeutralizeNegationAndFuzzyOperatorsInFindByContent() {
+		this.contextRunner.run(context -> {
+			RedisChatMemoryRepository chatMemory = context.getBean(RedisChatMemoryRepository.class);
+
+			// Clear any existing test data
+			chatMemory.findConversationIds().forEach(chatMemory::clear);
+
+			String conversationA = "operator-injection-a";
+			String conversationB = "operator-injection-b";
+
+			chatMemory.add(conversationA, new UserMessage("weather today"));
+			chatMemory.add(conversationA, new UserMessage("weather tomorrow"));
+			chatMemory.add(conversationB, new UserMessage("secret banana"));
+
+			// Give Redis time to index the documents
+			Thread.sleep(100);
+
+			// Sanity: a legitimate content pattern matches only its own messages
+			assertThat(chatMemory.findByContent("weather", 10)).hasSize(2);
+
+			// Unescaped, "-zzz" is a negation matching every document, "-weather" selects
+			// exactly the documents NOT containing "weather" (other conversations), and
+			// "~zzz" is an optional term matching everything. All must be treated as
+			// literals, matching nothing.
+			for (String pattern : List.of("-zzz", "-weather", "~zzz", "~weather")) {
+				assertThat(chatMemory.findByContent(pattern, 10)).as("pattern: %s", pattern).isEmpty();
+			}
+
+			// Clean up
+			chatMemory.clear(conversationA);
+			chatMemory.clear(conversationB);
+		});
+	}
+
+	@Test
+	void shouldNotFailOnLoneWildcardOrParameterInFindByContent() {
+		this.contextRunner.run(context -> {
+			RedisChatMemoryRepository chatMemory = context.getBean(RedisChatMemoryRepository.class);
+
+			// Clear any existing test data
+			chatMemory.findConversationIds().forEach(chatMemory::clear);
+
+			String conversationId = "syntax-error-test";
+			chatMemory.add(conversationId, new UserMessage("apple"));
+
+			// Give Redis time to index the documents
+			Thread.sleep(100);
+
+			// Unescaped, these produce a RediSearch syntax error instead of an empty
+			// result
+			for (String pattern : List.of("*", "**", "$x")) {
+				assertThat(chatMemory.findByContent(pattern, 10)).as("pattern: %s", pattern).isEmpty();
+			}
+
+			// Legitimate wildcard usage must keep working
+			assertThat(chatMemory.findByContent("app*", 10)).hasSize(1);
+
+			// Clean up
+			chatMemory.clear(conversationId);
 		});
 	}
 

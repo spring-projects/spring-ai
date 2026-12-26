@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.ollama;
@@ -20,6 +9,7 @@ import java.util.List;
 
 import io.micrometer.observation.tck.TestObservationRegistry;
 import io.micrometer.observation.tck.TestObservationRegistryAssert;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.embedding.EmbeddingRequest;
@@ -44,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Integration tests for observation instrumentation in {@link OllamaEmbeddingModel}.
  *
  * @author Thomas Vitale
+ * @author Arianna Comi
  */
 @SpringBootTest(classes = OllamaEmbeddingModelObservationIT.Config.class)
 public class OllamaEmbeddingModelObservationIT extends BaseOllamaIT {
@@ -55,6 +46,11 @@ public class OllamaEmbeddingModelObservationIT extends BaseOllamaIT {
 
 	@Autowired
 	OllamaEmbeddingModel embeddingModel;
+
+	@BeforeEach
+	void clearObservationRegistry() {
+		this.observationRegistry.clear();
+	}
 
 	@Test
 	void observationForEmbeddingOperation() {
@@ -88,6 +84,23 @@ public class OllamaEmbeddingModelObservationIT extends BaseOllamaIT {
 			.hasBeenStopped();
 	}
 
+	@Test
+	void observationUsesModelFromDefaultOptions() {
+
+		EmbeddingRequest request = new EmbeddingRequest(List.of("Here comes the sun"), null);
+
+		EmbeddingResponse response = this.embeddingModel.call(request);
+
+		assertThat(response.getResults()).isNotEmpty();
+
+		TestObservationRegistryAssert.assertThat(this.observationRegistry)
+			.hasObservationWithNameEqualTo(DefaultEmbeddingModelObservationConvention.DEFAULT_NAME)
+			.that()
+			.hasLowCardinalityKeyValue(LowCardinalityKeyNames.REQUEST_MODEL.asString(), MODEL)
+			.hasBeenStarted()
+			.hasBeenStopped();
+	}
+
 	@SpringBootConfiguration
 	static class Config {
 
@@ -104,7 +117,11 @@ public class OllamaEmbeddingModelObservationIT extends BaseOllamaIT {
 		@Bean
 		public OllamaEmbeddingModel ollamaEmbeddingModel(OllamaApi ollamaApi,
 				TestObservationRegistry observationRegistry) {
-			return OllamaEmbeddingModel.builder().ollamaApi(ollamaApi).observationRegistry(observationRegistry).build();
+			return OllamaEmbeddingModel.builder()
+				.ollamaApi(ollamaApi)
+				.options(OllamaEmbeddingOptions.builder().model(MODEL).build())
+				.observationRegistry(observationRegistry)
+				.build();
 		}
 
 	}

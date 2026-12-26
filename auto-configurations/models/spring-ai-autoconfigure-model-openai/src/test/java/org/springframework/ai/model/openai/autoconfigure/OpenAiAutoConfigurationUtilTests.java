@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.model.openai.autoconfigure;
@@ -30,8 +19,79 @@ import static org.assertj.core.api.Assertions.assertThat;
  * key.
  *
  * @author Ilayaperumal Gopinathan
+ * @author Thomas Vitale
  */
 public class OpenAiAutoConfigurationUtilTests {
+
+	@Test
+	void connectionDetailsUsedWhenModelBaseUrlAndApiKeyAreNotSet() {
+		var common = properties("common-key");
+		common.setBaseUrl("http://common");
+		var details = details("http://details:1234/v1", "details-key");
+
+		var resolved = OpenAiAutoConfigurationUtil.resolveCommonProperties(details, common, properties(null));
+
+		assertThat(resolved.getBaseUrl()).isEqualTo("http://details:1234/v1");
+		assertThat(resolved.getApiKey()).isEqualTo("details-key");
+	}
+
+	@Test
+	void modelBaseUrlAndApiKeyTakePrecedenceOverConnectionDetails() {
+		var model = properties("model-key");
+		model.setBaseUrl("http://model");
+		var details = details("http://details:1234/v1", "details-key");
+
+		var resolved = OpenAiAutoConfigurationUtil.resolveCommonProperties(details, properties(null), model);
+
+		assertThat(resolved.getBaseUrl()).isEqualTo("http://model");
+		assertThat(resolved.getApiKey()).isEqualTo("model-key");
+	}
+
+	@Test
+	void emptyModelApiKeyIsPreservedOverConnectionDetailsApiKey() {
+		var details = details("http://details:1234/v1", "details-key");
+
+		var resolved = OpenAiAutoConfigurationUtil.resolveCommonProperties(details, properties(null), properties(""));
+
+		assertThat(resolved.getApiKey()).as("empty model apiKey must be preserved as the no-auth signal").isEmpty();
+	}
+
+	@Test
+	void emptyConnectionDetailsApiKeyFlowsThroughWhenModelApiKeyIsNull() {
+		var details = details("http://details:1234/v1", "");
+
+		var resolved = OpenAiAutoConfigurationUtil.resolveCommonProperties(details, properties("common-key"),
+				properties(null));
+
+		assertThat(resolved.getApiKey()).isEmpty();
+	}
+
+	@Test
+	void twoArgumentOverloadIsBackedByCommonProperties() {
+		var common = properties("common-key");
+		common.setBaseUrl("http://common");
+
+		var resolved = OpenAiAutoConfigurationUtil.resolveCommonProperties(common, properties(null));
+
+		assertThat(resolved.getBaseUrl()).isEqualTo("http://common");
+		assertThat(resolved.getApiKey()).isEqualTo("common-key");
+	}
+
+	private static OpenAiConnectionDetails details(String baseUrl, String apiKey) {
+		return new OpenAiConnectionDetails() {
+
+			@Override
+			public String getBaseUrl() {
+				return baseUrl;
+			}
+
+			@Override
+			public String getApiKey() {
+				return apiKey;
+			}
+
+		};
+	}
 
 	@Test
 	void modelTimeoutTakesPrecedenceOverCommonTimeout() {

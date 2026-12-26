@@ -5,7 +5,7 @@
 
 	<groupId>org.springframework.ai</groupId>
 	<artifactId>spring-ai-parent</artifactId>
-	<version>2.1.0-SNAPSHOT</version>
+	<version>2.1.2-SNAPSHOT</version>
 
 	<packaging>pom</packaging>
 	<url>https://github.com/spring-projects/spring-ai</url>
@@ -22,6 +22,8 @@
 		<module>spring-ai-model</module>
 		<module>spring-ai-rag</module>
 		<module>spring-ai-retry</module>
+		<module>spring-ai-session</module>
+		<module>session-repositories/spring-ai-session-jdbc</module>
 		<module>spring-ai-spring-boot-docker-compose</module>
 		<module>spring-ai-spring-boot-testcontainers</module>
 		<module>spring-ai-template-st</module>
@@ -29,6 +31,7 @@
 		<module>spring-ai-tool-search-tool</module>
 		<module>spring-ai-vector-store</module>
 
+		<module>advisors/spring-ai-session-advisor</module>
 		<module>advisors/spring-ai-tool-search-advisor</module>
 		<module>advisors/spring-ai-vector-store-advisor</module>
 
@@ -55,8 +58,10 @@
 		<module>auto-configurations/models/chat/observation/spring-ai-autoconfigure-model-chat-observation</module>
 		<module>auto-configurations/models/embedding/observation/spring-ai-autoconfigure-model-embedding-observation</module>
 		<module>auto-configurations/models/image/observation/spring-ai-autoconfigure-model-image-observation</module>
-		<module>auto-configurations/models/audio/observation/spring-ai-autoconfigure-model-tts-observation</module>
-		<module>auto-configurations/models/audio/observation/spring-ai-autoconfigure-model-transcription-observation</module>
+		<module>auto-configurations/models/decision/observation/spring-ai-autoconfigure-model-decision-observation</module>
+		<module>auto-configurations/models/audio/observation/spring-ai-autoconfigure-model-audio-observation</module>
+		<module>auto-configurations/models/session/spring-ai-autoconfigure-model-session</module>
+		<module>auto-configurations/models/session/spring-ai-autoconfigure-model-session-jdbc</module>
 		<module>auto-configurations/models/spring-ai-autoconfigure-model-anthropic</module>
 		<module>auto-configurations/models/spring-ai-autoconfigure-model-bedrock-ai</module>
 		<module>auto-configurations/models/spring-ai-autoconfigure-model-deepseek</module>
@@ -67,6 +72,7 @@
 		<module>auto-configurations/models/spring-ai-autoconfigure-model-openai</module>
 		<module>auto-configurations/models/spring-ai-autoconfigure-model-postgresml-embedding</module>
 		<module>auto-configurations/models/spring-ai-autoconfigure-model-stability-ai</module>
+		<module>auto-configurations/models/spring-ai-autoconfigure-model-systemone</module>
 		<module>auto-configurations/models/spring-ai-autoconfigure-model-transformers</module>
 		<module>auto-configurations/models/spring-ai-autoconfigure-model-vertex-ai</module>
 		<module>auto-configurations/models/tool/spring-ai-autoconfigure-model-tool</module>
@@ -120,11 +126,13 @@
 		<module>models/spring-ai-google-genai-image</module>
 		<module>models/spring-ai-google-genai-tts</module>
 		<module>models/spring-ai-google-genai-transcription</module>
+		<module>models/spring-ai-google-genai-decision</module>
 		<module>models/spring-ai-mistral-ai</module>
 		<module>models/spring-ai-ollama</module>
 		<module>models/spring-ai-openai</module>
 		<module>models/spring-ai-postgresml</module>
 		<module>models/spring-ai-stability-ai</module>
+		<module>models/spring-ai-systemone</module>
 		<module>models/spring-ai-transformers</module>
 		<module>models/spring-ai-vertex-ai-embedding</module>
 
@@ -150,11 +158,14 @@
 		<module>starters/spring-ai-starter-model-google-genai-image</module>
 		<module>starters/spring-ai-starter-model-google-genai-tts</module>
 		<module>starters/spring-ai-starter-model-google-genai-transcription</module>
+		<module>starters/spring-ai-starter-model-google-genai-decision</module>
 		<module>starters/spring-ai-starter-model-mistral-ai</module>
 		<module>starters/spring-ai-starter-model-ollama</module>
 		<module>starters/spring-ai-starter-model-openai</module>
 		<module>starters/spring-ai-starter-model-postgresml-embedding</module>
+		<module>starters/spring-ai-starter-model-session-jdbc</module>
 		<module>starters/spring-ai-starter-model-stability-ai</module>
+		<module>starters/spring-ai-starter-model-systemone</module>
 		<module>starters/spring-ai-starter-model-transformers</module>
 		<module>starters/spring-ai-starter-model-vertex-ai-embedding</module>
 
@@ -234,8 +245,8 @@
 	</distributionManagement>
 	<licenses>
 		<license>
-			<name>Apache 2.0</name>
-			<url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+			<name>${license.name}</name>
+			<url>${license.url}</url>
 			<distribution>repo</distribution>
 		</license>
 	</licenses>
@@ -248,31 +259,35 @@
 		<maven.compiler.target>${java.version}</maven.compiler.target>
 		<!-- The version (range) of the JDK we want to use to compile -->
 		<compiler.jdk.version>[17.0.19,)</compiler.jdk.version>
-		<kotlin.version>2.3.20</kotlin.version>
+		<kotlin.version>2.4.21</kotlin.version>
 		<kotlin.compiler.jvmTarget>${java.version}</kotlin.compiler.jvmTarget>
 		<kotlin.compiler.daemon>false</kotlin.compiler.daemon>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<project.build.outputTimestamp>2026-09-24T10:28:26Z</project.build.outputTimestamp>
+		<project.build.outputTimestamp>1980-02-01T00:00:00Z</project.build.outputTimestamp>
 		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
+		<!-- License metadata of the published POMs, also defined in spring-ai-bom/pom.xml -->
+		<license.name>The Apache License, Version 2.0</license.name>
+		<license.url>https://www.apache.org/licenses/LICENSE-2.0.txt</license.url>
+
 		<!-- Spring Boot -->
-		<spring-boot.version>4.2.0-SNAPSHOT</spring-boot.version>
+		<spring-boot.version>4.2.1</spring-boot.version>
 
 		<!-- MCP SDK -->
-		<mcp.sdk.version>2.0.0</mcp.sdk.version>
+		<mcp.sdk.version>2.2.1</mcp.sdk.version>
 
 		<!-- AI model SDKs -->
-		<anthropic-sdk.version>2.64.0</anthropic-sdk.version>
-		<openai-sdk.version>4.49.0</openai-sdk.version>
+		<anthropic-sdk.version>3.18.0</anthropic-sdk.version>
+		<openai-sdk.version>4.101.0</openai-sdk.version>
 		<!-- NOTE: keep awssdk and bedrockruntime versions aligned -->
-		<awssdk.version>2.51.2</awssdk.version>
-		<bedrockruntime.version>2.51.2</bedrockruntime.version>
+		<awssdk.version>2.55.14</awssdk.version>
+		<bedrockruntime.version>2.55.14</bedrockruntime.version>
 		<azure-core.version>1.57.1</azure-core.version>
 		<azure-identity.version>1.18.2</azure-identity.version>
 		<azure-json.version>1.5.1</azure-json.version>
 		<azure-search.version>11.7.6</azure-search.version>
 		<com.google.cloud.version>26.83.0</com.google.cloud.version>
-		<com.google.genai.version>1.73.0</com.google.genai.version>
+		<com.google.genai.version>2.7.0</com.google.genai.version>
 		<djl.version>0.36.0</djl.version>
 
 		<!-- Vector store clients -->
@@ -316,8 +331,14 @@
 		<maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
 		<maven-checkstyle-plugin.failsOnError>true</maven-checkstyle-plugin.failsOnError>
 		<maven-checkstyle-plugin.failOnViolation>true</maven-checkstyle-plugin.failOnViolation>
+		<!-- 3.7.0 includes optional dependencies in bannedDependencies, breaking the auto-configuration-all-optional profile -->
+		<maven-enforcer-plugin.version>3.6.3</maven-enforcer-plugin.version>
+		<maven-failsafe-plugin.version>3.6.1</maven-failsafe-plugin.version>
 		<maven-gpg-plugin.version>3.2.8</maven-gpg-plugin.version>
+		<maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
+		<maven-resources-plugin.version>3.4.0</maven-resources-plugin.version>
 		<maven-site-plugin.version>4.0.0-M13</maven-site-plugin.version>
+		<maven-source-plugin.version>3.4.0</maven-source-plugin.version>
 		<puppycrawl-tools-checkstyle.version>9.3</puppycrawl-tools-checkstyle.version>
 		<spring-javaformat-checkstyle.version>0.0.47</spring-javaformat-checkstyle.version>
 		<spring-javaformat-maven-plugin.version>0.0.47</spring-javaformat-maven-plugin.version>
@@ -330,8 +351,35 @@
 	</properties>
 
 	<build>
+		<resources>
+			<resource>
+				<directory>${project.basedir}/src/main/resources</directory>
+			</resource>
+			<!-- Root LICENSE and NOTICE files, staged in META-INF by the copy-legal-files
+				execution below. The source plugin packages all resource directories, and the
+				javadoc plugin packages resource directories with this name, so the files end
+				up in the binary, source and javadoc jars. -->
+			<resource>
+				<directory>${project.build.directory}/maven-shared-archive-resources</directory>
+			</resource>
+		</resources>
 		<pluginManagement>
 			<plugins>
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-failsafe-plugin</artifactId>
+					<version>${maven-failsafe-plugin.version}</version>
+				</plugin>
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-javadoc-plugin</artifactId>
+					<version>${maven-javadoc-plugin.version}</version>
+				</plugin>
+				<plugin>
+					<groupId>org.apache.maven.plugins</groupId>
+					<artifactId>maven-source-plugin</artifactId>
+					<version>${maven-source-plugin.version}</version>
+				</plugin>
 				<plugin>
 					<groupId>org.jetbrains.kotlin</groupId>
 					<artifactId>kotlin-maven-plugin</artifactId>
@@ -375,6 +423,7 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-enforcer-plugin</artifactId>
+				<version>${maven-enforcer-plugin.version}</version>
 				<executions>
 					<execution>
 						<id>maven-enforcer</id>
@@ -512,6 +561,34 @@
 					<!-- Output test execution times in the logs -->
 					<redirectTestOutputToFile>false</redirectTestOutputToFile>
 				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-resources-plugin</artifactId>
+				<version>${maven-resources-plugin.version}</version>
+				<executions>
+					<execution>
+						<!-- Runs before process-resources, which copies the staged files into
+							the output directory. -->
+						<id>copy-legal-files</id>
+						<phase>generate-resources</phase>
+						<goals>
+							<goal>copy-resources</goal>
+						</goals>
+						<configuration>
+							<outputDirectory>${project.build.directory}/maven-shared-archive-resources/META-INF</outputDirectory>
+							<resources>
+								<resource>
+									<directory>${maven.multiModuleProjectDirectory}</directory>
+									<includes>
+										<include>LICENSE</include>
+										<include>NOTICE</include>
+									</includes>
+								</resource>
+							</resources>
+						</configuration>
+					</execution>
+				</executions>
 			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
@@ -953,6 +1030,11 @@
 		</profile>
 		<profile>
 			<id>commercial</id>
+			<activation>
+				<property>
+					<name>env.COMMERCIAL_SNAPSHOT_REPO_URL</name>
+				</property>
+			</activation>
 			<repositories>
 				<repository>
 					<id>spring-enterprise-snapshot</id>

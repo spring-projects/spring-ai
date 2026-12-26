@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.google.genai.transcription;
@@ -36,10 +25,10 @@ import org.springframework.ai.audio.transcription.AudioTranscriptionOptions;
 import org.springframework.ai.audio.transcription.AudioTranscriptionPrompt;
 import org.springframework.ai.audio.transcription.AudioTranscriptionResponse;
 import org.springframework.ai.audio.transcription.TranscriptionModel;
-import org.springframework.ai.audio.transcription.observation.AudioTranscriptionModelObservationContext;
-import org.springframework.ai.audio.transcription.observation.AudioTranscriptionModelObservationConvention;
-import org.springframework.ai.audio.transcription.observation.AudioTranscriptionModelObservationDocumentation;
-import org.springframework.ai.audio.transcription.observation.DefaultAudioTranscriptionModelObservationConvention;
+import org.springframework.ai.audio.transcription.observation.DefaultTranscriptionModelObservationConvention;
+import org.springframework.ai.audio.transcription.observation.TranscriptionModelObservationContext;
+import org.springframework.ai.audio.transcription.observation.TranscriptionModelObservationConvention;
+import org.springframework.ai.audio.transcription.observation.TranscriptionModelObservationDocumentation;
 import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.observation.conventions.AiProvider;
@@ -60,7 +49,7 @@ import org.springframework.util.StringUtils;
  */
 public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 
-	private static final AudioTranscriptionModelObservationConvention DEFAULT_OBSERVATION_CONVENTION = new DefaultAudioTranscriptionModelObservationConvention();
+	private static final TranscriptionModelObservationConvention DEFAULT_OBSERVATION_CONVENTION = new DefaultTranscriptionModelObservationConvention();
 
 	private static final String DEFAULT_AUDIO_MIME_TYPE = "audio/wav";
 
@@ -74,7 +63,7 @@ public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 
 	private final ObservationRegistry observationRegistry;
 
-	private AudioTranscriptionModelObservationConvention observationConvention = DEFAULT_OBSERVATION_CONVENTION;
+	private TranscriptionModelObservationConvention observationConvention = DEFAULT_OBSERVATION_CONVENTION;
 
 	private final Client genAiClient;
 
@@ -115,13 +104,12 @@ public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 	public AudioTranscriptionResponse call(AudioTranscriptionPrompt prompt) {
 		final AudioTranscriptionPrompt transcriptionPrompt = buildTranscriptionPrompt(prompt);
 
-		final AudioTranscriptionModelObservationContext observationContext = AudioTranscriptionModelObservationContext
-			.builder()
-			.transcriptionPrompt(transcriptionPrompt)
+		final TranscriptionModelObservationContext observationContext = TranscriptionModelObservationContext.builder()
+			.prompt(transcriptionPrompt)
 			.provider(AiProvider.GOOGLE_GENAI_AI.value())
 			.build();
 
-		return AudioTranscriptionModelObservationDocumentation.AUDIO_TRANSCRIPTION_MODEL_OPERATION
+		return TranscriptionModelObservationDocumentation.TRANSCRIPTION_MODEL_OPERATION
 			.observation(this.observationConvention, DEFAULT_OBSERVATION_CONVENTION, () -> observationContext,
 					this.observationRegistry)
 			.observe(() -> {
@@ -157,7 +145,7 @@ public class GoogleGenAiTranscriptionModel implements TranscriptionModel {
 			});
 	}
 
-	public void setObservationConvention(@Nullable AudioTranscriptionModelObservationConvention observationConvention) {
+	public void setObservationConvention(@Nullable TranscriptionModelObservationConvention observationConvention) {
 		Assert.notNull(observationConvention, "observationConvention cannot be null");
 		this.observationConvention = observationConvention;
 	}

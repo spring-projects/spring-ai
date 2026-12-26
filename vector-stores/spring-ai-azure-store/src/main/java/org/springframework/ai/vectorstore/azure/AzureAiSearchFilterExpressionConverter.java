@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.vectorstore.azure;
@@ -53,6 +42,8 @@ public class AzureAiSearchFilterExpressionConverter extends AbstractFilterExpres
 	protected void doExpression(Expression expression, StringBuilder context) {
 		Assert.state(expression.right() != null, "expected expression to have a right operand");
 		if (expression.type() == ExpressionType.IN || expression.type() == ExpressionType.NIN) {
+			Assert.isTrue(!(expression.right() instanceof Filter.Value value) || value.value() instanceof List,
+					"IN and NIN expressions require a list value");
 			context.append(getOperationSymbol(expression));
 			context.append("(");
 			this.convertOperand(expression.left(), context);
@@ -140,18 +131,14 @@ public class AzureAiSearchFilterExpressionConverter extends AbstractFilterExpres
 
 	/**
 	 * Appends the content of one list element for search.in (no surrounding quotes). Used
-	 * so the list renders as 'val1,val2,val3' not 'val1','val2','val3'.
+	 * so the list renders as 'val1,val2,val3' not 'val1','val2','val3'. Azure AI Search
+	 * splits the list on the ',' delimiter and offers no way to escape it, so a value
+	 * containing a comma is rejected rather than split into several values.
 	 */
 	private void appendListElementContent(Object value, StringBuilder context) {
-		if (value instanceof Date date) {
-			context.append(this.dateFormat.format(date.toInstant()));
-		}
-		else if (value instanceof String text) {
-			appendODataStringContent(text, context);
-		}
-		else {
-			context.append(value);
-		}
+		String text = (value instanceof Date date) ? this.dateFormat.format(date.toInstant()) : String.valueOf(value);
+		Assert.isTrue(text.indexOf(',') < 0, "IN and NIN values must not contain ','");
+		appendODataStringContent(text, context);
 	}
 
 	@Override

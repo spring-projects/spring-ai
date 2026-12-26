@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.chat.memory.repository.redis;
@@ -75,10 +64,18 @@ import org.springframework.util.MimeType;
  * @author Yanming Zhou
  * @author Soby Chacko
  * @author Dimitar Proynov
+ * @deprecated since 2.1.0, for removal in 3.0.0, in favor of session memory:
+ * {@code org.springframework.ai.session.SessionRepository} in {@code spring-ai-session},
+ * with a JDBC store in {@code spring-ai-session-jdbc}. There is no session store for
+ * Redis yet; one is planned before 3.0.0, when this module is removed.
  */
+@Deprecated(since = "2.1.0", forRemoval = true)
+@SuppressWarnings("removal")
 public final class RedisChatMemoryRepository implements ChatMemoryRepository, AdvancedRedisChatMemoryRepository {
 
 	private static final Log logger = LogFactory.getLog(RedisChatMemoryRepository.class);
+
+	private static final String REDIS_SPECIAL_SYNTAX_CHARS = "\\(){}|@:\"-~$";
 
 	private static final Gson gson = new Gson();
 
@@ -619,9 +616,8 @@ public final class RedisChatMemoryRepository implements ChatMemoryRepository, Ad
 		Assert.isTrue(limit > 0, "Limit must be greater than 0");
 
 		// Use QueryBuilders to create a text field query
-		// Note: We don't escape the contentPattern here because Redis full-text search
-		// should handle the special characters appropriately in text fields
-		QueryNode queryNode = QueryBuilders.intersect("content", Values.value(contentPattern));
+		final String contentPatternStr = escapeContentQuerySyntax(contentPattern);
+		QueryNode queryNode = QueryBuilders.intersect("content", Values.value(contentPatternStr));
 		Query query = new Query(queryNode.toString()).setSortBy("timestamp", true).limit(0, limit);
 
 		if (logger.isDebugEnabled()) {
@@ -786,6 +782,48 @@ public final class RedisChatMemoryRepository implements ChatMemoryRepository, Ad
 		}
 
 		return executeSearchQuery(redisQuery);
+	}
+
+	/**
+	 * Escapes only the RedisSearch characters that carry query-syntax meaning ({@code ( )
+	 * | @ { } : " - ~ $ \}), so a caller-supplied content pattern cannot break out of the
+	 * surrounding {@code @content:(...)} clause. Unlike {@link RediSearchUtil#escape},
+	 * this deliberately leaves other punctuation (such as {@code + .}) untouched, since
+	 * the default tokenizer strips it from both indexed content and query terms, and
+	 * escaping it would make those characters match literally instead, breaking ordinary
+	 * full-text search.
+	 * <p>
+	 * Wildcards such as {@code prog*} remain supported. Only a token made up solely of
+	 * {@code *} characters is escaped, because RediSearch rejects it with a syntax error.
+	 * </p>
+	 * Use this method only to escape content, not {@link RediSearchUtil#escape}!
+	 */
+	private static String escapeContentQuerySyntax(String value) {
+		StringBuilder escaped = new StringBuilder(value.length());
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			if (c == '*' && isStandaloneWildcard(value, i)) {
+				escaped.append('\\');
+			}
+			else if (REDIS_SPECIAL_SYNTAX_CHARS.indexOf(c) >= 0) {
+				escaped.append('\\');
+			}
+			escaped.append(c);
+		}
+		return escaped.toString();
+	}
+
+	private static boolean isStandaloneWildcard(String value, int index) {
+		int start = index;
+		while (start > 0 && value.charAt(start - 1) == '*') {
+			start--;
+		}
+		int end = index;
+		while (end < value.length() - 1 && value.charAt(end + 1) == '*') {
+			end++;
+		}
+		return (start == 0 || Character.isWhitespace(value.charAt(start - 1)))
+				&& (end == value.length() - 1 || Character.isWhitespace(value.charAt(end + 1)));
 	}
 
 	/**

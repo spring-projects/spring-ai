@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.chat.messages.part;
@@ -70,6 +59,36 @@ class StreamingPartIndexerTests {
 		assertThat(this.indexer.stamp(first)).isEqualTo(StreamingParts.complete(first, 1));
 		assertThat(this.indexer.stamp(second)).isEqualTo(StreamingParts.complete(second, 2));
 		assertThat(this.indexer.stamp(TextPart.of("Done"))).isEqualTo(StreamingParts.partial(TextPart.of("Done"), 3));
+	}
+
+	@Test
+	void toolCallDeltasAndTheirCompleteCallShareTheIndexOfTheFirstDelta() {
+		ToolCallPart announced = ToolCallPart.of(new ToolCall("call_1", "function", "getWeather", ""));
+		ToolCallPart delta = ToolCallPart.of(new ToolCall("call_1", "function", "getWeather", "{}"));
+		ToolCallPart complete = ToolCallPart.of(new ToolCall("call_1", "function", "getWeather", "{}"));
+		ToolCallPart other = ToolCallPart.of(new ToolCall("call_2", "function", "getTime", "{}"));
+
+		this.indexer.stamp(TextPart.of("Let me check."));
+
+		assertThat(this.indexer.stampToolCallDelta(announced)).isEqualTo(StreamingParts.partial(announced, 1));
+		assertThat(this.indexer.stampToolCallDelta(delta)).isEqualTo(StreamingParts.partial(delta, 1));
+		assertThat(this.indexer.stamp(complete)).isEqualTo(StreamingParts.complete(complete, 1));
+		// A call streamed without deltas, and the text after the calls, get the next
+		// index
+		assertThat(this.indexer.stamp(other)).isEqualTo(StreamingParts.complete(other, 2));
+		assertThat(this.indexer.stamp(TextPart.of("Done"))).isEqualTo(StreamingParts.partial(TextPart.of("Done"), 3));
+	}
+
+	@Test
+	void toolCallDeltaDoesNotEndTheCurrentRun() {
+		ToolCallPart delta = ToolCallPart.of(new ToolCall("call_1", "function", "getWeather", "{}"));
+
+		this.indexer.stamp(ReasoningPart.of("Think. "));
+
+		assertThat(this.indexer.stampToolCallDelta(delta)).isEqualTo(StreamingParts.partial(delta, 1));
+		assertThat(this.indexer.stamp(ReasoningPart.of("More.")))
+			.isEqualTo(StreamingParts.partial(ReasoningPart.of("More."), 0));
+		assertThat(this.indexer.stamp(delta)).isEqualTo(StreamingParts.complete(delta, 1));
 	}
 
 	@Test

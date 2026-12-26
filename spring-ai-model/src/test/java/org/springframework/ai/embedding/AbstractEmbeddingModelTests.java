@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.embedding;
@@ -29,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.document.MetadataMode;
+import org.springframework.core.OverridingClassLoader;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,6 +30,7 @@ import static org.mockito.Mockito.verify;
 /**
  * @author Christian Tzolov
  * @author Soby Chacko
+ * @author Md Nayan Mia
  */
 @ExtendWith(MockitoExtension.class)
 public class AbstractEmbeddingModelTests {
@@ -88,6 +79,29 @@ public class AbstractEmbeddingModelTests {
 			.isEqualTo(Integer.valueOf(dimension));
 		verify(this.embeddingModel, never()).embed(any(String.class));
 		verify(this.embeddingModel, never()).embed(any(Document.class));
+	}
+
+	@Test
+	public void testKnownModelDimensionsWithIsolatedContextClassLoader() throws Exception {
+		ClassLoader originalClassLoader = Thread.currentThread().getContextClassLoader();
+		ClassLoader modelClassLoader = new OverridingClassLoader(getClass().getClassLoader()) {
+			@Override
+			protected boolean isEligibleForOverriding(String className) {
+				return className.equals(AbstractEmbeddingModel.class.getName());
+			}
+		};
+		try {
+			Thread.currentThread().setContextClassLoader(ClassLoader.getPlatformClassLoader());
+			Class<?> modelClass = Class.forName(AbstractEmbeddingModel.class.getName(), true, modelClassLoader);
+			assertThat(modelClass.getClassLoader()).isSameAs(modelClassLoader);
+			Object dimensions = modelClass.getMethod("dimensions", EmbeddingModel.class, String.class, String.class)
+				.invoke(null, this.embeddingModel, "text-embedding-ada-002", "Hello world!");
+			assertThat(dimensions).isEqualTo(1536);
+			verify(this.embeddingModel, never()).embed(any(String.class));
+		}
+		finally {
+			Thread.currentThread().setContextClassLoader(originalClassLoader);
+		}
 	}
 
 	@Test

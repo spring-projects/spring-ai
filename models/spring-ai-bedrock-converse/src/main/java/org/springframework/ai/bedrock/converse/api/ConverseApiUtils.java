@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.bedrock.converse.api;
@@ -26,6 +15,9 @@ import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 import software.amazon.awssdk.core.document.Document;
+import software.amazon.awssdk.services.bedrockruntime.model.StopReason;
+
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 
 /**
  * Amazon Bedrock Converse API utils.
@@ -61,7 +53,36 @@ public final class ConverseApiUtils {
 	 */
 	public static final String PAYLOAD_REDACTED_CONTENT = "redacted_content";
 
+	/**
+	 * The key of the {@link org.springframework.ai.chat.metadata.ChatResponseMetadata}
+	 * entry that holds the guardrail trace, a
+	 * {@link software.amazon.awssdk.services.bedrockruntime.model.GuardrailTraceAssessment},
+	 * when the trace of a guardrail is enabled.
+	 * @since 2.1.1
+	 */
+	public static final String GUARDRAIL_TRACE_METADATA_KEY = "bedrock.guardrailTrace";
+
 	private ConverseApiUtils() {
+	}
+
+	/**
+	 * Classifies the stop reason of a Converse response.
+	 * @param stopReason the stop reason, or {@code null} when the response has none
+	 * @return the category, never {@code null}
+	 * @since 2.1.0
+	 */
+	public static FinishReasonCategory finishReasonCategory(@Nullable StopReason stopReason) {
+		if (stopReason == null) {
+			return FinishReasonCategory.UNSPECIFIED;
+		}
+		return switch (stopReason) {
+			case END_TURN, STOP_SEQUENCE -> FinishReasonCategory.COMPLETED;
+			case MAX_TOKENS, MODEL_CONTEXT_WINDOW_EXCEEDED -> FinishReasonCategory.TRUNCATED;
+			case TOOL_USE -> FinishReasonCategory.TOOL_CALL;
+			case GUARDRAIL_INTERVENED, CONTENT_FILTERED -> FinishReasonCategory.FILTERED;
+			// A malformed output or tool use, and a reason this SDK version does not know
+			default -> FinishReasonCategory.OTHER;
+		};
 	}
 
 	@SuppressWarnings("unchecked")

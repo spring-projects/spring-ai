@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.google.genai;
@@ -60,6 +49,7 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
 import reactor.core.publisher.Flux;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -74,6 +64,7 @@ import org.springframework.ai.chat.messages.part.MessagePart;
 import org.springframework.ai.chat.messages.part.OpaquePayload;
 import org.springframework.ai.chat.messages.part.ReasoningPart;
 import org.springframework.ai.chat.messages.part.StreamingPartIndexer;
+import org.springframework.ai.chat.messages.part.StreamingParts;
 import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.messages.part.ToolCallPart;
 import org.springframework.ai.chat.messages.part.ToolResultPart;
@@ -81,6 +72,7 @@ import org.springframework.ai.chat.messages.part.UnknownPart;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.DefaultUsage;
+import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -303,7 +295,7 @@ public class GoogleGenAiChatModel implements ChatModel, DisposableBean {
 				.map(response -> Part.builder()
 					.functionResponse(FunctionResponse.builder()
 						.name(response.name())
-						.response(parseJsonToMap(response.responseData()))
+						.response(toolResultToMap(response.responseData()))
 						.build())
 					.build())
 				.toList();
@@ -374,6 +366,11 @@ public class GoogleGenAiChatModel implements ChatModel, DisposableBean {
 			}
 			else if (part instanceof ReasoningPart reasoningPart) {
 				reasoningToGeminiPart(reasoningPart).ifPresent(parts::add);
+			}
+			else if (part instanceof ToolCallPart && StreamingParts.isPartial(part)) {
+				// A tool-call argument delta of a stream, not a tool call
+				// (see StreamingParts)
+				continue;
 			}
 			else if (part instanceof ToolCallPart toolCallPart) {
 				Part.Builder builder = Part.builder().functionCall(toFunctionCall(toolCallPart.toolCall()));
@@ -504,6 +501,35 @@ public class GoogleGenAiChatModel implements ChatModel, DisposableBean {
 		else {
 			throw new IllegalArgumentException("Unsupported media data type: " + data.getClass());
 		}
+	}
+
+	/**
+	 * The function response Gemini expects for a tool result. A tool result is usually
+	 * JSON, but it can be plain text, such as the message of a denied tool call or of a
+	 * tool error: text that is not JSON is passed on under the {@code "result"} key, like
+	 * a JSON value that is not an object.
+	 */
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> toolResultToMap(@Nullable String toolResult) {
+		if (!StringUtils.hasText(toolResult)) {
+			return Map.of("result", "");
+		}
+		Object parsed;
+		try {
+			// The whole result must be JSON, not only its beginning
+			parsed = this.jsonMapper.readerFor(Object.class)
+				.with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+				.readValue(toolResult);
+		}
+		catch (Exception ex) {
+			return Map.of("result", toolResult);
+		}
+		if (parsed instanceof Map<?, ?> map) {
+			return (Map<String, Object>) map;
+		}
+		Map<String, Object> wrapper = new HashMap<>();
+		wrapper.put("result", parsed);
+		return wrapper;
 	}
 
 	// Helper methods for JSON/Map conversion
@@ -704,11 +730,10 @@ public class GoogleGenAiChatModel implements ChatModel, DisposableBean {
 
 		// TODO - The candidateIndex (e.g. choice must be assigned to the generation).
 		int candidateIndex = candidate.index().orElse(0);
-		FinishReason candidateFinishReason = candidate.finishReason().orElse(new FinishReason(FinishReason.Known.STOP));
 
 		Map<String, Object> messageMetadata = new HashMap<>();
 		messageMetadata.put("candidateIndex", candidateIndex);
-		messageMetadata.put("finishReason", candidateFinishReason);
+		messageMetadata.put("finishReason", candidate.finishReason().orElse(null));
 
 		List<Part> parts = candidate.content().flatMap(Content::parts).orElse(List.of());
 
@@ -735,11 +760,39 @@ public class GoogleGenAiChatModel implements ChatModel, DisposableBean {
 			messageBuilder.part(toMessagePart(part));
 		}
 
+		AssistantMessage assistantMessage = messageBuilder.build();
 		ChatGenerationMetadata chatGenerationMetadata = ChatGenerationMetadata.builder()
-			.finishReason(candidateFinishReason.toString())
+			.finishReason(candidate.finishReason().map(FinishReason::toString).orElse(null))
+			.finishReasonCategory(candidate.finishReason()
+				.map(finishReason -> finishReasonCategory(finishReason, assistantMessage.hasToolCalls()))
+				.orElse(null))
 			.build();
 
-		return List.of(new Generation(messageBuilder.build(), chatGenerationMetadata));
+		return List.of(new Generation(assistantMessage, chatGenerationMetadata));
+	}
+
+	/**
+	 * Classifies the finish reason of a candidate. Gemini reports an ordinary stop when
+	 * the model asks for a tool.
+	 */
+	static FinishReasonCategory finishReasonCategory(FinishReason finishReason, boolean hasToolCalls) {
+		FinishReason.Known known = finishReason.knownEnum();
+		if (known == FinishReason.Known.FINISH_REASON_UNSPECIFIED && !known.name().equals(finishReason.toString())) {
+			// The SDK reports a value it does not know as unspecified. It is a reason
+			// all the same, only not one that can be classified.
+			return FinishReasonCategory.OTHER;
+		}
+		return switch (known) {
+			case STOP -> hasToolCalls ? FinishReasonCategory.TOOL_CALL : FinishReasonCategory.COMPLETED;
+			case MAX_TOKENS -> FinishReasonCategory.TRUNCATED;
+			case SAFETY, RECITATION, BLOCKLIST, PROHIBITED_CONTENT, SPII, IMAGE_SAFETY, IMAGE_PROHIBITED_CONTENT,
+					IMAGE_RECITATION ->
+				FinishReasonCategory.FILTERED;
+			case FINISH_REASON_UNSPECIFIED -> FinishReasonCategory.UNSPECIFIED;
+			// A malformed or unexpected tool call, an unsupported language, no image, and
+			// anything new
+			default -> FinishReasonCategory.OTHER;
+		};
 	}
 
 	private MessagePart toMessagePart(Part part) {

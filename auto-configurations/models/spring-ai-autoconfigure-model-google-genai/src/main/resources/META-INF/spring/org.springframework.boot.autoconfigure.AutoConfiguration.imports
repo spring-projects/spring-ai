@@ -7,3 +7,5 @@ org.springframework.ai.model.google.genai.autoconfigure.tts.GoogleGenAiTextToSpe
 org.springframework.ai.model.google.genai.autoconfigure.tts.GoogleGenAiTextToSpeechAutoConfiguration
 org.springframework.ai.model.google.genai.autoconfigure.transcription.GoogleGenAiTranscriptionConnectionAutoConfiguration
 org.springframework.ai.model.google.genai.autoconfigure.transcription.GoogleGenAiTranscriptionAutoConfiguration
+org.springframework.ai.model.google.genai.autoconfigure.decision.GoogleGenAiDecisionConnectionAutoConfiguration
+org.springframework.ai.model.google.genai.autoconfigure.decision.GoogleGenAiDecisionAutoConfiguration

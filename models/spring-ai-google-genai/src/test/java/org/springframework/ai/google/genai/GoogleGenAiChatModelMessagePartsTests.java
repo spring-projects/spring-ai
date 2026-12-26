@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.google.genai;
@@ -343,6 +332,27 @@ class GoogleGenAiChatModelMessagePartsTests {
 	}
 
 	@Test
+	void toolResultsAreSentAsFunctionResponses() {
+		// A tool result is usually JSON, but a denied tool call or a tool error answers
+		// with plain text; text is passed on under "result", like a JSON value that is
+		// not an object
+		ToolResponseMessage toolResults = ToolResponseMessage.builder()
+			.responses(List.of(new ToolResponseMessage.ToolResponse("c1", "getWeather", "{\"temp\":15}"),
+					new ToolResponseMessage.ToolResponse("c2", "getWeather", "\"sunny\""),
+					new ToolResponseMessage.ToolResponse("c3", "bookFlight", "The user declined this booking."),
+					new ToolResponseMessage.ToolResponse("c4", "bookFlight", "42 seats left, none booked"),
+					new ToolResponseMessage.ToolResponse("c5", "bookFlight", "")))
+			.build();
+
+		List<Part> parts = this.chatModel.messageToGeminiParts(toolResults);
+
+		assertThat(parts).extracting(part -> part.functionResponse().orElseThrow().response().orElseThrow())
+			.containsExactly(Map.of("temp", 15), Map.of("result", "sunny"),
+					Map.of("result", "The user declined this booking."), Map.of("result", "42 seats left, none booked"),
+					Map.of("result", ""));
+	}
+
+	@Test
 	void toolResultPartOnAssistantMessageIsRejected() {
 		AssistantMessage assistant = AssistantMessage.builder()
 			.part(ToolResultPart.of(new ToolResponseMessage.ToolResponse("call_1", "getWeather", "{}")))
@@ -361,6 +371,25 @@ class GoogleGenAiChatModelMessagePartsTests {
 		List<Part> parts = this.chatModel.messageToGeminiParts(assistant);
 
 		assertThat(parts).containsExactly(Part.builder().text("answer").build());
+	}
+
+	@Test
+	void toolCallArgumentDeltaIsNotReplayed() {
+		// An assistant message built from the parts of raw stream chunks
+		AssistantMessage assistant = AssistantMessage.builder()
+			.part(StreamingParts.partial(
+					ToolCallPart.of(new AssistantMessage.ToolCall("call_1", "function", "getWeather", "{\"city\":")),
+					0))
+			.part(StreamingParts.complete(
+					ToolCallPart
+						.of(new AssistantMessage.ToolCall("call_1", "function", "getWeather", "{\"city\":\"Paris\"}")),
+					0))
+			.build();
+
+		List<Part> parts = this.chatModel.messageToGeminiParts(assistant);
+
+		assertThat(parts).hasSize(1);
+		assertThat(parts.get(0).functionCall().orElseThrow().args().orElseThrow()).containsEntry("city", "Paris");
 	}
 
 	@Test

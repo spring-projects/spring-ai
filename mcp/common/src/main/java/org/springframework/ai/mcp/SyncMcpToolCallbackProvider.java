@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.mcp;
@@ -22,6 +11,7 @@ import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
 import io.modelcontextprotocol.client.McpSyncClient;
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
@@ -50,6 +40,8 @@ public class SyncMcpToolCallbackProvider implements ToolCallbackProvider, Applic
 
 	private final ToolContextToMcpMetaConverter toolContextToMcpMetaConverter;
 
+	private final @Nullable ToolCallbackProvider modernToolCallbackProvider;
+
 	private volatile boolean invalidateCache = true;
 
 	private volatile List<ToolCallback> cachedToolCallbacks = List.of();
@@ -77,6 +69,21 @@ public class SyncMcpToolCallbackProvider implements ToolCallbackProvider, Applic
 	 */
 	private SyncMcpToolCallbackProvider(McpToolFilter toolFilter, McpToolNamePrefixGenerator toolNamePrefixGenerator,
 			List<McpSyncClient> mcpClients, ToolContextToMcpMetaConverter toolContextToMcpMetaConverter) {
+		this(toolFilter, toolNamePrefixGenerator, mcpClients, toolContextToMcpMetaConverter, null);
+	}
+
+	/**
+	 * Creates a provider with all configuration options.
+	 * @param mcpClients MCP clients for tool discovery
+	 * @param toolNamePrefixGenerator generates prefixes for tool names
+	 * @param toolFilter filter for discovered tools
+	 * @param toolContextToMcpMetaConverter converts tool context to MCP metadata
+	 * @param modernToolCallbackProvider provider of the tools of modern MCP connections,
+	 * if any
+	 */
+	private SyncMcpToolCallbackProvider(McpToolFilter toolFilter, McpToolNamePrefixGenerator toolNamePrefixGenerator,
+			List<McpSyncClient> mcpClients, ToolContextToMcpMetaConverter toolContextToMcpMetaConverter,
+			@Nullable ToolCallbackProvider modernToolCallbackProvider) {
 		Assert.notNull(mcpClients, "MCP clients must not be null");
 		Assert.notNull(toolFilter, "Tool filter must not be null");
 		Assert.notNull(toolNamePrefixGenerator, "Tool name prefix generator must not be null");
@@ -85,6 +92,7 @@ public class SyncMcpToolCallbackProvider implements ToolCallbackProvider, Applic
 		this.toolFilter = toolFilter;
 		this.toolNamePrefixGenerator = toolNamePrefixGenerator;
 		this.toolContextToMcpMetaConverter = toolContextToMcpMetaConverter;
+		this.modernToolCallbackProvider = modernToolCallbackProvider;
 	}
 
 	/**
@@ -151,7 +159,17 @@ public class SyncMcpToolCallbackProvider implements ToolCallbackProvider, Applic
 			}
 		}
 
-		return this.cachedToolCallbacks.toArray(new ToolCallback[0]);
+		List<ToolCallback> toolCallbacks = this.cachedToolCallbacks;
+
+		if (this.modernToolCallbackProvider != null) {
+			// Modern callbacks are bound to the client that serves the current request,
+			// so they are resolved on every call and are not part of the cache.
+			toolCallbacks = new ArrayList<>(toolCallbacks);
+			toolCallbacks.addAll(List.of(this.modernToolCallbackProvider.getToolCallbacks()));
+			this.validateToolCallbacks(toolCallbacks);
+		}
+
+		return toolCallbacks.toArray(new ToolCallback[0]);
 	}
 
 	/**
@@ -225,6 +243,8 @@ public class SyncMcpToolCallbackProvider implements ToolCallbackProvider, Applic
 		private ToolContextToMcpMetaConverter toolContextToMcpMetaConverter = ToolContextToMcpMetaConverter
 			.defaultConverter();
 
+		private @Nullable ToolCallbackProvider modernToolCallbackProvider;
+
 		/**
 		 * Sets MCP clients for tool discovery (replaces existing).
 		 * @param mcpClients list of MCP clients
@@ -293,6 +313,24 @@ public class SyncMcpToolCallbackProvider implements ToolCallbackProvider, Applic
 		}
 
 		/**
+		 * Sets the provider of the tools of the MCP connections that speak the 2026-07-28
+		 * ("modern") protocol revision, typically a
+		 * {@code SyncModernMcpToolCallbackProvider}. Its callbacks are returned together
+		 * with those of the MCP clients, so that an application that talks to legacy and
+		 * modern servers registers a single provider. They are resolved on every call to
+		 * {@link SyncMcpToolCallbackProvider#getToolCallbacks()} and are neither cached
+		 * nor affected by {@link SyncMcpToolCallbackProvider#invalidateCache()}.
+		 * @param modernToolCallbackProvider provider of the modern connections' tools
+		 * @return this builder
+		 * @since 2.1.0
+		 */
+		public Builder modernToolCallbackProvider(ToolCallbackProvider modernToolCallbackProvider) {
+			Assert.notNull(modernToolCallbackProvider, "Modern tool callback provider must not be null");
+			this.modernToolCallbackProvider = modernToolCallbackProvider;
+			return this;
+		}
+
+		/**
 		 * Builds the provider with configured parameters.
 		 * @return configured {@code SyncMcpToolCallbackProvider}
 		 */
@@ -300,7 +338,7 @@ public class SyncMcpToolCallbackProvider implements ToolCallbackProvider, Applic
 			// Assert.notEmpty(this.mcpClients, "At least one MCP client must be
 			// provided");
 			return new SyncMcpToolCallbackProvider(this.toolFilter, this.toolNamePrefixGenerator, this.mcpClients,
-					this.toolContextToMcpMetaConverter);
+					this.toolContextToMcpMetaConverter, this.modernToolCallbackProvider);
 		}
 
 	}
