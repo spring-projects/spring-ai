@@ -723,6 +723,22 @@ A non-reactive method runs on Reactor's `boundedElastic` scheduler, or on the ca
 A method that declares the notifier of the other programming model is skipped with a warning.
 See xref:mcp/server/modern.adoc[MCP 2026-07-28 ("Modern") Servers].
 
+==== Kotlin suspending tools
+
+With `kotlin-reflect` and `kotlinx-coroutines-reactor` on the classpath, an asynchronous server can invoke a Kotlin `suspend` function annotated with `@McpTool`.
+Synchronous servers skip these functions.
+The following tool returns a single result directly.
+
+[source,kotlin]
+----
+@McpTool(description = "Find a user by ID")
+suspend fun findUser(id: Long): User = userService.findById(id)
+----
+
+Suspending tools that return a reactive wrapper or a `Flow` are skipped.
+A `Unit` return value produces the same response as `Mono<Void>`.
+For a nullable return type, the server uses text output even when `generateOutputSchema` is enabled, since a null result cannot satisfy a structured output schema.
+
 === Stateful vs Stateless Filtering
 
 ==== Stateful Servers

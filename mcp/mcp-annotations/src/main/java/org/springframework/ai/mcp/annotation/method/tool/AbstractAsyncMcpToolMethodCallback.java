@@ -18,6 +18,8 @@ import reactor.core.publisher.Mono;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.context.McpRequestContextTypes;
 import org.springframework.ai.util.JsonHelper;
+import org.springframework.core.CoroutinesUtils;
+import org.springframework.core.KotlinDetector;
 
 /**
  * Abstract base class for creating Function callbacks around async tool methods.
@@ -61,12 +63,27 @@ public abstract class AbstractAsyncMcpToolMethodCallback<T, RC extends McpReques
 		this.toolCallExceptionClass = toolCallExceptionClass;
 	}
 
+	@Override
+	protected Object callMethod(Object[] methodArguments) {
+		if (KotlinDetector.isSuspendingFunction(this.toolMethod)) {
+			return CoroutinesUtils.invokeSuspendingFunction(this.toolMethod, this.toolObject, methodArguments);
+		}
+		return super.callMethod(methodArguments);
+	}
+
 	/**
 	 * Convert reactive types to Mono<CallToolResult>
 	 * @param result The result from the method invocation
 	 * @return A Mono<CallToolResult> representing the processed result
 	 */
 	protected Mono<CallToolResult> convertToCallToolResult(Object result) {
+		if (result instanceof Mono<?> mono && KotlinDetector.isSuspendingFunction(this.toolMethod)) {
+			// Both a null result and Kotlin Unit complete without an element.
+			return mono.map(this::mapValueToCallToolResult)
+				.switchIfEmpty(Mono.fromSupplier(() -> convertValueToCallToolResult(null)))
+				.onErrorResume(this::toErrorResultOrPropagate);
+		}
+
 		// Handle Mono types
 		if (result instanceof Mono) {
 
