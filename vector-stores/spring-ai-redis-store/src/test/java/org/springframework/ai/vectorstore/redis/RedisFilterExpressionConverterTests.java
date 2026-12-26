@@ -10,6 +10,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.filter.Filter.Expression;
 import org.springframework.ai.vectorstore.filter.Filter.Group;
 import org.springframework.ai.vectorstore.filter.Filter.Key;
@@ -164,6 +165,14 @@ class RedisFilterExpressionConverterTests {
 			.convertExpression(new Expression(EQ, new Key("type"), new Value("non-fiction")));
 
 		assertThat(vectorExpr).isEqualTo("@type:{non\\-fiction}");
+	}
+
+	@Test
+	void testTagValueWithDot() {
+		SearchRequest request = SearchRequest.builder().filterExpression("file_name == 'note.pdf'").build();
+		String vectorExpr = converter(MetadataField.tag("file_name")).convertExpression(request.getFilterExpression());
+
+		assertThat(vectorExpr).isEqualTo("@file_name:{note\\.pdf}");
 	}
 
 	@Test
