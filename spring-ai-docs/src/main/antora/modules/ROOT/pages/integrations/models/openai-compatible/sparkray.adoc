@@ -1,0 +1,40 @@
+[[sparkray]]
+= SparkRay Chat
+
+https://sparkray.ai/[SparkRay] provides an OpenAI-compatible chat API alongside image, video, and audio models billed pay-as-you-go from a single USD balance.
+Spring AI uses SparkRay chat models through the xref:integrations/models/openai/chat.adoc[OpenAI chat model] by pointing the OpenAI module at SparkRay's `/v1` base URL.
+
+== Configuration
+
+Add the OpenAI starter:
+
+[source,xml]
+----
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-starter-model-openai</artifactId>
+</dependency>
+----
+
+Create an API key (`sk-sr-...`) in the https://sparkray.ai/console/keys[SparkRay console], then configure the base URL, API key, and a chat model ID from the https://sparkray.ai/models[SparkRay model catalog]:
+
+[source,properties]
+----
+spring.ai.openai.base-url=https://api.sparkray.ai/v1
+spring.ai.openai.api-key=${SPARKRAY_API_KEY}
+spring.ai.openai.chat.model=anthropic/claude-sonnet-5.6/chat
+----
+
+SparkRay chat model IDs end in `/chat` (for example `anthropic/claude-sonnet-5.6/chat`, `openai/gpt-6.2-sol/chat`, `google/gemini-helium/chat`, or `deepseek/v4.1-flash/chat`).
+The OpenAI module sends requests to the configured base URL directly, so include the `/v1` path.
+
+All other chat properties and runtime options are those of the OpenAI chat model; see xref:integrations/models/openai/chat.adoc[OpenAI Chat].
+
+== Differences from OpenAI
+
+Supported capabilities such as streaming, tool calling, reasoning controls, and structured outputs depend on the selected model.
+See the https://sparkray.ai/docs/openai-compatible[SparkRay OpenAI-compatible API guide] for supported endpoints and parameters.
+
+To pass model-specific parameters not exposed on `OpenAiChatOptions`, use `extraBody`; see xref:integrations/models/openai-compatible/index.adoc[OpenAI-Compatible Endpoints].
+
+For SparkRay's asynchronous multimodal media task API (image, video, and audio generation with USD quotes), see the official Java SDK (`ai.sparkray:sparkray-java`) on https://github.com/sparkray-ai/sparkray-java[GitHub].
