@@ -15,7 +15,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -205,7 +204,7 @@ public class SimpleVectorStore extends AbstractObservationVectorStore {
 	 * @param file the file to load the vector store content
 	 */
 	public void load(File file) {
-		TypeReference<HashMap<String, SimpleVectorStoreContent>> typeRef = new TypeReference<>() {
+		TypeReference<ConcurrentHashMap<String, SimpleVectorStoreContent>> typeRef = new TypeReference<>() {
 
 		};
 		this.store = this.jsonMapper.readValue(file, typeRef);
@@ -216,7 +215,7 @@ public class SimpleVectorStore extends AbstractObservationVectorStore {
 	 * @param resource the resource to load the vector store content
 	 */
 	public void load(Resource resource) {
-		TypeReference<HashMap<String, SimpleVectorStoreContent>> typeRef = new TypeReference<>() {
+		TypeReference<ConcurrentHashMap<String, SimpleVectorStoreContent>> typeRef = new TypeReference<>() {
 
 		};
 		try {
