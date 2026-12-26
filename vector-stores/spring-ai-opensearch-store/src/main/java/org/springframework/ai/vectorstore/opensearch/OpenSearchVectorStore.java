@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+import jakarta.json.stream.JsonParser;
+
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
@@ -32,8 +34,10 @@ import org.opensearch.client.opensearch.core.search.Hit;
 import org.opensearch.client.opensearch.indices.CreateIndexRequest;
 import org.opensearch.client.opensearch.indices.CreateIndexResponse;
 import org.opensearch.client.opensearch.indices.GetMappingResponse;
+import org.opensearch.client.opensearch.indices.IndexSettings;
 import org.opensearch.client.opensearch.indices.get_mapping.IndexMappingRecord;
 import org.opensearch.client.transport.endpoints.BooleanResponse;
+import tools.jackson.databind.JsonNode;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.document.DocumentMetadata;
@@ -41,6 +45,7 @@ import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.embedding.EmbeddingOptions;
 import org.springframework.ai.observation.conventions.VectorStoreProvider;
 import org.springframework.ai.observation.conventions.VectorStoreSimilarityMetric;
+import org.springframework.ai.util.JacksonUtils;
 import org.springframework.ai.vectorstore.AbstractVectorStoreBuilder;
 import org.springframework.ai.vectorstore.EmbeddedDocument;
 import org.springframework.ai.vectorstore.SearchRequest;
@@ -470,12 +475,32 @@ public class OpenSearchVectorStore extends AbstractObservationVectorStore implem
 
 	private CreateIndexResponse createIndexMapping(String index, String mappingJson) {
 		JsonpMapper jsonpMapper = this.openSearchClient._transport().jsonpMapper();
-		try {
+		JsonNode configuration = JacksonUtils.getDefaultJsonMapper().readTree(mappingJson);
+		Assert.isTrue(configuration.isObject(), "Index mapping must be a JSON object");
+		JsonNode mappings = configuration.has("mappings") ? configuration.get("mappings") : configuration;
+		Assert.isTrue(mappings.isObject(), "Index mappings must be a JSON object");
+		IndexSettings settings = IndexSettings.of(builder -> builder.knn(true));
+		if (configuration.has("settings")) {
+			JsonNode settingsNode = configuration.get("settings");
+			Assert.isTrue(settingsNode.isObject(), "Index settings must be a JSON object");
+			try (JsonParser parser = jsonpMapper.jsonProvider()
+				.createParser(new StringReader(settingsNode.toString()))) {
+				settings = IndexSettings._DESERIALIZER.deserialize(parser, jsonpMapper);
+			}
+			if (settings.knn() == null) {
+				if (settings.index() == null) {
+					settings = settings.toBuilder().knn(true).build();
+				}
+				else if (settings.index().knn() == null) {
+					settings = settings.toBuilder().index(settings.index().toBuilder().knn(true).build()).build();
+				}
+			}
+		}
+		try (JsonParser parser = jsonpMapper.jsonProvider().createParser(new StringReader(mappings.toString()))) {
 			return this.openSearchClient.indices()
 				.create(new CreateIndexRequest.Builder().index(index)
-					.settings(settingsBuilder -> settingsBuilder.knn(true))
-					.mappings(TypeMapping._DESERIALIZER.deserialize(
-							jsonpMapper.jsonProvider().createParser(new StringReader(mappingJson)), jsonpMapper))
+					.settings(settings)
+					.mappings(TypeMapping._DESERIALIZER.deserialize(parser, jsonpMapper))
 					.build());
 		}
 		catch (IOException e) {
@@ -680,7 +705,8 @@ public class OpenSearchVectorStore extends AbstractObservationVectorStore implem
 		}
 
 		/**
-		 * Sets the JSON mapping for the index.
+		 * Sets the JSON mapping for the index, or a JSON index configuration containing
+		 * {@code mappings} and optional {@code settings}.
 		 * @param mappingJson The JSON mapping to use
 		 * @return The builder instance
 		 * @throws IllegalArgumentException if mappingJson is null or empty
