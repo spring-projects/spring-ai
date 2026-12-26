@@ -616,12 +616,11 @@ public class SyncStatelessMcpToolProviderTests {
 									"format": "int32"
 								},
 								"message": {
-									"type": "string"
+									"type": ["string", "null"]
 								}
 							},
 							"required": [
-								"count",
-								"message"
+								"count"
 							]
 						}
 					}

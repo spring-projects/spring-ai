@@ -37,6 +37,30 @@ import static org.mockito.Mockito.mock;
 public class AsyncMcpToolProviderTests {
 
 	@Test
+	void reactiveCollectionOutputRetainsNullableElementProperties() {
+		record Item(String endedAt, int count) {
+		}
+		class Tools {
+
+			@McpTool(name = "items", description = "Returns items", generateOutputSchema = true)
+			public Mono<List<Item>> items() {
+				return Mono.just(List.of(new Item(null, 1)));
+			}
+
+		}
+
+		List<Object> tools = List.of(new Tools());
+		var stateful = new AsyncMcpToolProvider(tools).getToolSpecifications().get(0);
+		var stateless = new AsyncStatelessMcpToolProvider(tools).getToolSpecifications().get(0);
+		assertThat(stateful.tool().outputSchema()).isEqualTo(stateless.tool().outputSchema());
+		JsonAssertions.assertThatJson(stateful.tool().outputSchema())
+			.node("items.properties.endedAt.type")
+			.isEqualTo("[\"string\", \"null\"]");
+		assertThat(stateful.callHandler().apply(null, new CallToolRequest("items", Map.of())).block().isError())
+			.isFalse();
+	}
+
+	@Test
 	void testConstructorWithNullToolObjects() {
 		assertThatThrownBy(() -> new AsyncMcpToolProvider(null)).isInstanceOf(IllegalArgumentException.class)
 			.hasMessageContaining("toolObjects cannot be null");

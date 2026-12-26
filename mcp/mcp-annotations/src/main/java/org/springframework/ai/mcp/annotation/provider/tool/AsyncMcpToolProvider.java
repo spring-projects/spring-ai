@@ -26,6 +26,7 @@ import org.springframework.ai.mcp.annotation.common.IconUtils;
 import org.springframework.ai.mcp.annotation.common.McpPredicates;
 import org.springframework.ai.mcp.annotation.common.McpRequiredCapabilities;
 import org.springframework.ai.mcp.annotation.common.MetaUtils;
+import org.springframework.ai.mcp.annotation.common.ModernReactiveSupport;
 import org.springframework.ai.mcp.annotation.method.tool.AsyncMcpToolMethodCallback;
 import org.springframework.ai.mcp.annotation.method.tool.ReactiveUtils;
 import org.springframework.ai.mcp.annotation.method.tool.ReturnMode;
@@ -74,7 +75,8 @@ public class AsyncMcpToolProvider extends AbstractMcpToolProvider {
 
 					String toolDescription = toolJavaAnnotation.description();
 
-					String inputSchema = McpJsonSchemaGenerator.generateForMethodInput(mcpToolMethod);
+					String inputSchema = McpJsonSchemaGenerator.generateForMethodInput(mcpToolMethod,
+							this.getJsonMapper());
 
 					var meta = MetaUtils.getMeta(toolJavaAnnotation.metaProvider());
 
@@ -121,12 +123,11 @@ public class AsyncMcpToolProvider extends AbstractMcpToolProvider {
 							&& !ReactiveUtils.isReactiveReturnTypeOfCallToolResult(mcpToolMethod)) {
 
 						ReactiveUtils.getReactiveReturnTypeArgument(mcpToolMethod).ifPresent(typeArgument -> {
-							Class<?> methodReturnType = typeArgument instanceof Class<?> ? (Class<?>) typeArgument
-									: null;
-							if (!ClassUtils.isPrimitiveOrWrapper(methodReturnType)
+							Class<?> methodReturnType = ModernReactiveSupport.outcomeClass(mcpToolMethod);
+							if (methodReturnType != null && !ClassUtils.isPrimitiveOrWrapper(methodReturnType)
 									&& !ClassUtils.isSimpleValueType(methodReturnType)) {
-								toolBuilder.outputSchema(this.getJsonMapper(),
-										McpJsonSchemaGenerator.generateFromClass((Class<?>) typeArgument));
+								toolBuilder.outputSchema(this.getJsonMapper(), McpJsonSchemaGenerator
+									.generateOutputSchema(typeArgument, this.getJsonMapper()));
 							}
 						});
 					}
@@ -137,7 +138,7 @@ public class AsyncMcpToolProvider extends AbstractMcpToolProvider {
 									: ReturnMode.TEXT;
 
 					BiFunction<McpAsyncServerExchange, CallToolRequest, Mono<CallToolResult>> methodCallback = new AsyncMcpToolMethodCallback(
-							returnMode, mcpToolMethod, toolObject);
+							this.toolJsonMapper(), returnMode, mcpToolMethod, toolObject);
 
 					AsyncToolSpecification toolSpec = AsyncToolSpecification.builder()
 						.tool(tool)

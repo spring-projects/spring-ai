@@ -8,9 +8,11 @@ package org.springframework.ai.mcp.annotation.method.tool;
 import java.lang.reflect.Method;
 import java.lang.reflect.UndeclaredThrowableException;
 
+import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -46,6 +48,11 @@ public abstract class AbstractAsyncMcpToolMethodCallback<T, RC extends McpReques
 
 	protected AbstractAsyncMcpToolMethodCallback(ReturnMode returnMode, Method toolMethod, Object toolObject) {
 		super(returnMode, toolMethod, toolObject);
+	}
+
+	protected AbstractAsyncMcpToolMethodCallback(@Nullable McpJsonMapper jsonMapper, ReturnMode returnMode,
+			Method toolMethod, Object toolObject) {
+		super(jsonMapper, returnMode, toolMethod, toolObject);
 	}
 
 	/**

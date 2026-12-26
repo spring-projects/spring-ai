@@ -48,7 +48,15 @@ public class KotlinModule implements Module {
 	private @Nullable Boolean isNullable(MemberScope<?, ?> member) {
 		KProperty<?> kotlinProperty = getKotlinProperty(member);
 		if (kotlinProperty != null) {
-			return kotlinProperty.getReturnType().isMarkedNullable();
+			KType type = kotlinProperty.getReturnType();
+			if (member.isFakeContainerItemScope()) {
+				if (type.getArguments().size() != 1) {
+					return null;
+				}
+				KType elementType = type.getArguments().get(0).getType();
+				return elementType != null && elementType.isMarkedNullable();
+			}
+			return type.isMarkedNullable();
 		}
 		return null;
 	}

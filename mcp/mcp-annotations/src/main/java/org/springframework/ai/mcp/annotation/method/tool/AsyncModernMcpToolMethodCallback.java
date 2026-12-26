@@ -70,12 +70,12 @@ public final class AsyncModernMcpToolMethodCallback extends
 	}
 
 	/**
-	 * @param jsonMapper the mapper that {@code McpModernRequestContext.inputResponse}
-	 * converts with, normally the server's, or null for the SDK default
+	 * @param jsonMapper the server mapper for tool arguments, results and MRTR input
+	 * responses, or null to use the defaults
 	 */
 	public AsyncModernMcpToolMethodCallback(ReturnMode returnMode, Method toolMethod, Object toolObject,
 			@Nullable McpJsonMapper jsonMapper) {
-		super(returnMode, toolMethod, toolObject);
+		super(jsonMapper, returnMode, toolMethod, toolObject);
 		for (Class<?> parameterType : toolMethod.getParameterTypes()) {
 			ModernMethodSupport.rejectLegacyContextParameter(parameterType, toolMethod);
 			ModernMethodSupport.rejectUnsupportedNotifierParameter(parameterType, toolMethod, McpAsyncNotifier.class);

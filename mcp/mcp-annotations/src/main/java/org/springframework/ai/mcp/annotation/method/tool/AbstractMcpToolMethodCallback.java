@@ -5,6 +5,7 @@
 
 package org.springframework.ai.mcp.annotation.method.tool;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
@@ -14,6 +15,8 @@ import java.util.Objects;
 import java.util.stream.Stream;
 
 import io.modelcontextprotocol.common.McpTransportContext;
+import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.json.TypeRef;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.jspecify.annotations.Nullable;
@@ -41,6 +44,8 @@ public abstract class AbstractMcpToolMethodCallback<T, RC extends McpRequestCont
 
 	private static final JsonHelper jsonHelper = new JsonHelper();
 
+	private final @Nullable McpJsonMapper jsonMapper;
+
 	protected final Method toolMethod;
 
 	protected final Object toolObject;
@@ -48,6 +53,12 @@ public abstract class AbstractMcpToolMethodCallback<T, RC extends McpRequestCont
 	protected final ReturnMode returnMode;
 
 	protected AbstractMcpToolMethodCallback(ReturnMode returnMode, Method toolMethod, Object toolObject) {
+		this(null, returnMode, toolMethod, toolObject);
+	}
+
+	protected AbstractMcpToolMethodCallback(@Nullable McpJsonMapper jsonMapper, ReturnMode returnMode,
+			Method toolMethod, Object toolObject) {
+		this.jsonMapper = jsonMapper;
 		this.toolMethod = toolMethod;
 		this.toolObject = toolObject;
 		this.returnMode = returnMode;
@@ -140,14 +151,38 @@ public abstract class AbstractMcpToolMethodCallback<T, RC extends McpRequestCont
 		if (value == null) {
 			return null;
 		}
-
-		if (type instanceof Class<?>) {
-			return jsonHelper.convertToTypedObject(value, (Class<?>) type);
+		if (this.jsonMapper == null) {
+			if (type instanceof Class<?> targetClass) {
+				return jsonHelper.convertToTypedObject(value, targetClass);
+			}
+			return jsonHelper.fromJson(jsonHelper.toJson(value, true), type);
 		}
 
-		// For generic types, use the fromJson method that accepts Type
+		// Raw arguments have already been decoded. Applying the server's output
+		// inclusion rules here would discard explicit nulls before deserialization.
+		if (value instanceof String && type instanceof Class<?> targetClass) {
+			try {
+				return this.jsonMapper.convertValue(value, targetClass);
+			}
+			catch (IllegalArgumentException ex) {
+				// The string may itself contain an encoded JSON object or array.
+			}
+		}
 		String json = jsonHelper.toJson(value, true);
-		return jsonHelper.fromJson(json, type);
+		try {
+			if (type instanceof Class<?> targetClass) {
+				return this.jsonMapper.readValue(json, targetClass);
+			}
+			return this.jsonMapper.readValue(json, new TypeRef<Object>() {
+				@Override
+				public Type getType() {
+					return type;
+				}
+			});
+		}
+		catch (IOException ex) {
+			throw new IllegalStateException("Failed to bind tool argument to " + type.getTypeName(), ex);
+		}
 	}
 
 	/**
@@ -170,7 +205,7 @@ public abstract class AbstractMcpToolMethodCallback<T, RC extends McpRequestCont
 		}
 
 		if (this.returnMode == ReturnMode.STRUCTURED) {
-			String jsonOutput = jsonHelper.toJson(result);
+			String jsonOutput = toJson(result);
 			Object structuredOutput = jsonHelper.fromJson(jsonOutput, Object.class);
 			return CallToolResult.builder().structuredContent(structuredOutput).build();
 		}
@@ -187,7 +222,19 @@ public abstract class AbstractMcpToolMethodCallback<T, RC extends McpRequestCont
 		}
 
 		// For other types, serialize to JSON
-		return CallToolResult.builder().addTextContent(jsonHelper.toJson(result)).build();
+		return CallToolResult.builder().addTextContent(toJson(result)).build();
+	}
+
+	private String toJson(@Nullable Object result) {
+		if (this.jsonMapper == null) {
+			return jsonHelper.toJson(result);
+		}
+		try {
+			return this.jsonMapper.writeValueAsString(result);
+		}
+		catch (IOException ex) {
+			throw new IllegalStateException("Failed to serialize tool result", ex);
+		}
 	}
 
 	/**

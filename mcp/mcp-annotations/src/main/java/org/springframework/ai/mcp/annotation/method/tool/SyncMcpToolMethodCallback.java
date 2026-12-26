@@ -5,14 +5,17 @@
 
 package org.springframework.ai.mcp.annotation.method.tool;
 
+import java.lang.reflect.Method;
 import java.lang.reflect.UndeclaredThrowableException;
 import java.util.function.BiFunction;
 
 import io.modelcontextprotocol.common.McpTransportContext;
+import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.context.DefaultMcpSyncRequestContext;
@@ -32,6 +35,15 @@ public final class SyncMcpToolMethodCallback
 
 	public SyncMcpToolMethodCallback(ReturnMode returnMode, java.lang.reflect.Method toolMethod, Object toolObject) {
 		super(returnMode, toolMethod, toolObject);
+	}
+
+	/**
+	 * Create a callback using the server's JSON mapper.
+	 * @since 2.1.2
+	 */
+	public SyncMcpToolMethodCallback(@Nullable McpJsonMapper jsonMapper, ReturnMode returnMode, Method toolMethod,
+			Object toolObject) {
+		super(jsonMapper, returnMode, toolMethod, toolObject);
 	}
 
 	/**

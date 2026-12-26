@@ -59,7 +59,7 @@ public class AsyncModernMcpToolProvider extends AbstractMcpToolProvider {
 		return McpAsyncTool.of(definition.tool(),
 				ModernMethodSupport.requiredCapabilities(mcpToolMethod, toolJavaAnnotation.requiredCapabilities()),
 				new AsyncModernMcpToolMethodCallback(definition.returnMode(), mcpToolMethod, toolObject,
-						this.getJsonMapper()));
+						this.toolJsonMapper()));
 	}
 
 }

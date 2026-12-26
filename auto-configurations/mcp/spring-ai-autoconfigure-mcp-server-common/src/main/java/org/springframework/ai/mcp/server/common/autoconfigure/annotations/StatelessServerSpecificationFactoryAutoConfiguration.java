@@ -8,6 +8,7 @@ package org.springframework.ai.mcp.server.common.autoconfigure.annotations;
 import java.util.List;
 
 import io.modelcontextprotocol.server.McpStatelessServerFeatures;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.mcp.annotation.McpComplete;
 import org.springframework.ai.mcp.annotation.McpPrompt;
@@ -20,6 +21,8 @@ import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStdioDisa
 import org.springframework.ai.mcp.server.common.autoconfigure.StatelessToolCallbackConverterAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration.ServerMcpAnnotatedBeans;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -72,10 +75,11 @@ public class StatelessServerSpecificationFactoryAutoConfiguration {
 
 		@Bean
 		public List<McpStatelessServerFeatures.SyncToolSpecification> toolSpecs(
-				ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations) {
+				ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations,
+				@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
 			List<Object> beansByAnnotation = beansWithMcpMethodAnnotations.getBeansByAnnotation(McpTool.class);
 			List<McpStatelessServerFeatures.SyncToolSpecification> syncToolSpecifications = SyncMcpAnnotationProviders
-				.statelessToolSpecifications(beansByAnnotation);
+				.statelessToolSpecifications(beansByAnnotation, ServerJsonMapper.from(jsonMapper));
 			return syncToolSpecifications;
 		}
 
@@ -115,9 +119,11 @@ public class StatelessServerSpecificationFactoryAutoConfiguration {
 
 		@Bean
 		public List<McpStatelessServerFeatures.AsyncToolSpecification> toolSpecs(
-				ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations) {
-			return AsyncMcpAnnotationProviders
-				.statelessToolSpecifications(beansWithMcpMethodAnnotations.getBeansByAnnotation(McpTool.class));
+				ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations,
+				@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
+			return AsyncMcpAnnotationProviders.statelessToolSpecifications(
+					beansWithMcpMethodAnnotations.getBeansByAnnotation(McpTool.class),
+					ServerJsonMapper.from(jsonMapper));
 		}
 
 	}

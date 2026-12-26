@@ -106,12 +106,40 @@ public final class AsyncMcpAnnotationProviders {
 
 	// TOOL
 	public static List<AsyncToolSpecification> toolSpecifications(List<Object> toolObjects) {
-		return new SpringAiAsyncMcpToolProvider(toolObjects).getToolSpecifications();
+		return toolSpecifications(toolObjects, null);
+	}
+
+	/**
+	 * @param jsonMapper the server mapper for tool arguments and results, or null for the
+	 * default
+	 * @since 2.1.2
+	 */
+	public static List<AsyncToolSpecification> toolSpecifications(List<Object> toolObjects,
+			@Nullable McpJsonMapper jsonMapper) {
+		SpringAiAsyncMcpToolProvider provider = new SpringAiAsyncMcpToolProvider(toolObjects);
+		if (jsonMapper != null) {
+			provider.setJsonMapper(jsonMapper);
+		}
+		return provider.getToolSpecifications();
 	}
 
 	public static List<McpStatelessServerFeatures.AsyncToolSpecification> statelessToolSpecifications(
 			List<Object> toolObjects) {
-		return new SpringAiAsyncStatelessMcpToolProvider(toolObjects).getToolSpecifications();
+		return statelessToolSpecifications(toolObjects, null);
+	}
+
+	/**
+	 * @param jsonMapper the server mapper for tool arguments and results, or null for the
+	 * default
+	 * @since 2.1.2
+	 */
+	public static List<McpStatelessServerFeatures.AsyncToolSpecification> statelessToolSpecifications(
+			List<Object> toolObjects, @Nullable McpJsonMapper jsonMapper) {
+		SpringAiAsyncStatelessMcpToolProvider provider = new SpringAiAsyncStatelessMcpToolProvider(toolObjects);
+		if (jsonMapper != null) {
+			provider.setJsonMapper(jsonMapper);
+		}
+		return provider.getToolSpecifications();
 	}
 
 	// MODERN (2026-07-28) SERVER
@@ -123,8 +151,8 @@ public final class AsyncMcpAnnotationProviders {
 	}
 
 	/**
-	 * @param jsonMapper the server's mapper, used for the tool schemas and for converting
-	 * MRTR input responses, or {@code null} for the SDK default
+	 * @param jsonMapper the server mapper for tool schemas, arguments, results and MRTR
+	 * input responses, or {@code null} to use the defaults
 	 * @since 2.1.0
 	 */
 	public static List<McpAsyncTool> modernTools(List<Object> toolObjects, @Nullable McpJsonMapper jsonMapper) {

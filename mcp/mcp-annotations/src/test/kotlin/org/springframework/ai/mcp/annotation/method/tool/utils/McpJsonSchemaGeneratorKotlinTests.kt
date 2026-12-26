@@ -5,6 +5,7 @@
 
 package org.springframework.ai.mcp.annotation.method.tool.utils
 
+import io.modelcontextprotocol.json.McpJsonDefaults
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.ai.mcp.annotation.McpTool
@@ -15,6 +16,18 @@ import tools.jackson.databind.json.JsonMapper
 class McpJsonSchemaGeneratorKotlinTests {
 
 	private val jsonMapper = JsonMapper()
+
+	@Test
+	fun `nullable Kotlin output properties accept null and omission`() {
+		val schema = jsonMapper.readTree(McpJsonSchemaGenerator.generateOutputSchema(Item::class.java, McpJsonDefaults.getMapper()))
+		val properties = schema["properties"]
+
+		assertThat(properties["endedAt"]["type"].toString()).contains("string", "null")
+		assertThat(properties["id"]["type"].asString()).isEqualTo("string")
+		assertThat(properties["items"]["items"]["type"].isArray).isTrue()
+		assertThat(properties["other"]["items"]["type"].asString()).isEqualTo("string")
+		assertThat(requiredNames(schema["required"])).contains("id").doesNotContain("endedAt")
+	}
 
 	@Test
 	fun `nullable Kotlin properties are not required in MCP tool input schemas`() {
@@ -66,6 +79,8 @@ class McpJsonSchemaGeneratorKotlinTests {
 	private data class Filter(val name: String? = null, val ids: List<String>? = null)
 
 	private data class SearchRequest(val query: String, val filter: String? = null)
+
+	private data class Item(val id: String, val endedAt: String?, val items: List<String?>, val other: List<String>?)
 
 	private class SearchTools {
 
