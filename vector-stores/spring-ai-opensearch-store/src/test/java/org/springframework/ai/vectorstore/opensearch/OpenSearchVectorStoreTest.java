@@ -18,6 +18,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.opensearch.client.json.jackson.JacksonJsonpMapper;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.ShardStatistics;
 import org.opensearch.client.opensearch.core.BulkRequest;
@@ -27,6 +28,11 @@ import org.opensearch.client.opensearch.core.search.Hit;
 import org.opensearch.client.opensearch.core.search.HitsMetadata;
 import org.opensearch.client.opensearch.core.search.TotalHits;
 import org.opensearch.client.opensearch.core.search.TotalHitsRelation;
+import org.opensearch.client.opensearch.indices.CreateIndexRequest;
+import org.opensearch.client.opensearch.indices.ExistsRequest;
+import org.opensearch.client.opensearch.indices.OpenSearchIndicesClient;
+import org.opensearch.client.transport.OpenSearchTransport;
+import org.opensearch.client.transport.endpoints.BooleanResponse;
 
 import org.springframework.ai.document.Document;
 import org.springframework.ai.document.DocumentMetadata;
@@ -38,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -63,6 +70,100 @@ class OpenSearchVectorStoreTest {
 		lenient().when(this.mockEmbeddingModel.dimensions()).thenReturn(3);
 		lenient().when(this.mockOpenSearchClient.bulk(any(BulkRequest.class))).thenReturn(this.mockBulkResponse);
 		lenient().when(this.mockBulkResponse.errors()).thenReturn(false);
+	}
+
+	@Test
+	void shouldApplyMappingsAndSettingsFromCustomIndexConfiguration() throws IOException {
+		String mapping = """
+				{
+				  "mappings": {
+				    "properties": {
+				      "embedding": {
+				        "type": "knn_vector", "dimension": 3,
+				        "method": { "name": "hnsw", "engine": "lucene", "space_type": "cosinesimil" }
+				      },
+				      "content": { "type": "text", "analyzer": "standard" }
+				    }
+				  },
+				  "settings": {
+				    "index": { "knn": true, "number_of_shards": 1, "number_of_replicas": 0 }
+				  }
+				}
+				""";
+
+		CreateIndexRequest request = initializeIndex(mapping);
+
+		assertThat(request.mappings().properties().get("embedding").knnVector().dimension()).isEqualTo(3);
+		var method = request.mappings().properties().get("embedding").knnVector().method();
+		assertThat(method.name()).isEqualTo("hnsw");
+		assertThat(method.engine()).isEqualTo("lucene");
+		assertThat(method.spaceType()).isEqualTo("cosinesimil");
+		assertThat(request.mappings().properties().get("content").text().analyzer()).isEqualTo("standard");
+		assertThat(request.settings().index().knn()).isTrue();
+		assertThat(request.settings().index().numberOfShards()).isEqualTo(1);
+		assertThat(request.settings().index().numberOfReplicas()).isZero();
+	}
+
+	@Test
+	void shouldPreserveExistingMappingOnlyConfiguration() throws IOException {
+		CreateIndexRequest request = initializeIndex("""
+				{ "properties": { "embedding": { "type": "knn_vector", "dimension": %s } } }
+				""");
+		assertThat(request.mappings().properties().get("embedding").knnVector().dimension()).isEqualTo(3);
+		assertThat(request.settings().knn()).isTrue();
+	}
+
+	@Test
+	void shouldEnableKnnByDefaultWhenCustomSettingsOmitIt() throws IOException {
+		CreateIndexRequest request = initializeIndex("""
+				{
+				  "mappings": { "properties": { "embedding": { "type": "knn_vector", "dimension": 3 } } },
+				  "settings": { "number_of_replicas": 0 }
+				}
+				""");
+		assertThat(request.settings().knn()).isTrue();
+		assertThat(request.settings().numberOfReplicas()).isZero();
+	}
+
+	@Test
+	void shouldEnableKnnWithinNestedIndexSettingsWhenOmitted() throws IOException {
+		CreateIndexRequest request = initializeIndex("""
+				{
+				  "mappings": { "properties": { "embedding": { "type": "knn_vector", "dimension": 3 } } },
+				  "settings": { "index": { "number_of_replicas": 0 } }
+				}
+				""");
+		assertThat(request.settings().index().knn()).isTrue();
+		assertThat(request.settings().index().numberOfReplicas()).isZero();
+	}
+
+	@Test
+	void shouldRespectExplicitKnnSetting() throws IOException {
+		CreateIndexRequest request = initializeIndex("""
+				{
+				  "mappings": { "properties": { "embedding": { "type": "knn_vector", "dimension": 3 } } },
+				  "settings": { "index": { "knn": false } }
+				}
+				""");
+		assertThat(request.settings().index().knn()).isFalse();
+		assertThat(request.settings().knn()).isNull();
+	}
+
+	private CreateIndexRequest initializeIndex(String mapping) throws IOException {
+		OpenSearchTransport transport = mock(OpenSearchTransport.class);
+		when(this.mockOpenSearchClient._transport()).thenReturn(transport);
+		when(this.mockOpenSearchClient.indices()).thenReturn(new OpenSearchIndicesClient(transport));
+		when(transport.jsonpMapper()).thenReturn(new JacksonJsonpMapper());
+		when(transport.performRequest(any(ExistsRequest.class), any(), any())).thenReturn(new BooleanResponse(false));
+		OpenSearchVectorStore.builder(this.mockOpenSearchClient, this.mockEmbeddingModel)
+			.mappingJson(mapping)
+			.initializeSchema(true)
+			.build()
+			.afterPropertiesSet();
+
+		ArgumentCaptor<CreateIndexRequest> captor = ArgumentCaptor.forClass(CreateIndexRequest.class);
+		verify(transport).performRequest(captor.capture(), any(), any());
+		return captor.getValue();
 	}
 
 	@ParameterizedTest(name = "manageDocumentIds={0}")
