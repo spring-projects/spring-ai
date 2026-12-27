@@ -289,10 +289,14 @@ public class GoogleGenAiChatOptionsTest extends AbstractChatOptionsTests<GoogleG
 	}
 
 	@Test
-	public void testVideoFpsMustBePositive() {
+	public void testVideoFpsMustBeWithinSupportedRange() {
+		assertThat(GoogleGenAiChatOptions.builder().videoFps(0.5).build().getVideoFps()).isEqualTo(0.5);
+		assertThat(GoogleGenAiChatOptions.builder().videoFps(24.0).build().getVideoFps()).isEqualTo(24.0);
 		assertThatIllegalArgumentException().isThrownBy(() -> GoogleGenAiChatOptions.builder().videoFps(0.0))
 			.withMessageContaining("videoFps");
 		assertThatIllegalArgumentException().isThrownBy(() -> GoogleGenAiChatOptions.builder().videoFps(-1.0))
+			.withMessageContaining("videoFps");
+		assertThatIllegalArgumentException().isThrownBy(() -> GoogleGenAiChatOptions.builder().videoFps(24.1))
 			.withMessageContaining("videoFps");
 	}
 

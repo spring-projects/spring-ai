@@ -639,13 +639,14 @@ public class GoogleGenAiChatOptions implements ToolCallingChatOptions, Structure
 
 		/**
 		 * Set the frame rate, in frames per second, at which video media is sampled.
-		 * @param videoFps the video frame rate, must be greater than 0, or {@code null}
-		 * to use the API default of 1 frame per second
+		 * @param videoFps the video frame rate, must be greater than 0 and at most 24, or
+		 * {@code null} to use the API default of 1 frame per second
 		 * @return this builder
 		 * @since 2.1.2
 		 */
 		public B videoFps(@Nullable Double videoFps) {
-			Assert.isTrue(videoFps == null || videoFps > 0, "videoFps must be greater than 0");
+			Assert.isTrue(videoFps == null || (videoFps > 0 && videoFps <= 24),
+					"videoFps must be greater than 0 and at most 24");
 			this.videoFps = videoFps;
 			return self();
 		}
