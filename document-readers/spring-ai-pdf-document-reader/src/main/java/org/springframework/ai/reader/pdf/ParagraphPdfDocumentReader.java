@@ -14,6 +14,7 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.pdfparser.PDFParser;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.document.Document;
@@ -177,9 +178,16 @@ public class ParagraphPdfDocumentReader implements DocumentReader {
 		// Page started from index 0, while PDFBOx getPage return them from index 1.
 		int startPage = fromParagraph.startPageNumber() - 1;
 		int endPage = toParagraph.startPageNumber() - 1;
+		boolean endsAtNextParagraph = true;
 
-		if (fromParagraph == toParagraph || endPage < startPage) {
+		if (fromParagraph == toParagraph) {
+			// Nothing follows the last paragraph, so it runs to the end of the document.
+			endPage = this.document.getNumberOfPages() - 1;
+			endsAtNextParagraph = false;
+		}
+		else if (endPage < startPage) {
 			endPage = startPage;
+			endsAtNextParagraph = false;
 		}
 
 		try {
@@ -192,36 +200,13 @@ public class ParagraphPdfDocumentReader implements DocumentReader {
 			for (int pageNumber = startPage; pageNumber <= endPage; pageNumber++) {
 
 				var page = this.document.getPage(pageNumber);
-				float pageHeight = page.getMediaBox().getHeight();
-
-				int fromPos = fromParagraph.position();
-				int toPos = (fromParagraph != toParagraph) ? toParagraph.position() : 0;
 
 				int x = (int) page.getMediaBox().getLowerLeftX();
 				int w = (int) page.getMediaBox().getWidth();
-				int y;
-				int h;
-
-				if (pageNumber == startPage && pageNumber == endPage) {
-					y = toPos;
-					h = fromPos - toPos;
-				}
-				else if (pageNumber == startPage) {
-					y = 0;
-					h = fromPos;
-				}
-				else if (pageNumber == endPage) {
-					y = toPos;
-					h = (int) pageHeight - toPos;
-				}
-				else {
-					y = 0;
-					h = (int) pageHeight;
-				}
-
-				if (h < 0) {
-					h = 0;
-				}
+				int y = (pageNumber == startPage) ? distanceFromTop(page, fromParagraph) : 0;
+				int bottom = (endsAtNextParagraph && pageNumber == endPage) ? distanceFromTop(page, toParagraph)
+						: (int) Math.ceil(page.getCropBox().getHeight());
+				int h = Math.max(0, bottom - y);
 
 				pdfTextStripper.addRegion("pdfPageRegion", new Rectangle(x, y, w, h));
 				pdfTextStripper.extractRegions(page);
@@ -244,6 +229,18 @@ public class ParagraphPdfDocumentReader implements DocumentReader {
 		catch (Exception e) {
 			throw new RuntimeException(e);
 		}
+	}
+
+	/**
+	 * Outline positions are measured from the bottom of the page, while the text stripper
+	 * measures from the top. A paragraph without a position starts at the top of its
+	 * page.
+	 */
+	private static int distanceFromTop(PDPage page, Paragraph paragraph) {
+		if (paragraph.position() <= 0) {
+			return 0;
+		}
+		return Math.max(0, (int) page.getCropBox().getUpperRightY() - paragraph.position());
 	}
 
 }
