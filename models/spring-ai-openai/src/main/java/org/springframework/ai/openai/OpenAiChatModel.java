@@ -7,12 +7,14 @@ package org.springframework.ai.openai;
 
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -403,8 +405,22 @@ public final class OpenAiChatModel implements ChatModel {
 	private Flux<ChatResponse> toStreamedChatResponses(Flux<ChatCompletionChunk> chunks,
 			ChatCompletionCreateParams request, StreamAccumulator streamAccumulator) {
 		List<ChatCompletionChunk> toolCallChunks = new ArrayList<>();
+		Set<Long> unfinishedToolChoices = new HashSet<>();
 		return chunks.concatMapIterable(chunk -> {
-			if (toolCallChunks.isEmpty() && !ChunkMerger.hasToolCall(chunk)) {
+			boolean hasToolCall = false;
+			for (Choice choice : chunk.choices()) {
+				if (!choice.delta().toolCalls().orElse(List.of()).isEmpty()) {
+					hasToolCall = true;
+					unfinishedToolChoices.add(choice.index());
+				}
+				if (choice.finishReason()
+					.flatMap(reason -> reason._value().asString())
+					.filter(StringUtils::hasText)
+					.isPresent()) {
+					unfinishedToolChoices.remove(choice.index());
+				}
+			}
+			if (toolCallChunks.isEmpty() && !hasToolCall) {
 				return List
 					.of(toStreamedChatResponse(ChunkMerger.chunkToChatCompletion(chunk), request, streamAccumulator));
 			}
@@ -414,15 +430,20 @@ public final class OpenAiChatModel implements ChatModel {
 			if (deltaResponse != null) {
 				responses.add(deltaResponse);
 			}
-			if (ChunkMerger.toolCallsDone(chunk)) {
+			if (unfinishedToolChoices.isEmpty() && ChunkMerger.toolCallsDone(chunk)) {
 				responses.add(mergeToolCallChunks(toolCallChunks, request, streamAccumulator));
 			}
 			return responses;
-		})
-			// A stream that ends inside a tool call, for instance on finish reason
-			// "length", still yields the merged tool call chunks.
-			.concatWith(Flux.defer(() -> toolCallChunks.isEmpty() ? Flux.empty()
-					: Flux.just(mergeToolCallChunks(toolCallChunks, request, streamAccumulator))));
+		}).concatWith(Flux.defer(() -> {
+			// EOF alone does not complete a tool call. A choice may still be waiting
+			// for its arguments even if another choice has already finished.
+			if (!unfinishedToolChoices.isEmpty()) {
+				return Flux.error(new IllegalStateException("Tool call stream ended without a finish reason"));
+			}
+			// Keep explicit finish reasons such as "length" on the merged response.
+			return toolCallChunks.isEmpty() ? Flux.empty()
+					: Flux.just(mergeToolCallChunks(toolCallChunks, request, streamAccumulator));
+		}));
 	}
 
 	private ChatResponse mergeToolCallChunks(List<ChatCompletionChunk> toolCallChunks,
@@ -1731,11 +1752,6 @@ public final class OpenAiChatModel implements ChatModel {
 	}
 
 	static final class ChunkMerger {
-
-		static boolean hasToolCall(ChatCompletionChunk chunk) {
-			return !chunk.choices().isEmpty()
-					&& chunk.choices().get(0).delta().toolCalls().filter(toolCalls -> !toolCalls.isEmpty()).isPresent();
-		}
 
 		static boolean toolCallsDone(ChatCompletionChunk chunk) {
 			return !chunk.choices().isEmpty()

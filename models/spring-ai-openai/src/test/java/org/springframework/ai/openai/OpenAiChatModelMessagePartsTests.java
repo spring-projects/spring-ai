@@ -63,6 +63,7 @@ import org.springframework.ai.content.Media;
 import org.springframework.util.MimeTypeUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -596,6 +597,44 @@ class OpenAiChatModelMessagePartsTests {
 		// nothing is lost: the text deltas are concatenated in arrival order
 		AssistantMessage aggregated = aggregatedRef.get().getResult().getOutput();
 		assertThat(aggregated.getParts()).containsExactly(ReasoningPart.of("Think."), TextPart.of("Second.First."));
+	}
+
+	@Test
+	void streamingToolCallWithoutFinishReasonIsNotExecutable() {
+		List<ChatCompletionChunk> chunks = List
+			.of(streamingChunk(delta -> delta.toolCalls(List.of(toolCallDelta("call_1", "getWeather", ""))), null));
+
+		assertThatIllegalStateException()
+			.isThrownBy(
+					() -> streamResponses(chunks).doOnNext(response -> assertThat(response.hasToolCalls()).isFalse())
+						.blockLast())
+			.withMessageContaining("finish reason");
+	}
+
+	@Test
+	void streamingToolCallNeedsItsOwnChoiceToFinish() {
+		List<ChatCompletionChunk> chunks = List.of(
+				streamingChunk(0, delta -> delta.toolCalls(List.of(toolCallDelta("call_a", "getWeather", "{}"))), null),
+				streamingChunk(1, delta -> delta.toolCalls(List.of(toolCallDelta("call_b", "getTime", "{}"))), null),
+				streamingChunk(0, delta -> {
+				}, ChatCompletionChunk.Choice.FinishReason.TOOL_CALLS));
+
+		assertThatIllegalStateException()
+			.isThrownBy(
+					() -> streamResponses(chunks).doOnNext(response -> assertThat(response.hasToolCalls()).isFalse())
+						.blockLast())
+			.withMessageContaining("finish reason");
+	}
+
+	@Test
+	void streamingToolCallWithLengthFinishReasonPreservesTheReason() {
+		List<ChatCompletionChunk> chunks = List
+			.of(streamingChunk(delta -> delta.toolCalls(List.of(toolCallDelta("call_1", "getWeather", "{"))),
+					ChatCompletionChunk.Choice.FinishReason.LENGTH));
+
+		ChatResponse response = streamResponses(chunks).blockLast();
+
+		assertThat(response.getResult().getMetadata().getFinishReason()).isEqualTo("LENGTH");
 	}
 
 	@Test
