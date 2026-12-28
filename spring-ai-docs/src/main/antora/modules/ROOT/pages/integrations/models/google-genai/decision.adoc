@@ -7,9 +7,6 @@ A decision model picks one result from a known set of possible results, such as 
 By default, it uses the `gemini-decision-1` model.
 The model decides about text, images, audio, video and PDF documents, and it generates no text, so only the input tokens are billed.
 
-NOTE: The Decisions API is served by the Gemini Developer API only.
-It is not available through Vertex AI, so the decision model takes an API key and has no Vertex AI settings.
-
 == Prerequisites
 
 . Create an API key on the https://aistudio.google.com/app/apikey[Google AI Studio API Keys page].
@@ -268,8 +265,23 @@ GoogleGenAiDecisionModel decisionModel = GoogleGenAiDecisionModel.builder()
     .build();
 ----
 
-The decision model requests the `v1beta` version of the API, whatever version the client uses for its other calls.
+For the Gemini Developer API, the decision model requests the `v1beta` version of the API, whatever version the client uses for its other calls.
 You can change it with the `apiVersion` of the connection details.
+For a Vertex AI client built by the connection details, set `projectId` and optionally `location`, `credentials`, and `apiVersion`.
+The location defaults to `global`, and the SDK uses Application Default Credentials when `credentials` is unset.
+An API key takes precedence over these Vertex AI settings.
+For a custom Vertex AI client, configure the API version on the client itself.
+
+For example, to supply Google credentials explicitly:
+
+[source,java]
+----
+GoogleGenAiDecisionConnectionDetails connectionDetails = GoogleGenAiDecisionConnectionDetails.builder()
+    .projectId("my-project")
+    .location("us-central1")
+    .credentials(googleCredentials)
+    .build();
+----
 
 With Spring Boot, a `GoogleGenAiDecisionConnectionDetails` bean of your own replaces the auto-configured connection.
 

@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
+import com.google.auth.oauth2.AccessToken;
+import com.google.auth.oauth2.GoogleCredentials;
 import com.google.genai.ApiClient;
 import com.google.genai.Client;
 import com.google.genai.types.HttpOptions;
@@ -605,19 +607,85 @@ class GoogleGenAiDecisionModelTests {
 	}
 
 	@Test
-	void connectionDetailsNeedAnApiKeyAndRejectVertexAi() {
+	void connectionDetailsRequireAnApiKeyOrProjectId() {
 		Client vertexClient = mock(Client.class);
 		given(vertexClient.vertexAI()).willReturn(true);
 
 		assertThatThrownBy(() -> GoogleGenAiDecisionConnectionDetails.builder().build())
 			.isInstanceOf(IllegalArgumentException.class)
 			.hasMessageContaining("API key");
-		assertThatThrownBy(() -> GoogleGenAiDecisionConnectionDetails.builder().client(vertexClient).build())
-			.isInstanceOf(IllegalArgumentException.class)
-			.hasMessageContaining("Vertex AI");
+		assertThat(GoogleGenAiDecisionConnectionDetails.builder().client(vertexClient).build().getGenAiClient())
+			.isSameAs(vertexClient);
 		assertThat(
 				GoogleGenAiDecisionConnectionDetails.builder().apiKey("test-key").build().getGenAiClient().vertexAI())
 			.isFalse();
+	}
+
+	@Test
+	void connectionDetailsBuildVertexAiClientWithCredentials() {
+		GoogleCredentials credentials = GoogleCredentials.create(new AccessToken("test-token", null));
+		Client client = GoogleGenAiDecisionConnectionDetails.builder()
+			.projectId("test-project")
+			.credentials(credentials)
+			.apiVersion("v1beta1")
+			.timeout(Duration.ofSeconds(30))
+			.build()
+			.getGenAiClient();
+		ApiClient apiClient = (ApiClient) ReflectionTestUtils.getField(client, "apiClient");
+
+		assertThat(client.vertexAI()).isTrue();
+		assertThat(apiClient).isNotNull();
+		assertThat(apiClient.project()).isEqualTo("test-project");
+		assertThat(apiClient.location()).isEqualTo("global");
+		assertThat(apiClient.credentials()).isSameAs(credentials);
+		assertThat(apiClient.httpOptions().apiVersion()).contains("v1beta1");
+		assertThat(timeout(client)).contains(30_000);
+		Client regionalClient = GoogleGenAiDecisionConnectionDetails.builder()
+			.projectId("test-project")
+			.location("us-central1")
+			.credentials(credentials)
+			.build()
+			.getGenAiClient();
+		ApiClient regionalApiClient = (ApiClient) ReflectionTestUtils.getField(regionalClient, "apiClient");
+		assertThat(regionalApiClient).isNotNull();
+		assertThat(regionalApiClient.location()).isEqualTo("us-central1");
+	}
+
+	@Test
+	void apiKeyTakesPrecedenceOverVertexAiSettings() {
+		Client client = GoogleGenAiDecisionConnectionDetails.builder()
+			.apiKey("test-key")
+			.projectId("test-project")
+			.credentials(GoogleCredentials.create(new AccessToken("test-token", null)))
+			.build()
+			.getGenAiClient();
+
+		assertThat(client.vertexAI()).isFalse();
+	}
+
+	@Test
+	void vertexAiDecisionUsesLocationAndCredentials() throws Exception {
+		stubResponse(yesNoResponse(0.9));
+		String baseUrl = this.server.url("/").toString();
+		Client vertexClient = Client.builder()
+			.project("test-project")
+			.location("us-central1")
+			.credentials(GoogleCredentials.create(new AccessToken("test-token", null)))
+			.vertexAI(true)
+			.httpOptions(HttpOptions.builder().baseUrl(baseUrl).apiVersion("v1beta1").build())
+			.build();
+		GoogleGenAiDecisionModel vertexModel = this.model.mutate()
+			.connectionDetails(GoogleGenAiDecisionConnectionDetails.builder()
+				.client(vertexClient)
+				.apiVersion("ignored-for-custom-vertex-client")
+				.build())
+			.build();
+
+		vertexModel.call("x", DEFECT);
+
+		RecordedRequest request = this.server.takeRequest();
+		assertThat(request.getPath()).isEqualTo("/v1beta1/projects/test-project/locations/us-central1/decisions");
+		assertThat(request.getHeader("Authorization")).isEqualTo("Bearer test-token");
 	}
 
 	@Test
