@@ -5,8 +5,10 @@
 
 package org.springframework.ai.vectorstore.gemfire;
 
+import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -40,6 +42,16 @@ class GemFireAiSearchFilterExpressionConverterTest {
 		vectorExpr = this.converter.convertExpression(
 				new Filter.Expression(EQ, new Filter.Key("activationDate"), new Filter.Value("1970-01-01T00:00:02Z")));
 		assertThat(vectorExpr).isEqualTo("activationDate:1970-01-01T00:00:02Z");
+	}
+
+	@Test
+	public void testDatesConcurrently() {
+		IntStream.range(0, 1000).parallel().forEach(i -> {
+			Instant instant = Instant.ofEpochSecond(1704637752L + i * 86401L);
+			String vectorExpr = this.converter.convertExpression(
+					new Filter.Expression(EQ, new Filter.Key("activationDate"), new Filter.Value(Date.from(instant))));
+			assertThat(vectorExpr).isEqualTo("activationDate:" + instant);
+		});
 	}
 
 	@Test

@@ -3,9 +3,11 @@
  * the NOTICE and LICENSE files distributed with this project.
  */
 
+import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.core.document.Document;
@@ -38,6 +40,18 @@ class S3FilterExpressionConverterTests {
 		filter = Document.fromMap(
 				Map.of("activationDate", Document.fromMap(Map.of("$eq", Document.fromString("1970-01-01T00:00:02Z")))));
 		assertThat(vectorExpr).isEqualTo(filter);
+	}
+
+	@Test
+	public void testDatesConcurrently() {
+		IntStream.range(0, 1000).parallel().forEach(i -> {
+			Instant instant = Instant.ofEpochSecond(1704637752L + i * 86401L);
+			Document vectorExpr = this.converter.convertExpression(new Filter.Expression(ExpressionType.EQ,
+					new Filter.Key("activationDate"), new Filter.Value(Date.from(instant))));
+			Document filter = Document.fromMap(
+					Map.of("activationDate", Document.fromMap(Map.of("$eq", Document.fromString(instant.toString())))));
+			assertThat(vectorExpr).isEqualTo(filter);
+		});
 	}
 
 	@Test

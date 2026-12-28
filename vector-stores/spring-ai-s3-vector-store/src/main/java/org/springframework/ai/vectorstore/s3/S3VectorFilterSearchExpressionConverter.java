@@ -6,12 +6,12 @@
 package org.springframework.ai.vectorstore.s3;
 
 import java.math.BigDecimal;
-import java.text.SimpleDateFormat;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.TimeZone;
 
 import software.amazon.awssdk.core.SdkNumber;
 import software.amazon.awssdk.core.document.Document;
@@ -25,11 +25,10 @@ import org.springframework.ai.vectorstore.filter.Filter;
  */
 public class S3VectorFilterSearchExpressionConverter implements S3VectorFilterExpressionConverter {
 
-	private final SimpleDateFormat dateFormat;
+	private final DateTimeFormatter dateFormat;
 
 	public S3VectorFilterSearchExpressionConverter() {
-		this.dateFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'");
-		this.dateFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
+		this.dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
 	}
 
 	private String getOperationSymbol(Filter.ExpressionType exp) {
@@ -106,7 +105,7 @@ public class S3VectorFilterSearchExpressionConverter implements S3VectorFilterEx
 			return Document.fromNumber(toSdkNumber(n));
 		}
 		if (value instanceof Date d) {
-			return Document.fromString(this.dateFormat.format(d));
+			return Document.fromString(this.dateFormat.format(d.toInstant()));
 		}
 		if (value instanceof List<?> list) {
 			List<Document> converted = list.stream().map(this::convertToDocument).toList();
