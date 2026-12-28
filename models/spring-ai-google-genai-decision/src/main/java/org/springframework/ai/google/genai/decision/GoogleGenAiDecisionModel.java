@@ -48,10 +48,6 @@ import org.springframework.util.StringUtils;
  * The model does not retry: the SDK client already does, with up to five attempts by
  * default, as the {@code HttpOptions} it is built with say.
  *
- * <p>
- * The API is served by the Gemini Developer API only, so the model needs a client
- * configured with an API key, not one for Vertex AI.
- *
  * @author Christian Tzolov
  * @since 2.1.1
  * @see <a href="https://aistudio.google.com/docs/decisions-api">Gemini Decisions API</a>
@@ -134,7 +130,9 @@ public final class GoogleGenAiDecisionModel implements DecisionModel {
 			CreateDecisionRequest request) {
 		CreateDecisionResponse response;
 		try {
-			response = this.genAiClient.decisions.create(this.connectionDetails.getApiVersion(), request, null)
+			// Vertex AI uses the SDK's API version parameter for the location.
+			String apiVersion = this.genAiClient.vertexAI() ? null : this.connectionDetails.getApiVersion();
+			response = this.genAiClient.decisions.create(apiVersion, request, null)
 				.createDecisionResponse()
 				.orElseThrow(() -> new IllegalStateException("The Gemini Decisions API returned no decision"));
 		}
@@ -200,7 +198,7 @@ public final class GoogleGenAiDecisionModel implements DecisionModel {
 		}
 
 		/**
-		 * The connection to the Gemini Developer API. It is required.
+		 * The connection to the API. It is required.
 		 */
 		public Builder connectionDetails(GoogleGenAiDecisionConnectionDetails connectionDetails) {
 			this.connectionDetails = connectionDetails;
