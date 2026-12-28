@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.apache.commons.logging.Log;
@@ -187,6 +188,10 @@ public class Neo4jVectorStore extends AbstractObservationVectorStore implements 
 
 	private final FilterExpressionConverter filterExpressionConverter;
 
+	private final SearchStrategy searchStrategy;
+
+	private final List<String> filterableMetadataFields;
+
 	// Cache for vectorDimensions(); a failed or missing read is not stored.
 	private volatile int resolvedVectorDimensions = UNKNOWN_DIMENSIONS;
 
@@ -208,6 +213,14 @@ public class Neo4jVectorStore extends AbstractObservationVectorStore implements 
 		this.constraintName = SchemaNames.sanitize(builder.constraintName).orElseThrow();
 		this.initializeSchema = builder.initializeSchema;
 		this.filterExpressionConverter = builder.filterExpressionConverter;
+		this.searchStrategy = builder.searchStrategy;
+		this.filterableMetadataFields = List.copyOf(builder.filterableMetadataFields);
+		Assert.isTrue(this.searchStrategy == SearchStrategy.SEARCH || this.filterableMetadataFields.isEmpty(),
+				"filterableMetadataFields requires the SEARCH strategy");
+		Assert.isTrue(
+				this.searchStrategy != SearchStrategy.SEARCH
+						|| this.filterExpressionConverter.getClass() == Neo4jVectorFilterExpressionConverter.class,
+				"The SEARCH strategy does not support a custom filterExpressionConverter");
 	}
 
 	@Override
@@ -355,9 +368,9 @@ public class Neo4jVectorStore extends AbstractObservationVectorStore implements 
 				"The similarity score is bounded between 0 and 1; least to most similar respectively.");
 
 		// Convert the filter first, so an invalid one fails before the model is called
-		String condition = searchCondition(request);
+		SearchStatement statement = searchStatement(request);
 		float[] embedding = this.embeddingModel.embed(request.getQuery());
-		return searchByEmbedding(embedding, condition, request);
+		return searchByEmbedding(embedding, statement);
 	}
 
 	@Override
@@ -370,33 +383,61 @@ public class Neo4jVectorStore extends AbstractObservationVectorStore implements 
 		// Neo4j rejects a query vector of the wrong size; checking here gives the same
 		// error before the query whenever the size is known.
 		checkDimensions("Query embedding", queryEmbedding.length, vectorDimensions());
-		return searchByEmbedding(queryEmbedding, searchCondition(request), request);
+		return searchByEmbedding(queryEmbedding, searchStatement(request));
 	}
 
-	private String searchCondition(SearchRequest request) {
+	private SearchStatement searchStatement(SearchRequest request) {
+		return (this.searchStrategy == SearchStrategy.SEARCH) ? searchClauseStatement(request)
+				: vectorQueryStatement(request);
+	}
+
+	private SearchStatement vectorQueryStatement(SearchRequest request) {
 		StringBuilder condition = new StringBuilder("score >= $threshold");
 		if (request.hasFilterExpression()) {
 			Assert.state(request.getFilterExpression() != null, "filter expression can't be null");
 			condition.append(" AND ")
 				.append(this.filterExpressionConverter.convertExpression(request.getFilterExpression()));
 		}
-		return condition.toString();
+		String query = """
+				CALL db.index.vector.queryNodes($indexName, $numberOfNearestNeighbours, $embeddingValue)
+				YIELD node, score
+				WHERE %s
+				RETURN node, score""".formatted(condition);
+		return new SearchStatement(query, Map.of("indexName", this.indexNameNotSanitized, "numberOfNearestNeighbours",
+				request.getTopK(), "threshold", request.getSimilarityThreshold()));
 	}
 
-	private List<Document> searchByEmbedding(float[] queryEmbedding, String condition, SearchRequest request) {
-		var embedding = Values.value(queryEmbedding);
-		try (var session = this.driver.session(this.sessionConfig)) {
-			String query = """
-					CALL db.index.vector.queryNodes($indexName, $numberOfNearestNeighbours, $embeddingValue)
-					YIELD node, score
-					WHERE %s
-					RETURN node, score""".formatted(condition);
+	private SearchStatement searchClauseStatement(SearchRequest request) {
+		var parameters = new HashMap<String, Object>();
+		String filterClause = "";
+		var filter = request.getFilterExpression();
+		if (filter != null) {
+			var converted = Neo4jSearchFilter.convert(filter, this.filterableMetadataFields);
+			filterClause = "WHERE " + converted.predicate();
+			parameters.putAll(converted.parameters());
+		}
+		parameters.put("topK", request.getTopK());
+		parameters.put("threshold", request.getSimilarityThreshold());
+		String query = """
+				CYPHER 25
+				MATCH (node:%s)
+				SEARCH node IN (
+					VECTOR INDEX %s
+					FOR $embeddingValue
+					%s
+					LIMIT $topK
+				) SCORE AS score
+				WHERE score >= $threshold
+				RETURN node, score
+				""".formatted(this.label, this.indexName, filterClause);
+		return new SearchStatement(query, parameters);
+	}
 
-			return session.executeRead(tx -> tx
-				.run(query,
-						Map.of("indexName", this.indexNameNotSanitized, "numberOfNearestNeighbours", request.getTopK(),
-								"embeddingValue", embedding, "threshold", request.getSimilarityThreshold()))
-				.list(this::recordToDocument));
+	private List<Document> searchByEmbedding(float[] queryEmbedding, SearchStatement statement) {
+		var parameters = new HashMap<>(statement.parameters());
+		parameters.put("embeddingValue", Values.value(queryEmbedding));
+		try (var session = this.driver.session(this.sessionConfig)) {
+			return session.executeRead(tx -> tx.run(statement.query(), parameters).list(this::recordToDocument));
 		}
 	}
 
@@ -429,14 +470,19 @@ public class Neo4jVectorStore extends AbstractObservationVectorStore implements 
 			if (existing == null) {
 				int dimensions = (this.embeddingDimension > 0) ? this.embeddingDimension
 						: this.embeddingModel.dimensions();
+				String filterProperties = this.filterableMetadataFields.stream()
+					.map(field -> "n." + SchemaNames.sanitize(METADATA_PREFIX + field, true).orElseThrow())
+					.collect(Collectors.joining(", "));
+				String filterDefinition = filterProperties.isEmpty() ? "" : "WITH [" + filterProperties + "]";
 				var statement = """
-						CREATE VECTOR INDEX %s IF NOT EXISTS FOR (n:%s) ON (n.%s)
+						%sCREATE VECTOR INDEX %s IF NOT EXISTS FOR (n:%s) ON (n.%s)
+						%s
 								OPTIONS {indexConfig: {
 								`vector.dimensions`: %d,
 								`vector.similarity_function`: '%s'
 								}}
-						""".formatted(this.indexName, this.label, this.embeddingProperty, dimensions,
-						this.distanceType.name);
+						""".formatted(this.searchStrategy == SearchStrategy.SEARCH ? "CYPHER 25 " : "", this.indexName,
+						this.label, this.embeddingProperty, filterDefinition, dimensions, this.distanceType.name);
 				session.executeWriteWithoutResult(tx -> tx.run(statement).consume());
 			}
 
@@ -460,7 +506,41 @@ public class Neo4jVectorStore extends AbstractObservationVectorStore implements 
 						+ " label and property already exists under another name.");
 			}
 		}
+		if (this.searchStrategy == SearchStrategy.SEARCH) {
+			checkSearchIndex();
+		}
 		cacheDimensions(existing);
+	}
+
+	/**
+	 * Checks that the vector index has what the SEARCH strategy needs, since IF NOT
+	 * EXISTS keeps an existing index as it is.
+	 */
+	private void checkSearchIndex() {
+		try (var session = this.driver.session(this.sessionConfig)) {
+			var index = session.run("""
+					SHOW VECTOR INDEXES YIELD name, entityType, labelsOrTypes, properties, options
+					WHERE name = $indexName
+					RETURN entityType, labelsOrTypes, properties, options
+					""", Map.of("indexName", this.indexNameNotSanitized)).single();
+			var properties = index.get("properties").asList(Value::asString);
+			var labels = index.get("labelsOrTypes").asList(Value::asString);
+			var config = index.get("options").get("indexConfig");
+			Value dimensions = config.get("vector.dimensions");
+			boolean compatible = "NODE".equals(index.get("entityType").asString()) && labels.size() == 1
+					&& SchemaNames.sanitize(labels.get(0)).orElseThrow().equals(this.label) && !properties.isEmpty()
+					&& SchemaNames.sanitize(properties.get(0)).orElseThrow().equals(this.embeddingProperty)
+					&& this.filterableMetadataFields.stream()
+						.allMatch(field -> properties.subList(1, properties.size()).contains(METADATA_PREFIX + field))
+					&& this.distanceType.name.equalsIgnoreCase(config.get("vector.similarity_function").asString())
+					&& (this.embeddingDimension == UNKNOWN_DIMENSIONS || dimensions.isNull()
+							|| dimensions.asInt() == this.embeddingDimension);
+			Assert.state(compatible, "Vector index '" + this.indexNameNotSanitized
+					+ "' is incompatible with the SEARCH configuration. Create a new index with the configured "
+					+ "label, embedding property, similarity function, dimensions and filterableMetadataFields, "
+					+ "then select it with indexName. Existing indexes are not migrated automatically. Found: "
+					+ index.asMap());
+		}
 	}
 
 	/**
@@ -583,6 +663,21 @@ public class Neo4jVectorStore extends AbstractObservationVectorStore implements 
 	}
 
 	/**
+	 * Strategy used to query the vector index.
+	 *
+	 * @since 2.1.2
+	 */
+	public enum SearchStrategy {
+
+		/** The default procedure-based search, with metadata post-filtering. */
+		VECTOR_QUERY,
+
+		/** Cypher 25 SEARCH with in-index filtering. Requires Neo4j 2026.01 or later. */
+		SEARCH
+
+	}
+
+	/**
 	 * An enum to configure the distance function used in the Neo4j vector index.
 	 */
 	public enum Neo4jDistanceType {
@@ -624,6 +719,10 @@ public class Neo4jVectorStore extends AbstractObservationVectorStore implements 
 		private String constraintName = DEFAULT_CONSTRAINT_NAME;
 
 		private boolean initializeSchema = false;
+
+		private SearchStrategy searchStrategy = SearchStrategy.VECTOR_QUERY;
+
+		private List<String> filterableMetadataFields = List.of();
 
 		private FilterExpressionConverter filterExpressionConverter = new Neo4jVectorFilterExpressionConverter();
 
@@ -775,11 +874,51 @@ public class Neo4jVectorStore extends AbstractObservationVectorStore implements 
 			return this;
 		}
 
+		/**
+		 * Sets the vector index query strategy. Defaults to
+		 * {@link SearchStrategy#VECTOR_QUERY}. The {@link SearchStrategy#SEARCH} strategy
+		 * requires Neo4j 2026.01 or later and does not fall back to post-filtering for
+		 * unsupported expressions or indexes.
+		 * @param searchStrategy the query strategy
+		 * @return this builder
+		 * @since 2.1.2
+		 */
+		public Builder searchStrategy(SearchStrategy searchStrategy) {
+			Assert.notNull(searchStrategy, "Search strategy must not be null");
+			this.searchStrategy = searchStrategy;
+			return this;
+		}
+
+		/**
+		 * Sets the metadata keys included in the vector index for SEARCH filtering. Use
+		 * logical keys, such as {@code category}, without the {@code metadata.} prefix.
+		 * Requires {@link SearchStrategy#SEARCH}. Existing indexes are not migrated;
+		 * externally managed indexes must already include these properties.
+		 * @param fields the metadata keys, empty by default
+		 * @return this builder
+		 * @since 2.1.2
+		 */
+		public Builder filterableMetadataFields(List<String> fields) {
+			Assert.notNull(fields, "Filterable metadata fields must not be null");
+			fields.forEach(field -> {
+				Assert.hasText(field, "Filterable metadata fields must not contain blank keys");
+				SchemaNames.sanitize(METADATA_PREFIX + field, true).orElseThrow();
+			});
+			this.filterableMetadataFields = fields.stream().distinct().toList();
+			return this;
+		}
+
 		@Override
 		public Neo4jVectorStore build() {
 			return new Neo4jVectorStore(this);
 		}
 
+	}
+
+	/**
+	 * A search query and its parameters, except for the query embedding.
+	 */
+	private record SearchStatement(String query, Map<String, Object> parameters) {
 	}
 
 }
