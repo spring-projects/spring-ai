@@ -84,6 +84,13 @@ The `GoogleGenAiAudioTranscriptionOptions.LIVE_MODEL_NAME` constant is removed a
 Remove the usages of these options and properties.
 The removed properties are ignored if they are still set.
 
+=== Structured Output Conversion Failures
+
+`BeanOutputConverter` now wraps JSON parsing and mapping failures in `StructuredOutputConversionException`.
+Its `getText()` accessor provides the complete input before response cleaning, and `getCause()` preserves the original Jackson exception.
+Code that catches Jackson exceptions directly around `BeanOutputConverter.convert()` or `ChatClient` entity conversion should catch `StructuredOutputConversionException` instead.
+See xref:structured-output/converters.adoc[Output Converters].
+
 [[upgrading-to-2-1-1]]
 == Upgrading to 2.1.1
 
