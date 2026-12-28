@@ -114,6 +114,20 @@ S3 Vectors, Aurora PostgreSQL, and other vector store types only support SEMANTI
 spring.ai.vectorstore.bedrock-knowledge-base.search-type=HYBRID
 ----
 
+== Score Metric
+
+Some Knowledge Base storage types, such as Aurora PostgreSQL, return a cosine distance as the `score` (lower is better) and order results from the farthest to the nearest.
+Set the score metric to `DISTANCE` so that the score is converted to `1 - score`, `similarityThreshold` keeps the nearest results, and results are ordered nearest first:
+
+[source,java]
+----
+BedrockKnowledgeBaseVectorStore vectorStore = BedrockKnowledgeBaseVectorStore.builder(client, knowledgeBaseId)
+    .scoreMetric(BedrockKnowledgeBaseVectorStore.ScoreMetric.DISTANCE)
+    .build();
+----
+
+The default is `SIMILARITY`, where a higher score is a better match.
+
 == Reranking
 
 You can improve search relevance by enabling a Bedrock reranking model:
