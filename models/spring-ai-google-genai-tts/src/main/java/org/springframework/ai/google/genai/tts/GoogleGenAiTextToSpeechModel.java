@@ -365,37 +365,43 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 		return ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort(value).array();
 	}
 
-	@SuppressWarnings("removal")
 	private TextToSpeechPrompt buildTextToSpeechPrompt(TextToSpeechPrompt textToSpeechPrompt) {
-		GoogleGenAiAudioSpeechOptions mergedOptions = this.defaultOptions;
-
 		final TextToSpeechOptions requestOptions = textToSpeechPrompt.getOptions();
-		if (Objects.nonNull(requestOptions)) {
-			final GoogleGenAiAudioSpeechOptions.Builder builder = GoogleGenAiAudioSpeechOptions.builder()
-				.model(ModelOptionsUtils.mergeOption(requestOptions.getModel(), this.defaultOptions.getModel()))
-				.voiceName(
-						ModelOptionsUtils.mergeOption(requestOptions.getVoice(), this.defaultOptions.getVoiceName()));
-
-			if (requestOptions instanceof GoogleGenAiAudioSpeechOptions googleOptions) {
-				builder
-					.replicatedVoice(ModelOptionsUtils.mergeOption(googleOptions.getReplicatedVoice(),
-							this.defaultOptions.getReplicatedVoice()))
-					.languageCode(ModelOptionsUtils.mergeOption(googleOptions.getLanguageCode(),
-							this.defaultOptions.getLanguageCode()))
-					.stylePrompt(ModelOptionsUtils.mergeOption(googleOptions.getStylePrompt(),
-							this.defaultOptions.getStylePrompt()))
-					.speakerVoiceConfigs(ModelOptionsUtils.mergeOption(googleOptions.getSpeakerVoiceConfigs(),
-							this.defaultOptions.getSpeakerVoiceConfigs()))
-					.multiSpeakerTurns(ModelOptionsUtils.mergeOption(googleOptions.getMultiSpeakerTurns(),
-							this.defaultOptions.getMultiSpeakerTurns()))
-					.audioEncoding(ModelOptionsUtils.mergeOption(googleOptions.getAudioEncoding(),
-							this.defaultOptions.getAudioEncoding()));
-			}
-
-			mergedOptions = builder.build();
-		}
-
+		final GoogleGenAiAudioSpeechOptions mergedOptions = Objects.nonNull(requestOptions)
+				? mergeWithDefaultOptions(requestOptions) : this.defaultOptions;
 		return new TextToSpeechPrompt(textToSpeechPrompt.getInstructions(), mergedOptions);
+	}
+
+	@SuppressWarnings("removal")
+	private GoogleGenAiAudioSpeechOptions mergeWithDefaultOptions(TextToSpeechOptions requestOptions) {
+		final GoogleGenAiAudioSpeechOptions options = (requestOptions instanceof GoogleGenAiAudioSpeechOptions googleOptions)
+				? googleOptions
+				: GoogleGenAiAudioSpeechOptions.builder()
+					.model(requestOptions.getModel())
+					.voiceName(requestOptions.getVoice())
+					.build();
+
+		// The speaker voices take precedence over the replicated voice, which takes
+		// precedence over the prebuilt one, so ignore the default ones that would
+		// otherwise replace the voice of the request
+		final boolean hasVoiceName = StringUtils.hasText(options.getVoiceName());
+		final boolean hasVoice = hasVoiceName || Objects.nonNull(options.getReplicatedVoice());
+
+		return GoogleGenAiAudioSpeechOptions.builder()
+			.model(ModelOptionsUtils.mergeOption(options.getModel(), this.defaultOptions.getModel()))
+			.voiceName(ModelOptionsUtils.mergeOption(options.getVoiceName(), this.defaultOptions.getVoiceName()))
+			.replicatedVoice(ModelOptionsUtils.mergeOption(options.getReplicatedVoice(),
+					hasVoiceName ? null : this.defaultOptions.getReplicatedVoice()))
+			.languageCode(
+					ModelOptionsUtils.mergeOption(options.getLanguageCode(), this.defaultOptions.getLanguageCode()))
+			.stylePrompt(ModelOptionsUtils.mergeOption(options.getStylePrompt(), this.defaultOptions.getStylePrompt()))
+			.speakerVoiceConfigs(ModelOptionsUtils.mergeOption(options.getSpeakerVoiceConfigs(),
+					hasVoice ? null : this.defaultOptions.getSpeakerVoiceConfigs()))
+			.multiSpeakerTurns(ModelOptionsUtils.mergeOption(options.getMultiSpeakerTurns(),
+					this.defaultOptions.getMultiSpeakerTurns()))
+			.audioEncoding(
+					ModelOptionsUtils.mergeOption(options.getAudioEncoding(), this.defaultOptions.getAudioEncoding()))
+			.build();
 	}
 
 	@Override

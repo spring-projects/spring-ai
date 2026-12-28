@@ -39,6 +39,24 @@ spring.ai.google.genai.tts.model=gemini-2.5-flash-preview-tts
 The `audioEncoding` option of `GoogleGenAiAudioSpeechOptions`, the matching `spring.ai.google.genai.tts.audio-encoding` property, the `AudioEncoding` enum and the `DEFAULT_AUDIO_ENCODING` constant keep working but are deprecated for removal.
 There is no replacement, as the Gemini-TTS models return WAV audio as of Gemini 3.8.
 
+==== Changed: The Configured Options Apply to Every Prompt
+
+The options configured on `GoogleGenAiTextToSpeechModel`, for example with the `spring.ai.google.genai.tts` properties, now apply to prompts without options and to prompts with portable `TextToSpeechOptions`.
+Previously, only the model and the voice name were used for such prompts, and the other options were ignored.
+
+===== Impact
+
+* Options such as `language-code`, `speaker-voice-configs`, `style-prompt` or `audio-encoding` now take effect with `call(String)` and `new TextToSpeechPrompt(text)`.
+If `multi-speaker-turns` is configured, the turns replace the text of these prompts.
+If only `speaker-voice-configs` is configured, the Gemini 3.8 models reject these prompts, since they require a speaker for each part of the text.
+* A voice name set on the request now replaces the configured speaker voices and replicated voice, and a replicated voice set on the request replaces the configured speaker voices.
+Previously, the configured ones took precedence when the request used `GoogleGenAiAudioSpeechOptions`.
+
+===== Migration
+
+Remove the configured options that should not apply to every prompt, and set them on the requests that need them with `GoogleGenAiAudioSpeechOptions`.
+If `speaker-voice-configs` is configured, provide the turns of each request with `multiSpeakerTurns`, or set a voice name on the single-speaker requests.
+
 [[upgrading-to-2-1-1]]
 == Upgrading to 2.1.1
 

@@ -8,6 +8,7 @@ package org.springframework.ai.google.genai.tts;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
+import java.util.Optional;
 
 import com.google.genai.Client;
 import com.google.genai.Models;
@@ -26,9 +27,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
+import org.springframework.ai.audio.tts.TextToSpeechOptions;
 import org.springframework.ai.audio.tts.TextToSpeechPrompt;
 import org.springframework.ai.audio.tts.TextToSpeechResponse;
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.MultiSpeakerTurn;
+import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.ReplicatedVoice;
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.SpeakerVoiceConfig;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -36,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -54,6 +58,12 @@ class GoogleGenAiTextToSpeechModelTests {
 
 	private static final List<MultiSpeakerTurn> TURNS = List.of(new MultiSpeakerTurn("Sam", "How's it going?"),
 			new MultiSpeakerTurn("Bob", "Not too bad."));
+
+	private static final List<SpeakerVoiceConfig> SPEAKERS = List.of(new SpeakerVoiceConfig("Sam", "Kore"),
+			new SpeakerVoiceConfig("Bob", "Charon"));
+
+	private static final ReplicatedVoice REPLICATED_VOICE = new ReplicatedVoice(new byte[] { 1, 2 }, null, null,
+			"consent-signature");
 
 	private Models models;
 
@@ -164,8 +174,7 @@ class GoogleGenAiTextToSpeechModelTests {
 	void multiSpeakerMapsSpeakerVoiceConfigsAndTurns() {
 		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder()
 			.model("gemini-3.8-flash-tts")
-			.speakerVoiceConfigs(
-					List.of(new SpeakerVoiceConfig("Sam", "Kore"), new SpeakerVoiceConfig("Bob", "Charon")))
+			.speakerVoiceConfigs(SPEAKERS)
 			.multiSpeakerTurns(TURNS)
 			.build();
 		GoogleGenAiTextToSpeechModel model = new GoogleGenAiTextToSpeechModel(this.connectionDetails, options);
@@ -217,6 +226,103 @@ class GoogleGenAiTextToSpeechModelTests {
 			.orElseThrow()
 			.voiceName()).hasValue("Leda");
 		assertThat(modelCaptor.getValue()).isEqualTo("gemini-3.8-flash-tts");
+	}
+
+	@Test
+	@SuppressWarnings("removal")
+	void defaultOptionsApplyToPromptWithoutOptions() {
+		GoogleGenAiAudioSpeechOptions defaults = GoogleGenAiAudioSpeechOptions.builder()
+			.model("gemini-3.8-flash-lite-tts")
+			.speakerVoiceConfigs(SPEAKERS)
+			.languageCode("fr")
+			.stylePrompt("Say cheerfully")
+			.audioEncoding(GoogleGenAiAudioSpeechOptions.AudioEncoding.PCM)
+			.build();
+		GoogleGenAiTextToSpeechModel model = new GoogleGenAiTextToSpeechModel(this.connectionDetails, defaults);
+
+		assertThat(model.call("Hello")).isEqualTo(PCM_AUDIO);
+
+		ArgumentCaptor<Content> contentCaptor = ArgumentCaptor.forClass(Content.class);
+		ArgumentCaptor<GenerateContentConfig> configCaptor = ArgumentCaptor.forClass(GenerateContentConfig.class);
+		verify(this.models).generateContent(eq("gemini-3.8-flash-lite-tts"), contentCaptor.capture(),
+				configCaptor.capture());
+		assertThat(contentCaptor.getValue().parts().orElseThrow())
+			.containsExactly(part("Hello", SpeechMetadata.builder().style("Say cheerfully").build()));
+		SpeechConfig speechConfig = configCaptor.getValue().speechConfig().orElseThrow();
+		assertThat(speechConfig.languageCode()).hasValue("fr");
+		assertThat(speechConfig.multiSpeakerVoiceConfig()).isPresent();
+	}
+
+	@Test
+	void defaultReplicatedVoiceAppliesToPromptWithoutOptions() {
+		GoogleGenAiAudioSpeechOptions defaults = GoogleGenAiAudioSpeechOptions.builder()
+			.replicatedVoice(REPLICATED_VOICE)
+			.build();
+
+		SpeechConfig speechConfig = callAndCaptureSpeechConfig(defaults, new TextToSpeechPrompt("Hello"));
+
+		assertThat(speechConfig.voiceConfig().orElseThrow().replicatedVoiceConfig()).isPresent();
+	}
+
+	@Test
+	void portableOptionsOverrideModelAndVoiceOnly() {
+		GoogleGenAiAudioSpeechOptions defaults = GoogleGenAiAudioSpeechOptions.builder()
+			.model("gemini-3.8-flash-tts")
+			.voiceName("Kore")
+			.languageCode("fr")
+			.build();
+		TextToSpeechOptions options = TextToSpeechOptions.builder()
+			.model("gemini-3.8-flash-lite-tts")
+			.voice("Leda")
+			.build();
+
+		SpeechConfig speechConfig = callAndCaptureSpeechConfig(defaults, new TextToSpeechPrompt("Hello", options));
+
+		verify(this.models).generateContent(eq("gemini-3.8-flash-lite-tts"), any(Content.class),
+				any(GenerateContentConfig.class));
+		assertThat(prebuiltVoiceName(speechConfig)).hasValue("Leda");
+		assertThat(speechConfig.languageCode()).hasValue("fr");
+	}
+
+	@Test
+	void requestVoiceOverridesDefaultSpeakerAndReplicatedVoices() {
+		GoogleGenAiAudioSpeechOptions defaults = GoogleGenAiAudioSpeechOptions.builder()
+			.replicatedVoice(REPLICATED_VOICE)
+			.speakerVoiceConfigs(SPEAKERS)
+			.build();
+		TextToSpeechOptions options = TextToSpeechOptions.builder().voice("Leda").build();
+
+		SpeechConfig speechConfig = callAndCaptureSpeechConfig(defaults, new TextToSpeechPrompt("Hello", options));
+
+		assertThat(speechConfig.multiSpeakerVoiceConfig()).isEmpty();
+		assertThat(prebuiltVoiceName(speechConfig)).hasValue("Leda");
+	}
+
+	@Test
+	void requestReplicatedVoiceOverridesDefaultSpeakerVoices() {
+		GoogleGenAiAudioSpeechOptions defaults = GoogleGenAiAudioSpeechOptions.builder()
+			.speakerVoiceConfigs(SPEAKERS)
+			.build();
+		GoogleGenAiAudioSpeechOptions options = GoogleGenAiAudioSpeechOptions.builder()
+			.replicatedVoice(REPLICATED_VOICE)
+			.build();
+
+		SpeechConfig speechConfig = callAndCaptureSpeechConfig(defaults, new TextToSpeechPrompt("Hello", options));
+
+		assertThat(speechConfig.multiSpeakerVoiceConfig()).isEmpty();
+		assertThat(speechConfig.voiceConfig().orElseThrow().replicatedVoiceConfig()).isPresent();
+	}
+
+	private SpeechConfig callAndCaptureSpeechConfig(GoogleGenAiAudioSpeechOptions defaults, TextToSpeechPrompt prompt) {
+		new GoogleGenAiTextToSpeechModel(this.connectionDetails, defaults).call(prompt);
+
+		ArgumentCaptor<GenerateContentConfig> configCaptor = ArgumentCaptor.forClass(GenerateContentConfig.class);
+		verify(this.models).generateContent(anyString(), any(Content.class), configCaptor.capture());
+		return configCaptor.getValue().speechConfig().orElseThrow();
+	}
+
+	private static Optional<String> prebuiltVoiceName(SpeechConfig speechConfig) {
+		return speechConfig.voiceConfig().orElseThrow().prebuiltVoiceConfig().orElseThrow().voiceName();
 	}
 
 	@Test
