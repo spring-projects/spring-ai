@@ -32,6 +32,7 @@ import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.cglib.proxy.Enhancer;
 import org.springframework.cglib.proxy.MethodInterceptor;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.util.MimeType;
 
@@ -171,6 +172,42 @@ class SimpleVectorStoreTests {
 			assertThat(result.getText()).isEqualTo("test content");
 			assertThat(result.getMetadata()).containsEntry("key", "value");
 		});
+	}
+
+	@Test
+	void shouldAllowConcurrentModificationAfterLoadFromFile() {
+		File saveFile = saveStoreWithTwoDocuments();
+		SimpleVectorStore loadedStore = SimpleVectorStore.builder(this.mockEmbeddingModel).build();
+
+		loadedStore.load(saveFile);
+
+		assertStoreCanBeModifiedWhileIterating(loadedStore);
+	}
+
+	@Test
+	void shouldAllowConcurrentModificationAfterLoadFromResource() {
+		File saveFile = saveStoreWithTwoDocuments();
+		SimpleVectorStore loadedStore = SimpleVectorStore.builder(this.mockEmbeddingModel).build();
+
+		loadedStore.load(new FileSystemResource(saveFile));
+
+		assertStoreCanBeModifiedWhileIterating(loadedStore);
+	}
+
+	private File saveStoreWithTwoDocuments() {
+		this.vectorStore.add(List.of(Document.builder().id("1").text("first").build(),
+				Document.builder().id("2").text("second").build()));
+		File saveFile = this.tempDir.resolve("concurrent-store.json").toFile();
+		this.vectorStore.save(saveFile);
+		return saveFile;
+	}
+
+	private void assertStoreCanBeModifiedWhileIterating(SimpleVectorStore store) {
+		Document newDocument = Document.builder().id("3").text("third").build();
+
+		assertDoesNotThrow(() -> store.store.values().forEach(content -> store.add(List.of(newDocument))));
+
+		assertThat(store.store).containsOnlyKeys("1", "2", "3");
 	}
 
 	@Test
