@@ -494,6 +494,7 @@ public class MistralAiApi {
 	 * completion).
 	 * @param completionTokens Number of tokens in the generated completion. Only
 	 * applicable for completion requests.
+	 * @param promptTokensDetails Breakdown of the prompt tokens, when reported.
 	 */
 	@JsonInclude(Include.NON_NULL)
 	@JsonIgnoreProperties(ignoreUnknown = true)
@@ -501,8 +502,36 @@ public class MistralAiApi {
 	// @formatter:off
 		@JsonProperty("prompt_tokens") Integer promptTokens,
 		@JsonProperty("total_tokens") Integer totalTokens,
-		@JsonProperty("completion_tokens") Integer completionTokens) {
-		 // @formatter:on
+		@JsonProperty("completion_tokens") Integer completionTokens,
+		@JsonProperty("prompt_tokens_details") @Nullable PromptTokensDetails promptTokensDetails) {
+		// @formatter:on
+
+		/**
+		 * Create usage statistics without a prompt token breakdown.
+		 * @param promptTokens number of tokens in the prompt
+		 * @param totalTokens total number of tokens in the request
+		 * @param completionTokens number of tokens in the completion
+		 */
+		public Usage(Integer promptTokens, Integer totalTokens, Integer completionTokens) {
+			this(promptTokens, totalTokens, completionTokens, null);
+		}
+
+		/**
+		 * Token counts included in the prompt token total.
+		 *
+		 * @param cachedTokens number of prompt tokens read from the cache
+		 * @param audioTokens number of audio tokens in the prompt
+		 * @since 2.1.2
+		 */
+		@JsonInclude(Include.NON_NULL)
+		@JsonIgnoreProperties(ignoreUnknown = true)
+		public record PromptTokensDetails(
+		// @formatter:off
+			@JsonProperty("cached_tokens") @Nullable Long cachedTokens,
+			@JsonProperty("audio_tokens") @Nullable Long audioTokens) {
+			// @formatter:on
+		}
+
 	}
 
 	/**
