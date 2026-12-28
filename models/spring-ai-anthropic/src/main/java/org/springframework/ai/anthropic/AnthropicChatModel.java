@@ -398,6 +398,10 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 						sink.next(chatResponse);
 					}
 				})
+				// A proxy can end the HTTP body cleanly between two SSE events.
+				.concatWith(Flux.defer(() -> streamingState.messageInProgress
+						? Flux.error(new IllegalStateException("Anthropic stream ended before message_stop"))
+						: Flux.empty()))
 				.doOnError(e -> logger.error("Error processing streaming response", e));
 
 			// @formatter:off
@@ -441,7 +445,8 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 	/**
 	 * Converts a streaming event to a ChatResponse. Handles message_start, content_block
-	 * events (text and tool_use), and message_delta for final response with usage.
+	 * events (text and tool_use), message_delta for usage, and message_stop for
+	 * completion.
 	 * @param event the raw message stream event
 	 * @param previousChatResponse the previous chat response for usage accumulation
 	 * @param streamingState the state accumulated during streaming
@@ -453,9 +458,15 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		// -- Event: message_start --
 		// Captures message ID, model, and input usage from the first event.
 		if (event.messageStart().isPresent()) {
+			streamingState.messageInProgress = true;
 			var startEvent = event.messageStart().get();
 			var message = startEvent.message();
 			streamingState.setMessageInfo(message.id(), message.model().asString(), message.usage());
+			return null;
+		}
+
+		if (event.isMessageStop()) {
+			streamingState.messageInProgress = false;
 			return null;
 		}
 
@@ -1936,6 +1947,8 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 	 * rebuilt by {@link MessageAggregator}.
 	 */
 	private static class StreamingState {
+
+		private boolean messageInProgress;
 
 		private final AtomicReference<@Nullable String> messageId = new AtomicReference<>();
 

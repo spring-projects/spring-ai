@@ -40,6 +40,8 @@ import okhttp3.mockwebserver.MockWebServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import reactor.core.Disposable;
 import reactor.core.publisher.Hooks;
 
@@ -303,6 +305,20 @@ class AnthropicChatModelStreamingHttpTests {
 		assertThat(httpObservations).hasSize(2)
 			.allSatisfy(context -> assertThat(context.getParentObservation()).isNotNull()
 				.satisfies(parent -> assertThat(isChatObservation(parent.getContextView())).isTrue()));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "content_block_stop", "message_delta", "message_stop" })
+	void streamEndingBeforeMessageStopReportsAnError(String missingEvent) {
+		String partial = STREAM_RESPONSE.substring(0, STREAM_RESPONSE.indexOf("event: " + missingEvent));
+		this.server.enqueue(streamResponse().setBody(partial));
+		StringBuilder text = new StringBuilder();
+
+		assertThatThrownBy(() -> this.chatModel.stream(new Prompt("hi"))
+			.doOnNext(response -> text.append(response.getResult().getOutput().getText()))
+			.blockLast()).isInstanceOf(IllegalStateException.class).hasMessageContaining("message_stop");
+		assertThat(text.toString()).isEqualTo("ok");
+		assertThat(this.server.getRequestCount()).isOne();
 	}
 
 	@Test

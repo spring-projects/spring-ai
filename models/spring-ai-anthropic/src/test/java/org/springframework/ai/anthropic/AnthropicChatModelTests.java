@@ -41,6 +41,7 @@ import com.anthropic.models.messages.RawContentBlockStartEvent;
 import com.anthropic.models.messages.RawContentBlockStopEvent;
 import com.anthropic.models.messages.RawMessageDeltaEvent;
 import com.anthropic.models.messages.RawMessageStartEvent;
+import com.anthropic.models.messages.RawMessageStopEvent;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import com.anthropic.models.messages.RedactedThinkingBlock;
 import com.anthropic.models.messages.StopReason;
@@ -1137,7 +1138,7 @@ class AnthropicChatModelTests {
 	@SuppressWarnings("unchecked")
 	private void givenStream(List<RawMessageStreamEvent> events) {
 		StreamResponse<RawMessageStreamEvent> streamResponse = mock(StreamResponse.class);
-		given(streamResponse.stream()).willReturn(events.stream());
+		given(streamResponse.stream()).willReturn(Stream.concat(events.stream(), Stream.of(messageStopEvent())));
 
 		HttpResponseFor<StreamResponse<RawMessageStreamEvent>> rawResponse = mock(HttpResponseFor.class);
 		given(rawResponse.parse()).willReturn(streamResponse);
@@ -1536,6 +1537,10 @@ class AnthropicChatModelTests {
 		return message;
 	}
 
+	private RawMessageStreamEvent messageStopEvent() {
+		return RawMessageStreamEvent.ofMessageStop(RawMessageStopEvent.builder().build());
+	}
+
 	private RawMessageStreamEvent messageStartEvent() {
 		return messageStartEvent(10L, null, null);
 	}
@@ -1686,7 +1691,7 @@ class AnthropicChatModelTests {
 		// when the subscriber asks for more from its own thread, such as an event loop.
 		Set<String> readingThreads = ConcurrentHashMap.newKeySet();
 		List<RawMessageStreamEvent> events = List.of(messageStartEvent(), thinkingStartEvent(), thinkingDeltaEvent("a"),
-				thinkingDeltaEvent("b"), thinkingDeltaEvent("c"), thinkingDeltaEvent("d"));
+				thinkingDeltaEvent("b"), thinkingDeltaEvent("c"), thinkingDeltaEvent("d"), messageStopEvent());
 		StreamResponse<RawMessageStreamEvent> streamResponse = mock(StreamResponse.class);
 		given(streamResponse.stream())
 			.willReturn(events.stream().peek(event -> readingThreads.add(Thread.currentThread().getName())));
