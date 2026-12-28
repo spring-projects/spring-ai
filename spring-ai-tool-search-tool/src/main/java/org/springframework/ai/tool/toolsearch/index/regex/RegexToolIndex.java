@@ -191,6 +191,22 @@ public class RegexToolIndex implements Closeable, ToolIndex {
 				processedTokens.remove(processedTokens.size() - 1);
 				pattern = "(?i)(" + String.join("|", processedTokens) + ")";
 			}
+			// A single remaining token can still be too long after escaping.
+			if (pattern.length() > MAX_PATTERN_LENGTH) {
+				String token = processedTokens.get(0);
+				int end = MAX_PATTERN_LENGTH - "(?i)()".length();
+				// Keep escape sequences and UTF-16 surrogate pairs intact.
+				int trailingBackslashes = 0;
+				for (int i = end - 1; i >= 0 && token.charAt(i) == '\\'; i--) {
+					trailingBackslashes++;
+				}
+				if (trailingBackslashes % 2 != 0
+						|| Character.isSurrogatePair(token.charAt(end - 1), token.charAt(end))) {
+					end--;
+				}
+				processedTokens.set(0, token.substring(0, end));
+				pattern = "(?i)(" + String.join("|", processedTokens) + ")";
+			}
 			if (logger.isDebugEnabled()) {
 				logger.debug("Pattern truncated to " + processedTokens.size() + " tokens to fit max length");
 			}
