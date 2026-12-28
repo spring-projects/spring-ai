@@ -29,7 +29,7 @@ import org.springframework.util.StringUtils;
  *
  * @author Olivier Le Quellec
  * @author Christian Tzolov
- * @since 2.0.2
+ * @since 2.1.0
  */
 public final class GoogleGenAiTextToSpeechConnectionDetails {
 

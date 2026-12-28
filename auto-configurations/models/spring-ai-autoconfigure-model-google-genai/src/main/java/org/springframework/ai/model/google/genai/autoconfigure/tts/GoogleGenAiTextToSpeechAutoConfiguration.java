@@ -26,7 +26,7 @@ import org.springframework.core.retry.RetryTemplate;
  * Auto-configuration for the Google GenAI Gemini-TTS text-to-speech model.
  *
  * @author Olivier Le Quellec
- * @since 2.0.2
+ * @since 2.1.0
  */
 @AutoConfiguration(after = GoogleGenAiTextToSpeechConnectionAutoConfiguration.class)
 @ConditionalOnClass(GoogleGenAiTextToSpeechModel.class)

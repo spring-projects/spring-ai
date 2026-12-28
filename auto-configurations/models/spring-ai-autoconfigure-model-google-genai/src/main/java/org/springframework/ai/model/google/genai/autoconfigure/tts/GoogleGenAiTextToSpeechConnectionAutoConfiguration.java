@@ -22,7 +22,7 @@ import org.springframework.util.StringUtils;
  * Auto-configuration for the Google GenAI Gemini-TTS connection.
  *
  * @author Olivier Le Quellec
- * @since 2.0.2
+ * @since 2.1.0
  */
 @AutoConfiguration
 @ConditionalOnClass({ Client.class, GoogleGenAiTextToSpeechConnectionDetails.class })

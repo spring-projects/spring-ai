@@ -18,7 +18,7 @@ import org.springframework.ai.audio.tts.TextToSpeechOptions;
  * <p>
  * These options map to the {@code speechConfig} field of a {@code GenerateContentConfig}
  * requested with the {@code AUDIO} response modality: {@link #getModel() model} selects
- * the Gemini-TTS model (for example {@code gemini-2.5-flash-tts}), {@link #getVoiceName()
+ * the Gemini-TTS model (for example {@code gemini-3.8-flash-tts}), {@link #getVoiceName()
  * voiceName} maps to {@code speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName},
  * {@link #getReplicatedVoice() replicatedVoice} maps to
  * {@code speechConfig.voiceConfig.replicatedVoiceConfig}, {@link #getLanguageCode()
@@ -26,24 +26,25 @@ import org.springframework.ai.audio.tts.TextToSpeechOptions;
  * speakerVoiceConfigs} to
  * {@code speechConfig.multiSpeakerVoiceConfig.speakerVoiceConfigs}.
  * <p>
- * The Gemini-TTS models also accept natural-language steering: {@link #getStylePrompt()
- * stylePrompt} is prepended to the synthesized text, and {@link #getMultiSpeakerTurns()
- * multiSpeakerTurns} is rendered as {@code "Speaker: text"} lines matching the speaker
- * names of {@link #getSpeakerVoiceConfigs()}.
+ * The Gemini-TTS models also accept natural-language steering with
+ * {@link #getStylePrompt() stylePrompt}, and the turns of a conversation with
+ * {@link #getMultiSpeakerTurns() multiSpeakerTurns}, whose speakers match the ones of
+ * {@link #getSpeakerVoiceConfigs()}. Both are sent as the {@code speechMetadata} of the
+ * synthesized text, or rendered in the text itself with the Gemini 2.5 and 3.1 models,
+ * which do not support speech metadata.
  * <p>
- * The Gemini API returns 24 kHz, 16-bit, mono PCM audio. {@link #getAudioEncoding()
- * audioEncoding} only selects whether the raw PCM bytes ({@link AudioEncoding#PCM}) or a
- * WAV-wrapped version ({@link AudioEncoding#LINEAR16}) are returned.
+ * The synthesized audio is 24 kHz, 16-bit, mono WAV audio. The raw PCM audio returned by
+ * the Gemini 2.5 models is wrapped in a WAV header.
  *
  * @author Olivier Le Quellec
- * @since 2.0.2
+ * @since 2.1.0
  */
 public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 
 	/**
 	 * The default Gemini-TTS model.
 	 */
-	public static final String DEFAULT_MODEL = "gemini-2.5-flash-tts";
+	public static final String DEFAULT_MODEL = "gemini-3.8-flash-tts";
 
 	/**
 	 * The default prebuilt voice.
@@ -52,7 +53,10 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 
 	/**
 	 * The default audio encoding used for the synthesized audio.
+	 * @deprecated Gemini-TTS models return WAV audio as of Gemini 3.8, so there is no
+	 * encoding to select anymore
 	 */
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public static final AudioEncoding DEFAULT_AUDIO_ENCODING = AudioEncoding.LINEAR16;
 
 	/**
@@ -61,8 +65,8 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 	public static final int OUTPUT_SAMPLE_RATE_HERTZ = 24000;
 
 	/**
-	 * The Gemini-TTS model to use (for example {@code gemini-2.5-flash-tts} or
-	 * {@code gemini-2.5-pro-tts}).
+	 * The Gemini-TTS model to use (for example {@code gemini-3.8-flash-tts} or
+	 * {@code gemini-3.8-flash-lite-tts}).
 	 */
 	private @Nullable String model;
 
@@ -88,7 +92,8 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 
 	/**
 	 * Optional natural-language styling instructions describing how the text should be
-	 * spoken (prepended to the synthesized text).
+	 * spoken (maps to {@code speechMetadata.style}, or prepended to the synthesized text
+	 * with the models that do not support speech metadata).
 	 */
 	private @Nullable String stylePrompt;
 
@@ -101,9 +106,10 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 	private @Nullable List<SpeakerVoiceConfig> speakerVoiceConfigs;
 
 	/**
-	 * The multi-speaker turns to be synthesized, rendered as {@code "Speaker: text"}
-	 * lines. When set, this takes precedence over the plain text carried by the
-	 * {@code TextToSpeechPrompt}.
+	 * The multi-speaker turns to be synthesized, each one with its speaker (maps to
+	 * {@code speechMetadata.speaker}, or rendered as {@code "Speaker: text"} lines with
+	 * the models that do not support speech metadata). When set, this takes precedence
+	 * over the plain text carried by the {@code TextToSpeechPrompt}.
 	 */
 	private @Nullable List<MultiSpeakerTurn> multiSpeakerTurns;
 
@@ -181,10 +187,20 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 		this.multiSpeakerTurns = multiSpeakerTurns;
 	}
 
+	/**
+	 * @deprecated Gemini-TTS models return WAV audio as of Gemini 3.8, so there is no
+	 * encoding to select anymore
+	 */
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public @Nullable AudioEncoding getAudioEncoding() {
 		return this.audioEncoding;
 	}
 
+	/**
+	 * @deprecated Gemini-TTS models return WAV audio as of Gemini 3.8, so there is no
+	 * encoding to select anymore
+	 */
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public void setAudioEncoding(@Nullable AudioEncoding audioEncoding) {
 		this.audioEncoding = audioEncoding;
 	}
@@ -200,12 +216,13 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 	}
 
 	/**
-	 * The output format maps to {@link #getAudioEncoding() audioEncoding}.
-	 * @return the name of the configured {@link AudioEncoding}, or {@code null} if unset
+	 * The synthesized audio is WAV audio, unless the deprecated
+	 * {@link #getAudioEncoding() audioEncoding} is set.
+	 * @return the name of the configured {@link AudioEncoding}, or {@code "wav"} if unset
 	 */
 	@Override
 	public @Nullable String getFormat() {
-		return this.audioEncoding != null ? this.audioEncoding.name() : null;
+		return this.audioEncoding != null ? this.audioEncoding.name() : "wav";
 	}
 
 	@Override
@@ -284,12 +301,16 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 	/**
 	 * The format of the audio byte stream returned by the synthesis. The Gemini-TTS
 	 * models always produce 24 kHz, 16-bit, mono PCM audio; the encoding only controls
-	 * whether a WAV header is added.
+	 * whether it comes with a WAV header.
+	 *
+	 * @deprecated Gemini-TTS models return WAV audio as of Gemini 3.8, so there is no
+	 * encoding to select anymore
 	 */
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public enum AudioEncoding {
 
 		/**
-		 * Raw 24 kHz, 16-bit, mono PCM, exactly as returned by the API.
+		 * Raw 24 kHz, 16-bit, mono PCM, without a WAV header.
 		 */
 		PCM,
 
@@ -342,6 +363,11 @@ public class GoogleGenAiAudioSpeechOptions implements TextToSpeechOptions {
 			return this;
 		}
 
+		/**
+		 * @deprecated Gemini-TTS models return WAV audio as of Gemini 3.8, so there is no
+		 * encoding to select anymore
+		 */
+		@Deprecated(since = "2.1.2", forRemoval = true)
 		public Builder audioEncoding(@Nullable AudioEncoding audioEncoding) {
 			this.options.setAudioEncoding(audioEncoding);
 			return this;

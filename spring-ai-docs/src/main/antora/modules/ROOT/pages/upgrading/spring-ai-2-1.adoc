@@ -1,5 +1,44 @@
 = Upgrading to 2.1
 
+[[upgrading-to-2-1-2]]
+== Upgrading to 2.1.2
+
+=== Google GenAI Text-to-Speech
+
+==== Changed: The Default Model Is `gemini-3.8-flash-tts`
+
+The default Gemini-TTS model is now `gemini-3.8-flash-tts` instead of `gemini-2.5-flash-tts`, which Google is retiring.
+
+===== Impact
+
+* Applications that do not set a model use `gemini-3.8-flash-tts`.
+* The output remains 24 kHz, 16-bit, mono WAV audio by default.
+The Gemini 3.8 models return WAV audio, which is passed through unchanged, while the raw PCM audio of the Gemini 2.5 models is still wrapped in a WAV header.
+* `GoogleGenAiAudioSpeechOptions.getFormat()` returns `wav` instead of `null` when no audio encoding is set.
+* The Gemini 3.8 models reject multi-speaker requests that provide the turns as `Speaker: text` lines in the text of the prompt.
+* The Gemini 3.8 models can read aloud styling instructions that are part of the text.
+* With these models, the `stylePrompt` and `multiSpeakerTurns` options are sent as speech metadata instead of being rendered in the text.
+
+===== Migration
+
+Provide the turns with the `multiSpeakerTurns` option and the styling instructions with the `stylePrompt` option, instead of adding them to the text of the prompt.
+
+To keep using the previous model while it is available, set it explicitly:
+
+[source,properties]
+----
+# Vertex AI
+spring.ai.google.genai.tts.model=gemini-2.5-flash-tts
+
+# Gemini Developer API
+spring.ai.google.genai.tts.model=gemini-2.5-flash-preview-tts
+----
+
+===== Deprecated
+
+The `audioEncoding` option of `GoogleGenAiAudioSpeechOptions`, the matching `spring.ai.google.genai.tts.audio-encoding` property, the `AudioEncoding` enum and the `DEFAULT_AUDIO_ENCODING` constant keep working but are deprecated for removal.
+There is no replacement, as the Gemini-TTS models return WAV audio as of Gemini 3.8.
+
 [[upgrading-to-2-1-1]]
 == Upgrading to 2.1.1
 

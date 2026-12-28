@@ -14,12 +14,13 @@ import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.Aud
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.MultiSpeakerTurn;
 import org.springframework.ai.google.genai.tts.GoogleGenAiAudioSpeechOptions.SpeakerVoiceConfig;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.DeprecatedConfigurationProperty;
 
 /**
  * Configuration properties for the Google GenAI Gemini-TTS text-to-speech model.
  *
  * @author Olivier Le Quellec
- * @since 2.0.2
+ * @since 2.1.0
  */
 @ConfigurationProperties(GoogleGenAiTextToSpeechProperties.CONFIG_PREFIX)
 public class GoogleGenAiTextToSpeechProperties {
@@ -46,7 +47,7 @@ public class GoogleGenAiTextToSpeechProperties {
 
 	/**
 	 * Optional natural-language styling instructions describing how the text should be
-	 * spoken (prepended to the synthesized text).
+	 * spoken.
 	 */
 	private @Nullable String stylePrompt;
 
@@ -58,8 +59,8 @@ public class GoogleGenAiTextToSpeechProperties {
 	private @Nullable List<SpeakerVoiceConfig> speakerVoiceConfigs;
 
 	/**
-	 * The multi-speaker turns to be synthesized, rendered as {@code "Speaker: text"}
-	 * lines. When set, this takes precedence over the plain text carried by the
+	 * The multi-speaker turns to be synthesized, each one with its speaker. When set,
+	 * this takes precedence over the plain text carried by the
 	 * {@code TextToSpeechPrompt}.
 	 */
 	private @Nullable List<MultiSpeakerTurn> multiSpeakerTurns;
@@ -117,14 +118,26 @@ public class GoogleGenAiTextToSpeechProperties {
 		this.multiSpeakerTurns = multiSpeakerTurns;
 	}
 
+	/**
+	 * @deprecated Gemini-TTS models return WAV audio as of Gemini 3.8, so there is no
+	 * encoding to select anymore
+	 */
+	@DeprecatedConfigurationProperty(since = "2.1.2", reason = "Gemini-TTS models return WAV audio as of Gemini 3.8.")
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public @Nullable AudioEncoding getAudioEncoding() {
 		return this.audioEncoding;
 	}
 
+	/**
+	 * @deprecated Gemini-TTS models return WAV audio as of Gemini 3.8, so there is no
+	 * encoding to select anymore
+	 */
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public void setAudioEncoding(@Nullable AudioEncoding audioEncoding) {
 		this.audioEncoding = audioEncoding;
 	}
 
+	@SuppressWarnings("removal")
 	public GoogleGenAiAudioSpeechOptions toOptions() {
 		return GoogleGenAiAudioSpeechOptions.builder()
 			.model(this.model)

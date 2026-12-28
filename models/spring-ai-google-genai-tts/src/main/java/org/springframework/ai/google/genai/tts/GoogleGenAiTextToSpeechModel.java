@@ -11,6 +11,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -21,6 +22,7 @@ import com.google.genai.types.Part;
 import com.google.genai.types.PrebuiltVoiceConfig;
 import com.google.genai.types.ReplicatedVoiceConfig;
 import com.google.genai.types.SpeechConfig;
+import com.google.genai.types.SpeechMetadata;
 import com.google.genai.types.VoiceConfig;
 import com.google.genai.types.VoiceConsentSignature;
 import io.micrometer.observation.ObservationRegistry;
@@ -51,7 +53,7 @@ import org.springframework.util.StringUtils;
  * by the Google GenAI SDK ({@code com.google.genai}).
  *
  * @author Olivier Le Quellec
- * @since 2.0.2
+ * @since 2.1.0
  */
 public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 
@@ -60,6 +62,16 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 	private static final String AUDIO_RESPONSE_MODALITY = "AUDIO";
 
 	private static final String REPLICATED_VOICE_DEFAULT_MIME_TYPE = "audio/wav";
+
+	/**
+	 * Prefixes of the models that do not support speech metadata, for which the style
+	 * prompt and the speakers of the turns are rendered in the text.
+	 */
+	private static final List<String> TEXT_STEERED_MODEL_PREFIXES = List.of("gemini-2.5-", "gemini-3.1-");
+
+	private static final int RIFF_HEADER_SIZE = 12;
+
+	private static final int CHUNK_HEADER_SIZE = 8;
 
 	private final GoogleGenAiTextToSpeechConnectionDetails connectionDetails;
 
@@ -99,6 +111,7 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 	}
 
 	@Override
+	@SuppressWarnings("removal")
 	public TextToSpeechResponse call(TextToSpeechPrompt prompt) {
 		final TextToSpeechPrompt textToSpeechPrompt = buildTextToSpeechPrompt(prompt);
 
@@ -121,16 +134,16 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 				final String model = StringUtils.hasText(options.getModel()) ? options.getModel()
 						: GoogleGenAiAudioSpeechOptions.DEFAULT_MODEL;
 
-				final Content content = Content.fromParts(Part.fromText(buildInputText(text, options)));
+				final Content content = buildContent(model, text, options);
 				final GenerateContentConfig config = createGenerateContentConfig(options);
 
 				final GenerateContentResponse response = RetryUtils.execute(this.retryTemplate,
 						() -> this.connectionDetails.getGenAiClient().models.generateContent(model, content, config));
 
-				final byte[] pcmAudio = extractAudio(response);
+				final byte[] audio = extractAudio(response);
 				final byte[] audioContent = (options
-					.getAudioEncoding() == GoogleGenAiAudioSpeechOptions.AudioEncoding.PCM) ? pcmAudio
-							: toWav(pcmAudio);
+					.getAudioEncoding() == GoogleGenAiAudioSpeechOptions.AudioEncoding.PCM) ? toPcm(audio)
+							: toWav(audio);
 
 				final TextToSpeechResponseMetadata metadata = new TextToSpeechResponseMetadata();
 				response.usageMetadata()
@@ -172,7 +185,41 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 			.orElseThrow(() -> new IllegalStateException("Gemini-TTS response contains no audio data"));
 	}
 
-	private String buildInputText(String text, GoogleGenAiAudioSpeechOptions options) {
+	private static Content buildContent(String model, String text, GoogleGenAiAudioSpeechOptions options) {
+		if (!supportsSpeechMetadata(model)) {
+			return Content.fromParts(Part.fromText(buildInputText(text, options)));
+		}
+		if (!CollectionUtils.isEmpty(options.getMultiSpeakerTurns())) {
+			return Content.fromParts(options.getMultiSpeakerTurns()
+				.stream()
+				.map(turn -> createPart(turn.text(), turn.speaker(), options.getStylePrompt()))
+				.toArray(Part[]::new));
+		}
+		return Content.fromParts(createPart(text, null, options.getStylePrompt()));
+	}
+
+	private static boolean supportsSpeechMetadata(String model) {
+		// The model can be a resource name such as models/gemini-3.8-flash-tts
+		final String modelName = model.substring(model.lastIndexOf('/') + 1);
+		return TEXT_STEERED_MODEL_PREFIXES.stream().noneMatch(modelName::startsWith);
+	}
+
+	private static Part createPart(String text, @Nullable String speaker, @Nullable String style) {
+		final Part.Builder builder = Part.builder().text(text);
+		if (StringUtils.hasText(speaker) || StringUtils.hasText(style)) {
+			final SpeechMetadata.Builder speechMetadataBuilder = SpeechMetadata.builder();
+			if (StringUtils.hasText(speaker)) {
+				speechMetadataBuilder.speaker(speaker);
+			}
+			if (StringUtils.hasText(style)) {
+				speechMetadataBuilder.style(style);
+			}
+			builder.speechMetadata(speechMetadataBuilder.build());
+		}
+		return builder.build();
+	}
+
+	private static String buildInputText(String text, GoogleGenAiAudioSpeechOptions options) {
 		final StringBuilder builder = new StringBuilder();
 		if (StringUtils.hasText(options.getStylePrompt())) {
 			builder.append(options.getStylePrompt()).append(": ");
@@ -240,11 +287,52 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 	}
 
 	/**
-	 * Wraps 24 kHz, 16-bit, mono PCM data in a WAV (RIFF) header.
-	 * @param pcm the raw PCM audio
+	 * Whether the audio already comes with a WAV (RIFF) header, as returned by the Gemini
+	 * 3.8 models. The Gemini 2.5 models return raw PCM audio.
+	 */
+	private static boolean isWav(byte[] audio) {
+		return audio.length >= RIFF_HEADER_SIZE && "RIFF".equals(chunkId(audio, 0)) && "WAVE".equals(chunkId(audio, 8));
+	}
+
+	private static String chunkId(byte[] audio, int offset) {
+		return new String(audio, offset, 4, StandardCharsets.US_ASCII);
+	}
+
+	/**
+	 * Returns the content of the {@code data} chunk of WAV audio, or the audio unchanged
+	 * if it is already raw PCM.
+	 * @param audio the WAV or raw PCM audio
+	 * @return the raw PCM audio
+	 */
+	static byte[] toPcm(byte[] audio) {
+		if (!isWav(audio)) {
+			return audio;
+		}
+		final ByteBuffer buffer = ByteBuffer.wrap(audio).order(ByteOrder.LITTLE_ENDIAN);
+		long offset = RIFF_HEADER_SIZE;
+		while (offset + CHUNK_HEADER_SIZE <= audio.length) {
+			final int chunkOffset = (int) offset;
+			final long chunkSize = Integer.toUnsignedLong(buffer.getInt(chunkOffset + 4));
+			final int dataOffset = chunkOffset + CHUNK_HEADER_SIZE;
+			if ("data".equals(chunkId(audio, chunkOffset))) {
+				return Arrays.copyOfRange(audio, dataOffset, (int) Math.min(dataOffset + chunkSize, audio.length));
+			}
+			// chunks are padded to an even size
+			offset = dataOffset + chunkSize + (chunkSize % 2);
+		}
+		throw new IllegalStateException("Gemini-TTS WAV audio contains no data chunk");
+	}
+
+	/**
+	 * Wraps 24 kHz, 16-bit, mono PCM data in a WAV (RIFF) header, or returns the audio
+	 * unchanged if it already has one.
+	 * @param pcm the raw PCM or WAV audio
 	 * @return the WAV-encoded audio
 	 */
 	static byte[] toWav(byte[] pcm) {
+		if (isWav(pcm)) {
+			return pcm;
+		}
 		try {
 			final ByteArrayOutputStream out = new ByteArrayOutputStream(44 + pcm.length);
 			out.write("RIFF".getBytes(StandardCharsets.US_ASCII));
@@ -277,6 +365,7 @@ public class GoogleGenAiTextToSpeechModel implements TextToSpeechModel {
 		return ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN).putShort(value).array();
 	}
 
+	@SuppressWarnings("removal")
 	private TextToSpeechPrompt buildTextToSpeechPrompt(TextToSpeechPrompt textToSpeechPrompt) {
 		GoogleGenAiAudioSpeechOptions mergedOptions = this.defaultOptions;
 

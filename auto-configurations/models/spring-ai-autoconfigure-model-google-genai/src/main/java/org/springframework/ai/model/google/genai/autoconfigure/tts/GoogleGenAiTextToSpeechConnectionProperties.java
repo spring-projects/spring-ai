@@ -19,7 +19,7 @@ import org.springframework.core.io.Resource;
  * Credentials or an explicit service account via {@code credentials-uri}).
  *
  * @author Olivier Le Quellec
- * @since 2.0.2
+ * @since 2.1.0
  */
 @ConfigurationProperties(GoogleGenAiTextToSpeechConnectionProperties.CONFIG_PREFIX)
 public class GoogleGenAiTextToSpeechConnectionProperties {
