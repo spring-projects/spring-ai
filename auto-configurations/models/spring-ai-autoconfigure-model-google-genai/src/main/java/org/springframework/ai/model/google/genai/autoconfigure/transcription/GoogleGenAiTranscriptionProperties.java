@@ -7,6 +7,7 @@ package org.springframework.ai.model.google.genai.autoconfigure.transcription;
 
 import java.util.List;
 
+import com.google.genai.types.AudioTranscriptionConfigMode;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.google.genai.transcription.GoogleGenAiAudioTranscriptionOptions;
@@ -55,11 +56,6 @@ public class GoogleGenAiTranscriptionProperties {
 	private @Nullable Float topK;
 
 	/**
-	 * Number of transcription candidates to generate.
-	 */
-	private @Nullable Integer candidateCount;
-
-	/**
 	 * The maximum number of tokens to generate in the transcription.
 	 */
 	private @Nullable Integer maxOutputTokens;
@@ -70,24 +66,15 @@ public class GoogleGenAiTranscriptionProperties {
 	private @Nullable List<String> stopSequences;
 
 	/**
-	 * The MIME type of the transcription response (e.g. {@code text/plain}).
-	 */
-	private @Nullable String responseMimeType;
-
-	/**
-	 * Penalty applied to tokens based on their presence in the generated transcription.
-	 */
-	private @Nullable Float presencePenalty;
-
-	/**
-	 * Penalty applied to tokens based on their frequency in the generated transcription.
-	 */
-	private @Nullable Float frequencyPenalty;
-
-	/**
 	 * Seed used for deterministic sampling.
 	 */
 	private @Nullable Integer seed;
+
+	/**
+	 * Transcription mode applied through the AudioTranscriptionConfig (e.g. SMART for
+	 * smart transcription).
+	 */
+	private AudioTranscriptionConfigMode.@Nullable Known transcriptionMode;
 
 	public @Nullable String getModel() {
 		return this.model;
@@ -137,14 +124,6 @@ public class GoogleGenAiTranscriptionProperties {
 		this.topK = topK;
 	}
 
-	public @Nullable Integer getCandidateCount() {
-		return this.candidateCount;
-	}
-
-	public void setCandidateCount(@Nullable Integer candidateCount) {
-		this.candidateCount = candidateCount;
-	}
-
 	public @Nullable Integer getMaxOutputTokens() {
 		return this.maxOutputTokens;
 	}
@@ -161,36 +140,28 @@ public class GoogleGenAiTranscriptionProperties {
 		this.stopSequences = stopSequences;
 	}
 
-	public @Nullable String getResponseMimeType() {
-		return this.responseMimeType;
-	}
-
-	public void setResponseMimeType(@Nullable String responseMimeType) {
-		this.responseMimeType = responseMimeType;
-	}
-
-	public @Nullable Float getPresencePenalty() {
-		return this.presencePenalty;
-	}
-
-	public void setPresencePenalty(@Nullable Float presencePenalty) {
-		this.presencePenalty = presencePenalty;
-	}
-
-	public @Nullable Float getFrequencyPenalty() {
-		return this.frequencyPenalty;
-	}
-
-	public void setFrequencyPenalty(@Nullable Float frequencyPenalty) {
-		this.frequencyPenalty = frequencyPenalty;
-	}
-
 	public @Nullable Integer getSeed() {
 		return this.seed;
 	}
 
 	public void setSeed(@Nullable Integer seed) {
 		this.seed = seed;
+	}
+
+	/**
+	 * Return the transcription mode.
+	 * @since 2.1.2
+	 */
+	public AudioTranscriptionConfigMode.@Nullable Known getTranscriptionMode() {
+		return this.transcriptionMode;
+	}
+
+	/**
+	 * Set the transcription mode.
+	 * @since 2.1.2
+	 */
+	public void setTranscriptionMode(AudioTranscriptionConfigMode.@Nullable Known transcriptionMode) {
+		this.transcriptionMode = transcriptionMode;
 	}
 
 	public GoogleGenAiAudioTranscriptionOptions toOptions() {
@@ -201,13 +172,10 @@ public class GoogleGenAiTranscriptionProperties {
 			.temperature(this.temperature)
 			.topP(this.topP)
 			.topK(this.topK)
-			.candidateCount(this.candidateCount)
 			.maxOutputTokens(this.maxOutputTokens)
 			.stopSequences(this.stopSequences)
-			.responseMimeType(this.responseMimeType)
-			.presencePenalty(this.presencePenalty)
-			.frequencyPenalty(this.frequencyPenalty)
 			.seed(this.seed)
+			.transcriptionMode(this.transcriptionMode)
 			.build();
 	}
 

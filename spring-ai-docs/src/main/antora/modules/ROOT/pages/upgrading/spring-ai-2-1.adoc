@@ -57,6 +57,33 @@ Previously, the configured ones took precedence when the request used `GoogleGen
 Remove the configured options that should not apply to every prompt, and set them on the requests that need them with `GoogleGenAiAudioSpeechOptions`.
 If `speaker-voice-configs` is configured, provide the turns of each request with `multiSpeakerTurns`, or set a voice name on the single-speaker requests.
 
+=== Google GenAI Transcription
+
+==== Changed: Transcription Options Refined
+
+The options introduced in 2.1.0 are aligned with what the Gemini transcription models support.
+
+===== Impact
+
+* The `language` option is now sent as a language code of the `AudioTranscriptionConfig`, instead of a sentence added to the prompt.
+* A new `transcriptionMode` option allows enabling smart transcription.
+
+===== Removed
+
+The following options of `GoogleGenAiAudioTranscriptionOptions`, and the matching `spring.ai.google.genai.transcription` properties, are removed without replacement:
+
+* `candidateCount`
+* `responseMimeType`
+* `presencePenalty`
+* `frequencyPenalty`
+
+The `GoogleGenAiAudioTranscriptionOptions.LIVE_MODEL_NAME` constant is removed as well, since `GoogleGenAiTranscriptionModel` does not use the Gemini Live API.
+
+===== Migration
+
+Remove the usages of these options and properties.
+The removed properties are ignored if they are still set.
+
 [[upgrading-to-2-1-1]]
 == Upgrading to 2.1.1
 
