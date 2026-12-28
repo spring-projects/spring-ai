@@ -109,14 +109,17 @@ class OllamaChatRequestTests {
 		var ollamaToolResponse1 = request.messages().get(2);
 		assertThat(ollamaToolResponse1.role()).isEqualTo(OllamaApi.Message.Role.TOOL);
 		assertThat(ollamaToolResponse1.content()).isEqualTo("Test tool response 1");
+		assertThat(ollamaToolResponse1.toolName()).isEqualTo("Tool 1");
 
 		var ollamaToolResponse2 = request.messages().get(3);
 		assertThat(ollamaToolResponse2.role()).isEqualTo(OllamaApi.Message.Role.TOOL);
 		assertThat(ollamaToolResponse2.content()).isEqualTo("Test tool response 2");
+		assertThat(ollamaToolResponse2.toolName()).isEqualTo("Tool 2");
 
 		var ollamaToolResponse3 = request.messages().get(4);
 		assertThat(ollamaToolResponse3.role()).isEqualTo(OllamaApi.Message.Role.TOOL);
 		assertThat(ollamaToolResponse3.content()).isEqualTo("Test tool response 3");
+		assertThat(ollamaToolResponse3.toolName()).isEqualTo("Tool 3");
 
 		var ollamaAssistantMessage = request.messages().get(5);
 		assertThat(ollamaAssistantMessage.role()).isEqualTo(OllamaApi.Message.Role.ASSISTANT);
