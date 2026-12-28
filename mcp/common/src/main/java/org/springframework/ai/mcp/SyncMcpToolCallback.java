@@ -137,10 +137,15 @@ public class SyncMcpToolCallback implements ToolCallback {
 		}
 
 		if (response.isError() != null && response.isError()) {
-			String errorMessage = "Error calling MCP tool: " + this.tool.name();
-			logger.error(errorMessage);
+			if (logger.isErrorEnabled()) {
+				logger.error("Error calling tool: " + this.tool.name());
+			}
+			if (logger.isDebugEnabled()) {
+				logger.debug("Error content returned by tool " + this.tool.name() + ": " + response.content());
+			}
 
-			throw new ToolExecutionException(this.getToolDefinition(), new IllegalStateException(errorMessage));
+			throw new ToolExecutionException(this.getToolDefinition(),
+					new IllegalStateException("Error calling tool: " + response.content()));
 		}
 		return jsonHelper.toJson(response.content());
 	}
