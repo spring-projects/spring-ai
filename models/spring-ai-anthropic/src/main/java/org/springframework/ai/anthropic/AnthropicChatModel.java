@@ -139,6 +139,7 @@ import org.springframework.util.MimeType;
  * @author Seeun Kim
  * @author guan xu
  * @author Dimitar Proynov
+ * @author Vinay Reddy Kalluri
  * @since 1.0.0
  * @see AnthropicChatOptions
  * @see <a href="https://docs.anthropic.com/en/api/messages">Anthropic Messages API</a>
@@ -834,13 +835,16 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 				List<AnthropicThinkingContent> thinkingContents = getAnthropicThinkingContents(assistantMessage);
 				if (!CollectionUtils.isEmpty(assistantMessage.getToolCalls()) || !thinkingContents.isEmpty()) {
 					List<ContentBlockParam> contentBlocks = new ArrayList<>();
+					// Thinking and redacted thinking blocks must come before text
+					// and tool_use blocks. The API rejects an assistant turn whose
+					// replayed prefix differs from the one the model produced.
+					thinkingContents.stream()
+						.map(AnthropicThinkingContent::toContentBlockParam)
+						.forEach(contentBlocks::add);
 					String text = assistantMessage.getText();
 					if (text != null && !text.isEmpty()) {
 						contentBlocks.add(ContentBlockParam.ofText(TextBlockParam.builder().text(text).build()));
 					}
-					thinkingContents.stream()
-						.map(AnthropicThinkingContent::toContentBlockParam)
-						.forEach(contentBlocks::add);
 					assistantMessage.getToolCalls()
 						.stream()
 						.map(toolCall -> ContentBlockParam.ofToolUse(ToolUseBlockParam.builder()
