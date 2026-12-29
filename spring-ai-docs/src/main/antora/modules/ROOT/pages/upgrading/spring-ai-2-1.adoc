@@ -3,6 +3,17 @@
 [[upgrading-to-2-1-2]]
 == Upgrading to 2.1.2
 
+=== Anthropic
+
+==== Changed: Thinking Is Left Out When the History Before It Changed
+
+Claude Opus 5.6, Claude Sonnet 5.6 and other recent models reject thinking that is sent back after the system prompt, the tools or an earlier message changed.
+`AnthropicChatModel` now leaves such thinking out of the request and logs a warning.
+To notice the change, it adds the attribute `anthropicThinkingPrefix` to the `ReasoningPart`s of these models.
+Models that do not run this check, such as Claude Sonnet 4.6, are not affected.
+
+See xref:integrations/models/anthropic/chat.adoc#anthropic-thinking-changed-history[Thinking and Changed History].
+
 === Google GenAI Text-to-Speech
 
 ==== Changed: The Default Model Is `gemini-3.8-flash-tts`
