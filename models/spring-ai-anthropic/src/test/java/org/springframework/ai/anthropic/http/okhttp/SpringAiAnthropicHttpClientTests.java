@@ -25,6 +25,8 @@ import okhttp3.Response;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.SocketPolicy;
+import okio.Buffer;
+import okio.GzipSink;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,6 +54,35 @@ class SpringAiAnthropicHttpClientTests {
 		OkHttpClient client = SpringAiAnthropicHttpClient.builder().backend(backend).build().getOkHttpClient();
 
 		assertThat(client.retryOnConnectionFailure()).isTrue();
+	}
+
+	@Test
+	void leavesServiceUnavailableRetriesToTheSdk() throws Exception {
+		try (MockWebServer server = new MockWebServer()) {
+			Buffer body = new Buffer();
+			try (GzipSink gzip = new GzipSink(body)) {
+				gzip.write(new Buffer().writeUtf8("busy"), 4);
+			}
+			server.enqueue(new MockResponse().setResponseCode(503)
+				.addHeader("Content-Encoding", "gzip")
+				.addHeader("Retry-After", "0")
+				.addHeader("X-Should-Retry", "false")
+				.setBody(body));
+			server.enqueue(new MockResponse().setResponseCode(200));
+			server.start();
+
+			AnthropicBackend backend = AnthropicBackend.builder().apiKey("test-key").build();
+			OkHttpClient client = SpringAiAnthropicHttpClient.builder().backend(backend).build().getOkHttpClient();
+			try (Response response = client.newCall(newPost(server.url("/").toString())).execute()) {
+				assertThat(server.getRequestCount()).isOne();
+				assertThat(response.code()).isEqualTo(503);
+				assertThat(response.header("Retry-After")).isEqualTo("0");
+				assertThat(response.header("X-Should-Retry")).isEqualTo("false");
+				assertThat(response.header("Content-Encoding")).isNull();
+				assertThat(response.header("Content-Length")).isNull();
+				assertThat(response.body().string()).isEqualTo("busy");
+			}
+		}
 	}
 
 	@Test

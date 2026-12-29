@@ -161,6 +161,40 @@ public final class SpringAiOpenAiHttpClient implements HttpClient {
 		}
 	}
 
+	// OkHttp can replay a 503 with Retry-After: 0 before the SDK sees the response.
+	// Keep the delay on the network response's request while OkHttp decides on a
+	// follow-up. This leaves connection recovery and redirects unchanged.
+	private static Response deferRetryAfter(Interceptor.Chain chain) throws IOException {
+		Response response = chain.proceed(chain.request());
+		if (response.code() != 503 || response.header("Retry-After") == null) {
+			return response;
+		}
+		Request tagged = response.request()
+			.newBuilder()
+			.tag(RetryAfter.class, new RetryAfter(response.request(), response.headers()))
+			.build();
+		return response.newBuilder().request(tagged).removeHeader("Retry-After").build();
+	}
+
+	private static Response restoreRetryAfter(Interceptor.Chain chain) throws IOException {
+		Response response = chain.proceed(chain.request());
+		Response network = response.networkResponse();
+		if (response.code() != 503 || network == null) {
+			return response;
+		}
+		RetryAfter original = network.request().tag(RetryAfter.class);
+		if (original == null) {
+			return response;
+		}
+		Response restored = network.newBuilder().request(original.request()).headers(original.headers()).build();
+		// Preserve transparent gzip decoding by adding back only the missing fields.
+		Response.Builder result = response.newBuilder().networkResponse(restored);
+		for (String value : original.headers().values("Retry-After")) {
+			result.addHeader("Retry-After", value);
+		}
+		return result.build();
+	}
+
 	private Call newCall(HttpRequest request, RequestOptions requestOptions) {
 		OkHttpClient.Builder clientBuilder = this.okHttpClient.newBuilder();
 
@@ -537,6 +571,8 @@ public final class SpringAiOpenAiHttpClient implements HttpClient {
 			for (Interceptor interceptor : this.interceptors) {
 				okBuilder.addInterceptor(interceptor);
 			}
+			okBuilder.addInterceptor(SpringAiOpenAiHttpClient::restoreRetryAfter);
+			okBuilder.addNetworkInterceptor(SpringAiOpenAiHttpClient::deferRetryAfter);
 
 			if (this.proxyAuthenticator != null) {
 				final ProxyAuthenticator pa = this.proxyAuthenticator;
@@ -602,6 +638,9 @@ public final class SpringAiOpenAiHttpClient implements HttpClient {
 					threadFactory);
 		}
 
+	}
+
+	private record RetryAfter(Request request, okhttp3.Headers headers) {
 	}
 
 }
