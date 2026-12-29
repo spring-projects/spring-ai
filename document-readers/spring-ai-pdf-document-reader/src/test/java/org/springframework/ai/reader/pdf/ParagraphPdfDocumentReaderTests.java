@@ -10,7 +10,9 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 
@@ -18,9 +20,15 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDestination;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.document.Document;
@@ -34,6 +42,7 @@ import org.springframework.core.io.Resource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
@@ -91,6 +100,10 @@ public class ParagraphPdfDocumentReaderTests {
 		}
 		PDDocumentOutline outline = documentToModify.getDocumentCatalog().getDocumentOutline();
 		if (outline != null && outline.getFirstChild() != null) {
+			// The bookmarks in sample3.pdf point below the headings, so move them above.
+			for (PDOutlineItem item : outline.children()) {
+				((PDPageXYZDestination) item.getDestination()).setTop(720);
+			}
 			PDOutlineItem chapter2OutlineItem = outline.getFirstChild().getNextSibling();
 			if (chapter2OutlineItem != null) {
 
@@ -187,6 +200,116 @@ public class ParagraphPdfDocumentReaderTests {
 			assertThat(paragraphs).extracting(Paragraph::title).containsExactly("A", "A1", "B");
 			assertThat(paragraphs).extracting(Paragraph::level).containsExactly(0, 1, 0);
 		}
+	}
+
+	@Test
+	void readsParagraphsThatShareAPage() throws IOException {
+		try (PDDocument document = new PDDocument()) {
+			PDPage page = addPage(document, 700, "Cats sleep", 450, "Dogs walk", 200, "Birds fly");
+			addBookmark(document, "Cats", page, 720);
+			addBookmark(document, "Dogs", page, 470);
+			addBookmark(document, "Birds", page, 220);
+
+			assertThat(readTextByTitle(document)).containsExactly(entry("Cats", "Cats sleep"),
+					entry("Dogs", "Dogs walk"), entry("Birds", "Birds fly"));
+		}
+	}
+
+	@Test
+	void readsParagraphUpToTheNextOneOnALaterPage() throws IOException {
+		try (PDDocument document = new PDDocument()) {
+			PDPage first = addPage(document, 700, "Cats sleep", 200, "Dogs walk");
+			PDPage second = addPage(document, 700, "and run", 200, "Birds fly");
+			addBookmark(document, "Cats", first, 720);
+			addBookmark(document, "Dogs", first, 220);
+			addBookmark(document, "Birds", second, 220);
+
+			assertThat(readTextByTitle(document)).containsExactly(entry("Cats", "Cats sleep"),
+					entry("Dogs", "Dogs walk and run"), entry("Birds", "Birds fly"));
+		}
+	}
+
+	@Test
+	void readsLastParagraphToTheEndOfTheDocument() throws IOException {
+		try (PDDocument document = new PDDocument()) {
+			addBookmark(document, "Cats", addPage(document, 700, "Cats sleep"), 720);
+			addBookmark(document, "Birds", addPage(document, 700, "Birds fly"), 720);
+			addPage(document, 700, "and sing");
+			addPage(document, 700, "and nest");
+
+			assertThat(readTextByTitle(document)).containsExactly(entry("Cats", "Cats sleep"),
+					entry("Birds", "Birds fly and sing and nest"));
+		}
+	}
+
+	@Test
+	void readsParagraphsWithoutAPositionFromTheTopOfTheirPage() throws IOException {
+		try (PDDocument document = new PDDocument()) {
+			addBookmark(document, "Cats", addPage(document, 700, "Cats sleep"), null);
+			addBookmark(document, "Dogs", addPage(document, 700, "Dogs walk"), null);
+
+			assertThat(readTextByTitle(document)).containsExactly(entry("Cats", "Cats sleep"),
+					entry("Dogs", "Dogs walk"));
+		}
+	}
+
+	@Test
+	void readsParagraphsFromACroppedPage() throws IOException {
+		try (PDDocument document = new PDDocument()) {
+			PDPage page = addPage(document, 600, "Cats sleep", 300, "Dogs walk");
+			page.setCropBox(new PDRectangle(0, 100, 612, 550));
+			addBookmark(document, "Cats", page, 620);
+			addBookmark(document, "Dogs", page, 320);
+
+			assertThat(readTextByTitle(document)).containsExactly(entry("Cats", "Cats sleep"),
+					entry("Dogs", "Dogs walk"));
+		}
+	}
+
+	private static Map<String, String> readTextByTitle(PDDocument document) throws IOException {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		document.save(out);
+		Map<String, String> textByTitle = new LinkedHashMap<>();
+		for (Document paragraph : new ParagraphPdfDocumentReader(new ByteArrayResource(out.toByteArray())).get()) {
+			textByTitle.put((String) paragraph.getMetadata().get("title"),
+					paragraph.getText().strip().replaceAll("\\s+", " "));
+		}
+		return textByTitle;
+	}
+
+	/**
+	 * Adds a page with lines of text, given as pairs of distance from the bottom of the
+	 * page and text.
+	 */
+	private static PDPage addPage(PDDocument document, Object... lines) throws IOException {
+		PDPage page = new PDPage();
+		document.addPage(page);
+		try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+			content.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+			for (int i = 0; i < lines.length; i += 2) {
+				content.beginText();
+				content.newLineAtOffset(72, (Integer) lines[i]);
+				content.showText((String) lines[i + 1]);
+				content.endText();
+			}
+		}
+		return page;
+	}
+
+	private static void addBookmark(PDDocument document, String title, PDPage page, @Nullable Integer top) {
+		PDDocumentOutline outline = document.getDocumentCatalog().getDocumentOutline();
+		if (outline == null) {
+			outline = new PDDocumentOutline();
+			document.getDocumentCatalog().setDocumentOutline(outline);
+		}
+		PDOutlineItem item = outlineItem(title, page);
+		if (top != null) {
+			PDPageXYZDestination destination = new PDPageXYZDestination();
+			destination.setPage(page);
+			destination.setTop(top);
+			item.setDestination(destination);
+		}
+		outline.addLast(item);
 	}
 
 	private static void assertRejected(Resource pdf, String message) {
