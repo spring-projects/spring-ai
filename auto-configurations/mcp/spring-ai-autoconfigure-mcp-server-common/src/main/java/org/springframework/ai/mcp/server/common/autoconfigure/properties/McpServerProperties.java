@@ -6,7 +6,10 @@
 package org.springframework.ai.mcp.server.common.autoconfigure.properties;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
@@ -166,6 +169,18 @@ public class McpServerProperties {
 	 */
 	private final Map<String, String> toolResponseMimeType = new HashMap<>();
 
+	/**
+	 * Named MCP servers, each with its own endpoint and its own selection of tools. When
+	 * empty, a single server exposes all the tools.
+	 */
+	private final Map<String, NamedServer> servers = new LinkedHashMap<>();
+
+	/**
+	 * Whether to keep the single server that exposes all the tools when named servers are
+	 * configured. Has no effect without named servers.
+	 */
+	private boolean defaultServerEnabled = false;
+
 	public boolean isStdio() {
 		return this.stdio;
 	}
@@ -221,6 +236,18 @@ public class McpServerProperties {
 		return this.toolResponseMimeType;
 	}
 
+	public Map<String, NamedServer> getServers() {
+		return this.servers;
+	}
+
+	public boolean isDefaultServerEnabled() {
+		return this.defaultServerEnabled;
+	}
+
+	public void setDefaultServerEnabled(boolean defaultServerEnabled) {
+		this.defaultServerEnabled = defaultServerEnabled;
+	}
+
 	public ServerProtocol getProtocol() {
 		return this.protocol;
 	}
@@ -228,6 +255,55 @@ public class McpServerProperties {
 	public void setProtocol(ServerProtocol serverMode) {
 		Assert.notNull(serverMode, "Server mode must not be null");
 		this.protocol = serverMode;
+	}
+
+	/**
+	 * A named MCP server.
+	 *
+	 * @since 2.1.2
+	 */
+	public static class NamedServer {
+
+		/**
+		 * The endpoint path of the server. Defaults to the MCP endpoint followed by the
+		 * name of the server.
+		 */
+		private @Nullable String endpoint;
+
+		/**
+		 * The instructions of the server. Defaults to the instructions of the MCP server.
+		 */
+		private @Nullable String instructions;
+
+		/**
+		 * The names of the tools that the server exposes.
+		 */
+		private List<String> tools = new ArrayList<>();
+
+		public @Nullable String getEndpoint() {
+			return this.endpoint;
+		}
+
+		public void setEndpoint(@Nullable String endpoint) {
+			this.endpoint = endpoint;
+		}
+
+		public @Nullable String getInstructions() {
+			return this.instructions;
+		}
+
+		public void setInstructions(@Nullable String instructions) {
+			this.instructions = instructions;
+		}
+
+		public List<String> getTools() {
+			return this.tools;
+		}
+
+		public void setTools(List<String> tools) {
+			this.tools = tools;
+		}
+
 	}
 
 	public static class Capabilities {

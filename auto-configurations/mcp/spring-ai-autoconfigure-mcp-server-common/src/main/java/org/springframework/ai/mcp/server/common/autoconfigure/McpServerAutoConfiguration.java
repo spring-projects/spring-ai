@@ -72,7 +72,7 @@ import org.springframework.util.CollectionUtils;
 @EnableConfigurationProperties({ McpServerProperties.class, McpServerChangeNotificationProperties.class })
 @ConditionalOnProperty(prefix = McpServerProperties.CONFIG_PREFIX, name = "enabled", havingValue = "true",
 		matchIfMissing = true)
-@Conditional(McpServerAutoConfiguration.NonStatelessServerCondition.class)
+@Conditional({ McpServerAutoConfiguration.NonStatelessServerCondition.class, McpDefaultServerCondition.class })
 public class McpServerAutoConfiguration {
 
 	private static final LogAccessor logger = new LogAccessor(McpServerAutoConfiguration.class);

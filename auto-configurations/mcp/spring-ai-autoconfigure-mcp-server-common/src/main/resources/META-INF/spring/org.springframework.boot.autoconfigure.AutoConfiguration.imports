@@ -1,4 +1,5 @@
 org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration
+org.springframework.ai.mcp.server.common.autoconfigure.McpNamedServersSupportAutoConfiguration
 org.springframework.ai.mcp.server.common.autoconfigure.McpServerJsonMapperAutoConfiguration
 org.springframework.ai.mcp.server.common.autoconfigure.ToolCallbackConverterAutoConfiguration
 org.springframework.ai.mcp.server.common.autoconfigure.McpServerStatelessAutoConfiguration

@@ -73,6 +73,8 @@ All common properties are prefixed with `spring.ai.mcp.server`:
 |`expose-mcp-client-tools` |Whether to re-expose downstream MCP tools (provided by MCP clients) as tools in this MCP server |`false`
 |`tool-response-mime-type` |Response MIME type per tool name |`-`
 |`request-timeout` |Request timeout duration |`20 seconds`
+|`servers` |<<_named_servers,Named servers>>, each with its own endpoint and tools. WebMVC only |`-`
+|`default-server-enabled` |Whether to keep the server that exposes all the tools when `servers` is set |`false`
 |===
 
 === MCP Annotations Properties
@@ -385,6 +387,59 @@ Set both explicitly when using the builder.
 
 WARNING: These limits reduce the impact of abandoned sessions, but they are not a substitute for authentication or rate limiting.
 An MCP endpoint that is reachable by untrusted clients should be protected, for example with Spring Security or a gateway.
+
+=== Named Servers
+
+NOTE: Named servers are available for the Streamable-HTTP WebMVC server with `type=SYNC`.
+With another server, an application that sets `servers` fails to start.
+
+By default, an application has one MCP server that exposes all the tools.
+With the `servers` property, one application can host several MCP servers, each with its own endpoint and its own selection of tools.
+A client that connects to one of them sees only the tools of that server.
+
+[source,yaml]
+----
+spring:
+  ai:
+    mcp:
+      server:
+        protocol: STREAMABLE
+        servers:
+          database: # served at /mcp/database
+            tools: [listTables, runQuery]
+          devops:
+            endpoint: /ops/mcp
+            instructions: "Starts and monitors pipelines"
+            tools: [startPipeline, getBuildStatus]
+----
+
+Each server has the following properties:
+
+[options="header"]
+|===
+|Property |Description |Default
+|`tools` |Names of the tools that the server exposes. Required |`-`
+|`endpoint` |Endpoint path of the server |`mcp-endpoint`, followed by `/` and the name of the server
+|`instructions` |Instructions for the clients of the server |`spring.ai.mcp.server.instructions`
+|===
+
+The tools are declared as usual, with `@McpTool` methods or `ToolCallback` beans, and a tool can be part of several servers.
+The application fails to start if a server selects a tool that does not exist, or if two servers have the same endpoint.
+
+The name of an entry is the name that the server reports to its clients.
+The other properties, such as `version` or `max-sessions`, apply to each of the servers.
+So do the xref:mcp/server/index.adoc#_customizing_the_server_and_the_transport[server and transport customizers].
+
+Named servers expose tools only, not resources, prompts or completions.
+
+The server that exposes all the tools is not created when `servers` is set.
+To keep it on `mcp-endpoint`, next to the named servers, set `default-server-enabled` to `true`.
+
+WARNING: Named servers select what a client sees, they do not control access.
+A client that can reach the application can connect to every endpoint, so secure the endpoints as described in xref:mcp/server/index.adoc#securing-the-mcp-server[Securing the MCP Server].
+The servers also share one process: use separate applications for tools that need to be isolated, deployed or scaled independently.
+
+
 
 == Usage Examples
 
