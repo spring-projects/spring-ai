@@ -45,6 +45,8 @@ A session the advisor creates gets the metadata of `SESSION_METADATA_CONTEXT_KEY
 From the second round of a tool loop on, the loop's prompt carries the turn so far, so only the history before it is prepended.
 . Stores the request's trailing user message, subject to the `MessageFilter`, or its tool results, always.
 . After the model responds, stores the reply, subject to the `MessageFilter`, except a reply with tool calls, which is always stored.
+When a downstream advisor such as `RetrievalAugmentationAdvisor` changes the stored user's text before the model call, the assistant event records that text for replay if it passes the message filter.
+Query transformers and other advisors still receive the stored user text, and the chat model receives the augmented text when replaying history.
 
 On every `ChatClient` call the turn advisor finds or creates the session, and answers the tool calls an earlier turn left without results; once the call has returned it stores the tool results of a loop that ended without a model round (a `returnDirect` tool, or a breached tool call limit) and runs the compaction trigger.
 
