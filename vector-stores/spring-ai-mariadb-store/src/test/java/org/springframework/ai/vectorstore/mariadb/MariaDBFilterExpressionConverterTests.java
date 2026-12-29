@@ -11,6 +11,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.filter.Filter.Expression;
 import org.springframework.ai.vectorstore.filter.Filter.Group;
 import org.springframework.ai.vectorstore.filter.Filter.Key;
@@ -21,8 +22,10 @@ import org.springframework.ai.vectorstore.filter.FilterExpressionTextParser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.ai.vectorstore.filter.Filter.ExpressionType.AND;
 import static org.springframework.ai.vectorstore.filter.Filter.ExpressionType.EQ;
+import static org.springframework.ai.vectorstore.filter.Filter.ExpressionType.GT;
 import static org.springframework.ai.vectorstore.filter.Filter.ExpressionType.GTE;
 import static org.springframework.ai.vectorstore.filter.Filter.ExpressionType.IN;
+import static org.springframework.ai.vectorstore.filter.Filter.ExpressionType.LT;
 import static org.springframework.ai.vectorstore.filter.Filter.ExpressionType.LTE;
 import static org.springframework.ai.vectorstore.filter.Filter.ExpressionType.NE;
 import static org.springframework.ai.vectorstore.filter.Filter.ExpressionType.NIN;
@@ -344,9 +347,9 @@ public class MariaDBFilterExpressionConverterTests {
 		String vectorExpr = this.converter
 			.convertExpression(new Expression(EQ, new Key("activationDate"), new Value(testDate)));
 
-		// Verify date is formatted as ISO 8601 string with SQL escaping (milliseconds
-		// from formatter)
-		assertThat(vectorExpr).isEqualTo("JSON_VALUE(`metadata`, '$.\"activationDate\"') = '2024-01-15T10:30:00.000Z'");
+		// The date can be stored with or without milliseconds
+		assertThat(vectorExpr).isEqualTo("(JSON_VALUE(`metadata`, '$.\"activationDate\"') = '2024-01-15T10:30:00.000Z'"
+				+ " OR JSON_VALUE(`metadata`, '$.\"activationDate\"') = '2024-01-15T10:30:00Z')");
 	}
 
 	@Test
@@ -356,9 +359,9 @@ public class MariaDBFilterExpressionConverterTests {
 		String vectorExpr = this.converter
 			.convertExpression(new Expression(EQ, new Key("activationDate"), new Value("2024-01-15T10:30:00Z")));
 
-		// Verify ISO date strings are normalized and formatted correctly (milliseconds
-		// from formatter)
-		assertThat(vectorExpr).isEqualTo("JSON_VALUE(`metadata`, '$.\"activationDate\"') = '2024-01-15T10:30:00.000Z'");
+		// The date can be stored with or without milliseconds
+		assertThat(vectorExpr).isEqualTo("(JSON_VALUE(`metadata`, '$.\"activationDate\"') = '2024-01-15T10:30:00.000Z'"
+				+ " OR JSON_VALUE(`metadata`, '$.\"activationDate\"') = '2024-01-15T10:30:00Z')");
 	}
 
 	@Test
@@ -454,6 +457,51 @@ public class MariaDBFilterExpressionConverterTests {
 	public void testKeyWithBackslashAndSingleQuote() {
 		String vectorExpr = this.converter.convertExpression(new Expression(EQ, new Key("O\\'Brien"), new Value("v")));
 		assertThat(vectorExpr).isEqualTo("JSON_VALUE(`metadata`, '$.\"O\\\\\\\\''Brien\"') = 'v'");
+	}
+
+	@Test
+	public void testDateComparisonWithWholeSecond() {
+		assertThat(convertDate(EQ, "2024-01-15T10:30:00Z"))
+			.isEqualTo("(JSON_VALUE(`metadata`, '$.\"createdAt\"') = '2024-01-15T10:30:00.000Z'"
+					+ " OR JSON_VALUE(`metadata`, '$.\"createdAt\"') = '2024-01-15T10:30:00Z')");
+		assertThat(convertDate(NE, "2024-01-15T10:30:00Z"))
+			.isEqualTo("(JSON_VALUE(`metadata`, '$.\"createdAt\"') != '2024-01-15T10:30:00.000Z'"
+					+ " AND JSON_VALUE(`metadata`, '$.\"createdAt\"') != '2024-01-15T10:30:00Z')");
+		assertThat(convertDate(GT, "2024-01-15T10:30:00Z"))
+			.isEqualTo("(JSON_VALUE(`metadata`, '$.\"createdAt\"') > '2024-01-15T10:30:00.000Z'"
+					+ " AND JSON_VALUE(`metadata`, '$.\"createdAt\"') != '2024-01-15T10:30:00Z')");
+		assertThat(convertDate(LTE, "2024-01-15T10:30:00Z"))
+			.isEqualTo("(JSON_VALUE(`metadata`, '$.\"createdAt\"') <= '2024-01-15T10:30:00.000Z'"
+					+ " OR JSON_VALUE(`metadata`, '$.\"createdAt\"') = '2024-01-15T10:30:00Z')");
+		assertThat(convertDate(GTE, "2024-01-15T10:30:00Z"))
+			.isEqualTo("JSON_VALUE(`metadata`, '$.\"createdAt\"') >= '2024-01-15T10:30:00.000Z'");
+		assertThat(convertDate(LT, "2024-01-15T10:30:00Z"))
+			.isEqualTo("JSON_VALUE(`metadata`, '$.\"createdAt\"') < '2024-01-15T10:30:00.000Z'");
+	}
+
+	@Test
+	public void testDateComparisonWithMilliseconds() {
+		assertThat(convertDate(EQ, "2024-01-15T10:30:00.123Z"))
+			.isEqualTo("JSON_VALUE(`metadata`, '$.\"createdAt\"') = '2024-01-15T10:30:00.123Z'");
+		assertThat(convertDate(GTE, "2024-01-15T10:30:00.123Z"))
+			.isEqualTo("(JSON_VALUE(`metadata`, '$.\"createdAt\"') >= '2024-01-15T10:30:00.123Z'"
+					+ " AND JSON_VALUE(`metadata`, '$.\"createdAt\"') != '2024-01-15T10:30:00Z')");
+		assertThat(convertDate(LT, "2024-01-15T10:30:00.123Z"))
+			.isEqualTo("(JSON_VALUE(`metadata`, '$.\"createdAt\"') < '2024-01-15T10:30:00.123Z'"
+					+ " OR JSON_VALUE(`metadata`, '$.\"createdAt\"') = '2024-01-15T10:30:00Z')");
+	}
+
+	private String convertDate(Filter.ExpressionType type, String date) {
+		return this.converter.convertExpression(new Expression(type, new Key("createdAt"), new Value(date)));
+	}
+
+	@Test
+	public void testDateInListMatchesBothStoredForms() {
+		String vectorExpr = this.converter.convertExpression(
+				new Expression(IN, new Key("createdAt"), new Value(List.of("2024-01-15T10:30:00Z", "draft"))));
+
+		assertThat(vectorExpr).isEqualTo("JSON_VALUE(`metadata`, '$.\"createdAt\"') IN "
+				+ "('2024-01-15T10:30:00.000Z','2024-01-15T10:30:00Z','draft')");
 	}
 
 }

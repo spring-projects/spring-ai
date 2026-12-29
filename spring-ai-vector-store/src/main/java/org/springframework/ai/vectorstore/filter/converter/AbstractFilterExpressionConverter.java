@@ -11,6 +11,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Date;
 import java.util.List;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 import tools.jackson.core.JacksonException;
@@ -52,6 +53,10 @@ public abstract class AbstractFilterExpressionConverter implements FilterExpress
 	 */
 	protected static final DateTimeFormatter ISO_DATE_FORMATTER = DateTimeFormatter
 		.ofPattern("yyyy-MM-dd'T'HH:mm:ss[.SSS]'Z'")
+		.withZone(ZoneOffset.UTC);
+
+	private static final DateTimeFormatter ISO_DATE_WITHOUT_MILLIS_FORMATTER = DateTimeFormatter
+		.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
 		.withZone(ZoneOffset.UTC);
 
 	/**
@@ -173,6 +178,60 @@ public abstract class AbstractFilterExpressionConverter implements FilterExpress
 		catch (DateTimeParseException e) {
 			throw new IllegalArgumentException("Invalid date type: " + text, e);
 		}
+	}
+
+	/**
+	 * Convert a date comparison for stores that keep dates as ISO-8601 text, matching the
+	 * text both with and without milliseconds. {@code '.'} sorts before {@code 'Z'}, so
+	 * range comparisons may need a separate condition for the latter.
+	 * @param expression a comparison of type EQ, NE, GT, GTE, LT or LTE
+	 * @param date the date to compare with
+	 * @param symbols the operator symbols of the store
+	 * @param context the context to append the string representation to
+	 * @since 2.1.2
+	 */
+	protected void doDateTextComparison(Expression expression, Date date, Function<ExpressionType, String> symbols,
+			StringBuilder context) {
+		List<String> texts = dateTexts(date);
+		boolean wholeSecond = texts.size() > 1;
+		String withoutMillis = ISO_DATE_WITHOUT_MILLIS_FORMATTER.format(date.toInstant());
+
+		// Extra condition on the text without milliseconds
+		ExpressionType type = expression.type();
+		ExpressionType extraType = switch (type) {
+			case EQ, NE -> wholeSecond ? type : null;
+			case GT -> ExpressionType.NE;
+			case GTE -> wholeSecond ? null : ExpressionType.NE;
+			case LT -> wholeSecond ? null : ExpressionType.EQ;
+			case LTE -> ExpressionType.EQ;
+			default -> throw new IllegalArgumentException("Not a comparison: " + type);
+		};
+		if (extraType != null) {
+			context.append("(");
+		}
+		this.convertOperand(expression.left(), context);
+		context.append(symbols.apply(type));
+		this.doSingleValue(texts.get(0), context);
+		if (extraType != null) {
+			context.append(symbols.apply((extraType == ExpressionType.EQ) ? ExpressionType.OR : ExpressionType.AND));
+			this.convertOperand(expression.left(), context);
+			context.append(symbols.apply(extraType));
+			this.doSingleValue(withoutMillis, context);
+			context.append(")");
+		}
+	}
+
+	/**
+	 * Return the ISO-8601 texts a date can be stored as.
+	 * @param date the date
+	 * @return the text with milliseconds and, for a whole second, the one without
+	 * @since 2.1.2
+	 */
+	protected static List<String> dateTexts(Date date) {
+		Instant instant = date.toInstant();
+		String text = ISO_DATE_FORMATTER.format(instant);
+		return (instant.getNano() < 1_000_000) ? List.of(text, ISO_DATE_WITHOUT_MILLIS_FORMATTER.format(instant))
+				: List.of(text);
 	}
 
 	/**
