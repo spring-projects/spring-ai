@@ -536,6 +536,48 @@ No special configuration is needed.
 Spring AI handles the replay transparently whether you use the auto-managed tool loop
 (`ChatClient` with `ToolCallingAdvisor`) or drive the loop manually via `ToolCallingManager`.
 
+[[anthropic-thinking-changed-history]]
+=== Thinking and Changed History
+
+Newer Claude models tie each thinking block to what they read before it: the system prompt, the tools and the earlier messages.
+Claude Opus 5.6 and Claude Sonnet 5.6 reject a request in which any of these changed, with the 400 error `The block is bound to a different conversation`.
+See link:https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks[Prefix checks] in the Anthropic documentation.
+
+A history changes more often than it seems: a chat memory drops or summarizes old messages, a RAG advisor or `entity()` adds text to a user message that the memory does not store, a system prompt holds the current time, or a tool is added.
+
+Spring AI notices such a change and leaves the affected thinking out of the request, so that the conversation goes on.
+The text and the tool calls are still sent, but Claude no longer sees the reasoning behind them.
+The first time this happens a warning is logged, and later occurrences are logged at debug level.
+To keep the reasoning, keep the system prompt and the tools the same during a conversation, and only add to its messages.
+
+Some details to know:
+
+* Anthropic compares the content of an image or a PDF that is sent by URL, and Spring AI compares the URL without its query, so a newly signed URL is not a change.
+If another file is served at the same URL, or only the query tells the files apart, Spring AI does not notice it and the request can still fail.
+* Citations are not sent back to Claude.
+If Claude thinks again after a cited text in the same reply, that later thinking is left out of the next requests.
+* Spring AI tells older models, which do not run this check, by their name.
+A custom deployment name that does not contain the Claude model name is treated as a newer model.
+
+The check applies to messages received with Spring AI 2.1.2 or later, and the messages have to keep their parts when they are stored.
+
+To let Anthropic drop the thinking instead, use its beta setting.
+Spring AI then sends all the thinking:
+
+[source,java]
+----
+var options = AnthropicChatOptions.builder()
+    .model("claude-sonnet-5-6")
+    .thinking(ThinkingConfigParam.ofAdaptive(ThinkingConfigAdaptive.builder()
+        .putAdditionalProperty("block_binding",
+                JsonValue.from(Map.of("prefix_mismatch_behavior", "drop_block")))
+        .build()))
+    .httpHeaders(Map.of("anthropic-beta", "thinking-binding-controls-2026-08-01"))
+    .build();
+----
+
+Use `"error"` instead of `"drop_block"` in tests to find what changes the history.
+
 == Multi-Modal Support
 
 The Anthropic SDK module supports multi-modal inputs, allowing you to send images and PDF documents alongside text in your prompts.

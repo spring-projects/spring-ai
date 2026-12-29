@@ -499,6 +499,62 @@ class AnthropicChatModelTests {
 		assertThat(output.getMetadata()).doesNotContainKey("signature").doesNotContainKey("anthropicThinkingContents");
 	}
 
+	/**
+	 * Citations are not sent back, so the thinking after a cited text would be rejected.
+	 */
+	@ParameterizedTest
+	@CsvSource({ "false, false", "false, true", "true, false", "true, true" })
+	void thinkingAfterCitedTextOfTheSameReplyIsLeftOut(boolean streaming, boolean cited) throws Exception {
+		String citation = """
+				{"type":"char_location","cited_text":"t","document_index":0,"document_title":null,"file_id":null,
+				"start_char_index":0,"end_char_index":1}""";
+		Prompt prompt = new Prompt("Q", AnthropicChatOptions.builder().model("claude-sonnet-5-6").build());
+		AssistantMessage reply;
+		if (streaming) {
+			List<RawMessageStreamEvent> events = new ArrayList<>(
+					List.of(messageStartEvent(), thinkingStartEvent(), signatureDeltaEvent("s1"),
+							contentBlockStopEvent(0), textStartEvent(1), textDeltaEvent("first", 1)));
+			if (cited) {
+				events.add(streamEvent("{\"type\":\"content_block_delta\",\"index\":1,\"delta\":"
+						+ "{\"type\":\"citations_delta\",\"citation\":" + citation + "}}"));
+			}
+			events.addAll(List.of(contentBlockStopEvent(1), streamEvent("""
+					{"type":"content_block_start","index":2,
+					"content_block":{"type":"thinking","thinking":"","signature":""}}"""), streamEvent("""
+					{"type":"content_block_delta","index":2,"delta":{"type":"signature_delta","signature":"s2"}}"""),
+					contentBlockStopEvent(2), textStartEvent(3), textDeltaEvent("end", 3), contentBlockStopEvent(3),
+					messageDeltaEvent(StopReason.END_TURN)));
+			givenStream(events);
+			AtomicReference<ChatResponse> response = new AtomicReference<>();
+			new MessageAggregator().aggregate(this.chatModel.stream(prompt), response::set).blockLast();
+			reply = response.get().getResult().getOutput();
+		}
+		else {
+			List<ContentBlock> blocks = new ArrayList<>();
+			for (String json : List.of("{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"s1\"}",
+					"{\"type\":\"text\",\"text\":\"first\",\"citations\":" + (cited ? "[" + citation + "]" : "null")
+							+ "}",
+					"{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"s2\"}",
+					"{\"type\":\"text\",\"text\":\"end\",\"citations\":null}")) {
+				blocks.add(ObjectMappers.jsonMapper().readValue(json, ContentBlock.class));
+			}
+			Message response = createMockMessage(blocks, StopReason.END_TURN, 10L, 20L);
+			given(this.messageService.create(any(MessageCreateParams.class))).willReturn(response);
+			reply = this.chatModel.call(prompt).getResult().getOutput();
+		}
+
+		MessageCreateParams next = this.chatModel.createRequest(
+				new Prompt(List.of(new UserMessage("Q"), reply, new UserMessage("Next")), prompt.getOptions()), false);
+		assertThat(assistantBlockParams(next).stream()
+			.filter(ContentBlockParam::isThinking)
+			.map(block -> block.asThinking().signature()))
+			.containsExactlyElementsOf(cited ? List.of("s1") : List.of("s1", "s2"));
+	}
+
+	private static RawMessageStreamEvent streamEvent(String json) throws Exception {
+		return ObjectMappers.jsonMapper().readValue(json, RawMessageStreamEvent.class);
+	}
+
 	@Test
 	void unsupportedBlockBecomesUnknownPart() {
 		ContentBlock serverToolUse = mock(ContentBlock.class);

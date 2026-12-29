@@ -223,6 +223,8 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 	private final boolean streamWithAsyncClient;
 
+	private final AtomicBoolean thinkingLeftOut = new AtomicBoolean();
+
 	private final AnthropicChatOptions options;
 
 	private final ObservationRegistry observationRegistry;
@@ -372,7 +374,7 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 			}
 
 			// Track streaming state for usage accumulation and tool calls
-			StreamingState streamingState = new StreamingState();
+			StreamingState streamingState = new StreamingState(thinkingReply(request));
 
 			// Use the raw streaming response so rate-limit headers (available once at
 			// stream start) can be captured. The SDK exposes this as a blocking
@@ -478,10 +480,13 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 				// The "data" metadata key is deprecated; use the ReasoningPart payload.
 				Map<String, Object> legacyProperties = new HashMap<>();
 				legacyProperties.put("data", redactedBlock.data());
-				return partChunk(streamingState,
-						StreamingParts.complete(redactedReasoningPart(redactedBlock.data()), index), legacyProperties);
+				return partChunk(streamingState, StreamingParts.complete(redactedReasoningPart(redactedBlock.data(),
+						streamingState.reply.addThinking(redactedBlock.data())), index), legacyProperties);
 			}
-			else if (!contentBlock.isText() && !contentBlock.isThinking()) {
+			else if (contentBlock.isText()) {
+				streamingState.startText();
+			}
+			else if (!contentBlock.isThinking()) {
 				if (contentBlock.isWebSearchToolResult()) {
 					WebSearchToolResultBlock wsBlock = contentBlock.asWebSearchToolResult();
 					if (wsBlock.content().isResultBlocks()) {
@@ -510,6 +515,7 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 			int index = Math.toIntExact(deltaEvent.index());
 
 			if (delta.isText()) {
+				streamingState.appendText(delta.asText().text());
 				return partChunk(streamingState, StreamingParts.partial(TextPart.of(delta.asText().text()), index),
 						Map.of());
 			}
@@ -539,11 +545,13 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 				// An empty text so that a thinking block streamed without any thinking
 				// delta (display omitted) still aggregates to a replayable part.
 				ReasoningPart signaturePart = new ReasoningPart("", null,
-						new OpaquePayload(ANTHROPIC_PROVIDER, PAYLOAD_SIGNATURE, signature), Map.of());
+						new OpaquePayload(ANTHROPIC_PROVIDER, PAYLOAD_SIGNATURE, signature),
+						streamingState.reply.addThinking(signature));
 				return partChunk(streamingState, StreamingParts.partial(signaturePart, index), legacyProperties);
 			}
 
 			if (delta.isCitations()) {
+				streamingState.textCited();
 				CitationsDelta citationsDelta = delta.asCitations();
 				Citation citation = convertStreamingCitation(citationsDelta.citation());
 				if (citation != null) {
@@ -558,9 +566,11 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		// as a complete UnknownPart.
 		if (event.contentBlockStop().isPresent()) {
 			int index = Math.toIntExact(event.contentBlockStop().get().index());
+			streamingState.finishText();
 			streamingState.finishToolUse(index);
 			UnknownPart unknownPart = streamingState.finishUnknownBlock(index);
 			if (unknownPart != null) {
+				streamingState.reply.add(unknownPart);
 				return partChunk(streamingState, StreamingParts.complete(unknownPart, index), Map.of());
 			}
 			return null;
@@ -693,7 +703,8 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 
 				List<Citation> citations = new ArrayList<>();
 				List<AnthropicWebSearchResult> webSearchResults = new ArrayList<>();
-				List<Generation> generations = buildGenerations(message, citations, webSearchResults);
+				List<Generation> generations = buildGenerations(message, thinkingReply(request), citations,
+						webSearchResults);
 
 				// Current usage
 				com.anthropic.models.messages.Usage sdkUsage = message.usage();
@@ -1079,7 +1090,32 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 			}
 		}
 
-		return builder.build();
+		MessageCreateParams request = builder.build();
+		MessageCreateParams checked = ThinkingPrefix.withoutChanged(request, prompt.getInstructions());
+		if (checked != request) {
+			logThinkingLeftOut();
+		}
+		return checked;
+	}
+
+	private ThinkingPrefix.Reply thinkingReply(MessageCreateParams request) {
+		return new ThinkingPrefix.Reply(request,
+				part -> toAssistantBlockParams(AssistantMessage.builder().part(part).build()));
+	}
+
+	/** Warns once: an application that changes its history does so on every turn. */
+	private void logThinkingLeftOut() {
+		String message = "Left earlier thinking out of the request: the system prompt, the tools or a message before it "
+				+ "changed since Claude produced it, and Anthropic rejects such thinking. Claude answers without that "
+				+ "reasoning. A compacted or windowed chat memory, an advisor that augments the user message, "
+				+ "structured output and a changed tool are likely causes. Thinking after a cited text in the same "
+				+ "reply is left out too, as citations are not sent back.";
+		if (this.thinkingLeftOut.compareAndSet(false, true)) {
+			logger.warn(message + " Further occurrences are logged at debug level.");
+		}
+		else {
+			logger.debug(message);
+		}
 	}
 
 	/**
@@ -1168,12 +1204,13 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 	 * use, and an {@link UnknownPart} for block types that are not modeled yet. Citations
 	 * and web search results are accumulated into the response metadata as before.
 	 * @param message the Anthropic message response
+	 * @param reply collects the parts for the fingerprints of the thinking
 	 * @param citationAccumulator collects citations found in text blocks
 	 * @param webSearchAccumulator collects web search results found in response
 	 * @return a single-element list holding the generation
 	 */
-	private List<Generation> buildGenerations(Message message, List<Citation> citationAccumulator,
-			List<AnthropicWebSearchResult> webSearchAccumulator) {
+	private List<Generation> buildGenerations(Message message, ThinkingPrefix.Reply reply,
+			List<Citation> citationAccumulator, List<AnthropicWebSearchResult> webSearchAccumulator) {
 
 		String finishReason = message.stopReason().map(r -> r.toString()).orElse("");
 		ChatGenerationMetadata generationMetadata = ChatGenerationMetadata.builder()
@@ -1186,7 +1223,15 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		for (ContentBlock block : message.content()) {
 			if (block.isText()) {
 				TextBlock textBlock = block.asText();
-				parts.add(TextPart.of(textBlock.text()));
+				TextPart textPart = TextPart.of(textBlock.text());
+				parts.add(textPart);
+				if (textBlock.citations().filter(textCitations -> !textCitations.isEmpty()).isPresent()) {
+					// The citations are not sent back
+					reply.addChanged();
+				}
+				else {
+					reply.add(textPart);
+				}
 
 				// Extract citations from text blocks if present
 				textBlock.citations().ifPresent(textCitations -> {
@@ -1204,14 +1249,19 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 				// to a JSON string via the visitor pattern since JsonValue.toString()
 				// produces Java Map format ("{key=value}"), not valid JSON.
 				String arguments = convertJsonValueToString(toolUseBlock._input());
-				parts.add(ToolCallPart.of(new ToolCall(toolUseBlock.id(), "function", toolUseBlock.name(), arguments)));
+				ToolCallPart toolCallPart = ToolCallPart
+					.of(new ToolCall(toolUseBlock.id(), "function", toolUseBlock.name(), arguments));
+				parts.add(toolCallPart);
+				reply.add(toolCallPart);
 			}
 			else if (block.isThinking()) {
 				ThinkingBlock thinkingBlock = block.asThinking();
-				parts.add(thinkingReasoningPart(thinkingBlock.thinking(), thinkingBlock.signature()));
+				parts.add(thinkingReasoningPart(thinkingBlock.thinking(), thinkingBlock.signature(),
+						reply.addThinking(thinkingBlock.signature())));
 			}
 			else if (block.isRedactedThinking()) {
-				parts.add(redactedReasoningPart(block.asRedactedThinking().data()));
+				String data = block.asRedactedThinking().data();
+				parts.add(redactedReasoningPart(data, reply.addThinking(data)));
 			}
 			else {
 				if (block.isWebSearchToolResult()) {
@@ -1225,7 +1275,9 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 				}
 				// server_tool_use, server tool results, container upload, future types:
 				// keep the raw block so nothing is silently dropped.
-				parts.add(unknownPart(block._json().orElseGet(() -> JsonValue.from(block))));
+				UnknownPart unknownPart = unknownPart(block._json().orElseGet(() -> JsonValue.from(block)));
+				parts.add(unknownPart);
+				reply.add(unknownPart);
 			}
 		}
 
@@ -1251,14 +1303,15 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		};
 	}
 
-	private static ReasoningPart thinkingReasoningPart(String thinking, String signature) {
+	private static ReasoningPart thinkingReasoningPart(String thinking, String signature,
+			Map<String, String> attributes) {
 		return new ReasoningPart(thinking, null, new OpaquePayload(ANTHROPIC_PROVIDER, PAYLOAD_SIGNATURE, signature),
-				Map.of());
+				attributes);
 	}
 
-	private static ReasoningPart redactedReasoningPart(String data) {
+	private static ReasoningPart redactedReasoningPart(String data, Map<String, String> attributes) {
 		return new ReasoningPart(null, null, new OpaquePayload(ANTHROPIC_PROVIDER, PAYLOAD_REDACTED_THINKING, data),
-				Map.of());
+				attributes);
 	}
 
 	/**
@@ -1937,6 +1990,14 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 	 */
 	private static class StreamingState {
 
+		// The parts received so far, for the fingerprints of the thinking
+		private final ThinkingPrefix.Reply reply;
+
+		// The text block being streamed, if any
+		private @Nullable StringBuilder text;
+
+		private boolean textCited;
+
 		private final AtomicReference<@Nullable String> messageId = new AtomicReference<>();
 
 		private final AtomicReference<@Nullable String> model = new AtomicReference<>();
@@ -1962,6 +2023,39 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		private final List<AnthropicWebSearchResult> accumulatedWebSearchResults = new ArrayList<>();
 
 		private final AtomicReference<RateLimit> rateLimit = new AtomicReference<>(new EmptyRateLimit());
+
+		StreamingState(ThinkingPrefix.Reply reply) {
+			this.reply = reply;
+		}
+
+		void startText() {
+			this.text = new StringBuilder();
+			this.textCited = false;
+		}
+
+		void appendText(String delta) {
+			if (this.text != null) {
+				this.text.append(delta);
+			}
+		}
+
+		void textCited() {
+			this.textCited = true;
+		}
+
+		/** Finalizes the text block being streamed, if any. */
+		void finishText() {
+			if (this.text != null) {
+				if (this.textCited) {
+					// The citations are not sent back
+					this.reply.addChanged();
+				}
+				else {
+					this.reply.add(TextPart.of(this.text.toString()));
+				}
+				this.text = null;
+			}
+		}
 
 		void setMessageInfo(String id, String modelName, com.anthropic.models.messages.Usage usage) {
 			this.messageId.set(id);
@@ -2087,8 +2181,9 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		void finishToolUse(int index) {
 			InFlightToolUse toolUse = this.inFlightToolUses.remove(index);
 			if (toolUse != null && !toolUse.id.isEmpty() && !toolUse.name.isEmpty()) {
-				this.completedToolCalls.put(index,
-						new ToolCall(toolUse.id, "function", toolUse.name, toolUse.arguments.toString()));
+				ToolCall toolCall = new ToolCall(toolUse.id, "function", toolUse.name, toolUse.arguments.toString());
+				this.completedToolCalls.put(index, toolCall);
+				this.reply.add(ToolCallPart.of(toolCall));
 			}
 		}
 
