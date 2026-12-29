@@ -490,7 +490,10 @@ public class OllamaChatModel implements ChatModel {
 				ToolResponseMessage toolMessage = (ToolResponseMessage) message;
 				return toolMessage.getResponses()
 					.stream()
-					.map(tr -> OllamaApi.Message.builder(Role.TOOL).content(tr.responseData()).build())
+					.map(tr -> OllamaApi.Message.builder(Role.TOOL)
+						.content(tr.responseData())
+						.toolName(tr.name())
+						.build())
 					.toList();
 			}
 			throw new IllegalArgumentException("Unsupported message type: " + message.getMessageType());
