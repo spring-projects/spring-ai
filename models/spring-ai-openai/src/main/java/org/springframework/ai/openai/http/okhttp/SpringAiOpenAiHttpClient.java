@@ -410,6 +410,8 @@ public final class SpringAiOpenAiHttpClient implements HttpClient {
 
 		private @Nullable HostnameVerifier hostnameVerifier;
 
+		private boolean followRedirects = true;
+
 		private ObservationRegistry observationRegistry = ObservationRegistry.NOOP;
 
 		private @Nullable MeterRegistry meterRegistry;
@@ -477,6 +479,20 @@ public final class SpringAiOpenAiHttpClient implements HttpClient {
 		}
 
 		/**
+		 * Configures whether the client follows HTTP redirects. Defaults to {@code true}.
+		 * When disabled, a 3xx response is returned to the caller instead of being
+		 * followed, so the request body is never replayed to the host named in the
+		 * {@code Location} header.
+		 * @param followRedirects whether to follow HTTP redirects
+		 * @return this builder
+		 * @since 2.1.2
+		 */
+		public Builder followRedirects(boolean followRedirects) {
+			this.followRedirects = followRedirects;
+			return this;
+		}
+
+		/**
 		 * Registers the Micrometer observation registry used by the OkHttp interceptor.
 		 * Defaults to {@link ObservationRegistry#NOOP}, which makes the interceptor a
 		 * no-op — no metric/span overhead in environments that don't wire observability.
@@ -527,7 +543,8 @@ public final class SpringAiOpenAiHttpClient implements HttpClient {
 				.readTimeout(this.timeout.read())
 				.writeTimeout(this.timeout.write())
 				.callTimeout(this.timeout.request())
-				.proxy(this.proxy);
+				.proxy(this.proxy)
+				.followRedirects(this.followRedirects);
 
 			OkHttpObservationInterceptor observationInterceptor = OkHttpObservationInterceptor
 				.builder(this.observationRegistry, OBSERVATION_NAME)
