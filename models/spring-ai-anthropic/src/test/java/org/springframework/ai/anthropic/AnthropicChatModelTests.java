@@ -109,6 +109,7 @@ import static org.mockito.Mockito.verify;
  * @author Jewoo Shin
  * @author Seeun Kim
  * @author Dimitar Proynov
+ * @author Vinay Reddy Kalluri
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -415,6 +416,42 @@ class AnthropicChatModelTests {
 		assertThat(replayedAssistantBlocks.get(1).isToolUse()).isTrue();
 	}
 
+	@Test
+	void thinkingBlockIsReplayedBeforeTextAndToolUseBlocks() {
+		Message thinkingAndToolUse = createMockMessageWithThinkingAndToolUse("thinking text", "thinking-signature",
+				"toolu_123", "getCurrentWeather", JsonValue.from(Map.of("location", "Paris")));
+		Message thinkingAndText = createMockMessageWithThinkingAndText("thinking text", "thinking-signature",
+				"Let me check the weather.");
+		Message toolUseResponse = createMockMessage(List.of(thinkingAndToolUse.content().get(0),
+				thinkingAndText.content().get(1), thinkingAndToolUse.content().get(1)), StopReason.TOOL_USE, 15L, 25L);
+		Message finalResponse = createMockMessage("Done.", StopReason.END_TURN);
+		given(this.messageService.create(any(MessageCreateParams.class))).willReturn(toolUseResponse, finalResponse);
+
+		AnthropicChatOptions options = AnthropicChatOptions.builder()
+			.toolCallbacks(List.of(new TestToolCallback("getCurrentWeather")))
+			.build();
+		Prompt prompt = new Prompt("What's the weather?", options);
+
+		ChatResponse response = this.chatModel.call(prompt);
+		ToolExecutionResult toolExecutionResult = ToolCallingManager.builder()
+			.build()
+			.executeToolCalls(prompt, response);
+		this.chatModel.call(new Prompt(toolExecutionResult.conversationHistory(), options));
+
+		ArgumentCaptor<MessageCreateParams> captor = ArgumentCaptor.forClass(MessageCreateParams.class);
+		verify(this.messageService, times(2)).create(captor.capture());
+
+		List<ContentBlockParam> replayedAssistantBlocks = assistantBlockParams(captor.getAllValues().get(1));
+		assertThat(replayedAssistantBlocks).hasSize(3);
+		assertThat(replayedAssistantBlocks.get(0).isThinking()).isTrue();
+		assertThat(replayedAssistantBlocks.get(0).asThinking().thinking()).isEqualTo("thinking text");
+		assertThat(replayedAssistantBlocks.get(0).asThinking().signature()).isEqualTo("thinking-signature");
+		assertThat(replayedAssistantBlocks.get(1).isText()).isTrue();
+		assertThat(replayedAssistantBlocks.get(1).asText().text()).isEqualTo("Let me check the weather.");
+		assertThat(replayedAssistantBlocks.get(2).isToolUse()).isTrue();
+		assertThat(replayedAssistantBlocks.get(2).asToolUse().id()).isEqualTo("toolu_123");
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = { "thinking text", "" })
 	void thinkingBlocksAreReplayedAfterMetadataJsonRoundTrip(String thinking) {
@@ -571,6 +608,54 @@ class AnthropicChatModelTests {
 		assertThat(replayedAssistantBlocks.get(0).asThinking().thinking()).isEqualTo("thinking text");
 		assertThat(replayedAssistantBlocks.get(0).asThinking().signature()).isEqualTo("thinking-signature");
 		assertThat(replayedAssistantBlocks.get(1).isToolUse()).isTrue();
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void streamingThinkingBlockIsReplayedBeforeTextAndToolUseBlocks() {
+		List<RawMessageStreamEvent> events = List.of(messageStartEvent(), thinkingStartEvent(),
+				thinkingDeltaEvent("thinking "), thinkingDeltaEvent("text"), signatureDeltaEvent("thinking-signature"),
+				contentBlockStopEvent(0), textStartEvent(1), textDeltaEvent("Let me check the weather.", 1),
+				contentBlockStopEvent(1), toolUseStartEvent("toolu_123", "getCurrentWeather", 2),
+				inputJsonDeltaEvent("{\"location\":\"Paris\"}", 2), contentBlockStopEvent(2),
+				messageDeltaEvent(StopReason.TOOL_USE));
+		StreamResponse<RawMessageStreamEvent> streamResponse = mock(StreamResponse.class);
+		given(streamResponse.stream()).willReturn(events.stream());
+
+		HttpResponseFor<StreamResponse<RawMessageStreamEvent>> rawResponse = mock(HttpResponseFor.class);
+		given(rawResponse.parse()).willReturn(streamResponse);
+		given(rawResponse.headers()).willReturn(Headers.builder().build());
+
+		given(this.messageServiceWithRawResponse.createStreaming(any(MessageCreateParams.class),
+				any(RequestOptions.class)))
+			.willReturn(rawResponse);
+		Message finalResponse = createMockMessage("Done.", StopReason.END_TURN);
+		given(this.messageService.create(any(MessageCreateParams.class))).willReturn(finalResponse);
+
+		AnthropicChatOptions options = AnthropicChatOptions.builder()
+			.toolCallbacks(List.of(new TestToolCallback("getCurrentWeather")))
+			.build();
+		Prompt prompt = new Prompt("What's the weather?", options);
+		AtomicReference<ChatResponse> aggregatedResponse = new AtomicReference<>();
+
+		new MessageAggregator().aggregate(this.chatModel.stream(prompt), aggregatedResponse::set).collectList().block();
+		ToolExecutionResult toolExecutionResult = ToolCallingManager.builder()
+			.build()
+			.executeToolCalls(prompt, aggregatedResponse.get());
+		this.chatModel.call(new Prompt(toolExecutionResult.conversationHistory(), options));
+
+		ArgumentCaptor<MessageCreateParams> captor = ArgumentCaptor.forClass(MessageCreateParams.class);
+		verify(this.messageService).create(captor.capture());
+
+		List<ContentBlockParam> replayedAssistantBlocks = assistantBlockParams(captor.getValue());
+		assertThat(replayedAssistantBlocks).hasSize(3);
+		assertThat(replayedAssistantBlocks.get(0).isThinking()).isTrue();
+		assertThat(replayedAssistantBlocks.get(0).asThinking().thinking()).isEqualTo("thinking text");
+		assertThat(replayedAssistantBlocks.get(0).asThinking().signature()).isEqualTo("thinking-signature");
+		assertThat(replayedAssistantBlocks.get(1).isText()).isTrue();
+		assertThat(replayedAssistantBlocks.get(1).asText().text()).isEqualTo("Let me check the weather.");
+		assertThat(replayedAssistantBlocks.get(2).isToolUse()).isTrue();
+		assertThat(replayedAssistantBlocks.get(2).asToolUse().id()).isEqualTo("toolu_123");
 	}
 
 	@Test
@@ -1032,12 +1117,16 @@ class AnthropicChatModelTests {
 	}
 
 	private RawMessageStreamEvent toolUseStartEvent(String id, String name) {
+		return toolUseStartEvent(id, name, 1L);
+	}
+
+	private RawMessageStreamEvent toolUseStartEvent(String id, String name, long index) {
 		ToolUseBlock toolUseBlock = mock(ToolUseBlock.class);
 		given(toolUseBlock.id()).willReturn(id);
 		given(toolUseBlock.name()).willReturn(name);
 
 		return RawMessageStreamEvent
-			.ofContentBlockStart(RawContentBlockStartEvent.builder().contentBlock(toolUseBlock).index(1L).build());
+			.ofContentBlockStart(RawContentBlockStartEvent.builder().contentBlock(toolUseBlock).index(index).build());
 	}
 
 	private RawMessageStreamEvent thinkingDeltaEvent(String thinking) {
@@ -1051,8 +1140,12 @@ class AnthropicChatModelTests {
 	}
 
 	private RawMessageStreamEvent inputJsonDeltaEvent(String partialJson) {
+		return inputJsonDeltaEvent(partialJson, 1L);
+	}
+
+	private RawMessageStreamEvent inputJsonDeltaEvent(String partialJson, long index) {
 		return RawMessageStreamEvent
-			.ofContentBlockDelta(RawContentBlockDeltaEvent.builder().inputJsonDelta(partialJson).index(1L).build());
+			.ofContentBlockDelta(RawContentBlockDeltaEvent.builder().inputJsonDelta(partialJson).index(index).build());
 	}
 
 	private RawMessageStreamEvent contentBlockStopEvent(long index) {
