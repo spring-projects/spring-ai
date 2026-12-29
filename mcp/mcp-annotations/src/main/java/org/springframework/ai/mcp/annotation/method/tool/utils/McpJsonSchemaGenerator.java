@@ -295,7 +295,11 @@ public final class McpJsonSchemaGenerator {
 
 		var propertyAnnotation = parameter.getAnnotation(JsonProperty.class);
 		if (propertyAnnotation != null) {
-			return propertyAnnotation.required();
+			return switch (propertyAnnotation.isRequired()) {
+				case TRUE -> true;
+				case FALSE -> false;
+				case DEFAULT -> propertyAnnotation.required();
+			};
 		}
 
 		var schemaAnnotation = parameter.getAnnotation(Schema.class);

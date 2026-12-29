@@ -8,6 +8,8 @@ package org.springframework.ai.mcp.annotation.method.tool.utils;
 import java.lang.reflect.Method;
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -116,6 +118,17 @@ class McpJsonSchemaGeneratorTests {
 	}
 
 	@Test
+	void generateSchemaForMethodWithJacksonIsRequired() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("jacksonIsRequiredMethod", String.class, String.class,
+				String.class);
+
+		String schema = McpJsonSchemaGenerator.generateForMethodInput(method);
+
+		JsonNode required = jsonHelper.fromJson(schema, JsonNode.class).get("required");
+		assertThat(required.valueStream().map(JsonNode::asString)).containsExactly("username");
+	}
+
+	@Test
 	void generateForMethodInputThrowsWhenMethodIsNull() {
 		assertThatThrownBy(() -> McpJsonSchemaGenerator.generateForMethodInput(null))
 			.isInstanceOf(IllegalArgumentException.class)
@@ -141,6 +154,10 @@ class McpJsonSchemaGeneratorTests {
 	}
 
 	static class TestMethods {
+
+		public void jacksonIsRequiredMethod(@JsonProperty(isRequired = OptBoolean.TRUE) String username,
+				@JsonProperty(isRequired = OptBoolean.FALSE) String nickname, @JsonProperty String email) {
+		}
 
 		public void searchBooksMethod(SearchRequest request) {
 		}
