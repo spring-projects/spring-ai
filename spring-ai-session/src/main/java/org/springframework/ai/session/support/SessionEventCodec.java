@@ -7,6 +7,7 @@ package org.springframework.ai.session.support;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -200,8 +201,8 @@ public final class SessionEventCodec {
 
 	/**
 	 * Builds the message of the given type from its parts. A system message has no parts
-	 * builder and is rebuilt from its text; a message whose parts are missing (a damaged
-	 * payload) falls back to its text as well.
+	 * builder and is rebuilt from the text of its parts; a message whose parts are
+	 * missing (a damaged payload) falls back to its stored text.
 	 */
 	private static Message toMessage(MessageType type, @Nullable String text, MessageBody body) {
 		String safeText = (text != null) ? text : "";
@@ -214,8 +215,16 @@ public final class SessionEventCodec {
 				parts.isEmpty() ? AssistantMessage.builder().content(safeText).properties(metadata).build()
 						: AssistantMessage.builder().parts(parts).properties(metadata).build();
 			case TOOL -> ToolResponseMessage.builder().parts(parts).metadata(metadata).build();
-			case SYSTEM -> SystemMessage.builder().text(safeText).metadata(metadata).build();
+			case SYSTEM ->
+				SystemMessage.builder().text(parts.isEmpty() ? safeText : textOf(parts)).metadata(metadata).build();
 		};
+	}
+
+	private static String textOf(List<MessagePart> parts) {
+		return parts.stream()
+			.filter(TextPart.class::isInstance)
+			.map(part -> ((TextPart) part).text())
+			.collect(Collectors.joining());
 	}
 
 	/**

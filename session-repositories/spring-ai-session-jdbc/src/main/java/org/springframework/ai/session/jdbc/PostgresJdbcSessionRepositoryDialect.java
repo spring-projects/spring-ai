@@ -35,4 +35,10 @@ public class PostgresJdbcSessionRepositoryDialect implements JdbcSessionReposito
 				""";
 	}
 
+	@Override
+	public String toMessageContent(String text) {
+		// PostgreSQL rejects the NUL character in a text column
+		return text.replace('\u0000', '\uFFFD');
+	}
+
 }

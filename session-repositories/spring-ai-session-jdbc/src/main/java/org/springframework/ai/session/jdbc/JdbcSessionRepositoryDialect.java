@@ -81,6 +81,16 @@ public interface JdbcSessionRepositoryDialect {
 	}
 
 	/**
+	 * The value stored in the {@code message_content} column for the text of a message:
+	 * by default the text itself. A database that cannot store some characters replaces
+	 * them here. The payload keeps the message parts as they are.
+	 * @since 2.1.2
+	 */
+	default String toMessageContent(String text) {
+		return text;
+	}
+
+	/**
 	 * The dialect of the database the data source connects to, from its product name:
 	 * PostgreSQL, H2, HSQLDB, MySQL, MariaDB or Microsoft SQL Server.
 	 * @throws IllegalStateException if the product name cannot be read or the database is
