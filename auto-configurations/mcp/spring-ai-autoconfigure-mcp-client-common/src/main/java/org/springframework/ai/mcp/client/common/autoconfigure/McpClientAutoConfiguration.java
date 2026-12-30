@@ -91,6 +91,13 @@ import org.springframework.util.CollectionUtils;
 		matchIfMissing = true)
 public class McpClientAutoConfiguration {
 
+	private McpSchema.ClientCapabilities clientCapabilities(McpSchema.ClientCapabilities capabilities,
+			McpClientCommonProperties commonProperties) {
+		return new McpSchema.ClientCapabilities(capabilities.experimental(),
+				new McpSchema.ClientCapabilities.RootCapabilities(commonProperties.isRootChangeNotification()),
+				capabilities.sampling(), capabilities.elicitation(), capabilities.extensions());
+	}
+
 	/**
 	 * Create a dynamic client name based on the client name and the name of the server
 	 * connection.
@@ -154,7 +161,8 @@ public class McpClientAutoConfiguration {
 
 				McpClient.SyncSpec spec = McpClient.sync(namedTransport.transport())
 					.clientInfo(clientInfo)
-					.requestTimeout(commonProperties.getRequestTimeout());
+					.requestTimeout(commonProperties.getRequestTimeout())
+					.capabilities(clientCapabilities(McpSchema.ClientCapabilities.builder().build(), commonProperties));
 
 				clientMcpSyncHandlersRegistry.ifAvailable(registry -> spec
 					.sampling(samplingRequest -> registry.handleSampling(namedTransport.name(), samplingRequest))
@@ -169,7 +177,8 @@ public class McpClientAutoConfiguration {
 							newPrompts -> registry.handlePromptListChanged(namedTransport.name(), newPrompts))
 					.resourcesChangeConsumer(
 							newResources -> registry.handleResourceListChanged(namedTransport.name(), newResources))
-					.capabilities(registry.getCapabilities(namedTransport.name())));
+					.capabilities(
+							clientCapabilities(registry.getCapabilities(namedTransport.name()), commonProperties)));
 
 				McpClient.SyncSpec customizedSpec = mcpSyncClientConfigurer.configure(namedTransport.name(), spec);
 
@@ -246,7 +255,8 @@ public class McpClientAutoConfiguration {
 					.build();
 				McpClient.AsyncSpec spec = McpClient.async(namedTransport.transport())
 					.clientInfo(clientInfo)
-					.requestTimeout(commonProperties.getRequestTimeout());
+					.requestTimeout(commonProperties.getRequestTimeout())
+					.capabilities(clientCapabilities(McpSchema.ClientCapabilities.builder().build(), commonProperties));
 				clientMcpAsyncHandlersRegistry.ifAvailable(registry -> spec
 					.sampling(samplingRequest -> registry.handleSampling(namedTransport.name(), samplingRequest))
 					.elicitation(
@@ -260,7 +270,8 @@ public class McpClientAutoConfiguration {
 							newPrompts -> registry.handlePromptListChanged(namedTransport.name(), newPrompts))
 					.resourcesChangeConsumer(
 							newResources -> registry.handleResourceListChanged(namedTransport.name(), newResources))
-					.capabilities(registry.getCapabilities(namedTransport.name())));
+					.capabilities(
+							clientCapabilities(registry.getCapabilities(namedTransport.name()), commonProperties)));
 
 				McpClient.AsyncSpec customizedSpec = mcpAsyncClientConfigurer.configure(namedTransport.name(), spec);
 
