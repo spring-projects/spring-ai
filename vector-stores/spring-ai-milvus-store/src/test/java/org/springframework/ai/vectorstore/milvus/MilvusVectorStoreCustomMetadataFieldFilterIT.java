@@ -30,6 +30,9 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * Integration tests for filtered similarity search using a custom metadata field name.
@@ -48,6 +51,23 @@ class MilvusVectorStoreCustomMetadataFieldFilterIT {
 		.withUserConfiguration(TestApplication.class);
 
 	@Test
+	void shouldCheckQueryEmbeddingAgainstExistingCollectionWithoutCallingModel() {
+		this.contextRunner.run(context -> {
+			EmbeddingModel model = mock(EmbeddingModel.class);
+			MilvusVectorStore reader = MilvusVectorStore.builder(context.getBean(MilvusServiceClient.class), model)
+				.collectionName("test_custom_metadata_filter")
+				.metadataFieldName("meta")
+				.build();
+
+			assertThatIllegalArgumentException()
+				.isThrownBy(() -> reader.similaritySearch(new float[] { 1, 2 }, SearchRequest.builder().build()))
+				.withMessageContaining("dimension 2")
+				.withMessageContaining("dimension 3");
+			verifyNoInteractions(model);
+		});
+	}
+
+	@Test
 	void shouldFilterWithCustomMetadataFieldName() {
 		this.contextRunner.run(context -> {
 			MilvusVectorStore vectorStore = context.getBean(MilvusVectorStore.class);
@@ -61,15 +81,23 @@ class MilvusVectorStoreCustomMetadataFieldFilterIT {
 					Map.of("age", 20, "country", "BG"));
 			vectorStore.add(List.of(matchingDocument, filteredDocument));
 
-			List<Document> results = vectorStore.similaritySearch(SearchRequest.builder()
+			SearchRequest request = SearchRequest.builder()
 				.query("The World")
 				.topK(5)
 				.similarityThresholdAll()
 				.filterExpression("age > 30")
-				.build());
+				.build();
 
+			List<Document> results = vectorStore.similaritySearch(request);
 			assertThat(results).hasSize(1);
 			assertThat(results.get(0).getId()).isEqualTo(matchingDocument.getId());
+
+			List<Document> byVector = vectorStore.similaritySearch(new float[] { 0.1f, 0.2f, 0.3f }, request);
+			assertThat(byVector).extracting(Document::getId).containsExactly(matchingDocument.getId());
+			assertThat(byVector.get(0).getScore()).isEqualTo(results.get(0).getScore());
+
+			SearchRequest withThreshold = SearchRequest.from(request).similarityThreshold(0.9).build();
+			assertThat(vectorStore.similaritySearch(new float[] { 1, 0, 0 }, withThreshold)).isEmpty();
 		});
 	}
 

@@ -32,6 +32,7 @@ import io.milvus.param.R.Status;
 import io.milvus.param.RpcStatus;
 import io.milvus.param.collection.CollectionSchemaParam;
 import io.milvus.param.collection.CreateCollectionParam;
+import io.milvus.param.collection.DescribeCollectionParam;
 import io.milvus.param.collection.DropCollectionParam;
 import io.milvus.param.collection.FieldType;
 import io.milvus.param.collection.HasCollectionParam;
@@ -43,6 +44,7 @@ import io.milvus.param.dml.SearchParam;
 import io.milvus.param.index.CreateIndexParam;
 import io.milvus.param.index.DescribeIndexParam;
 import io.milvus.param.index.DropIndexParam;
+import io.milvus.response.DescCollResponseWrapper;
 import io.milvus.response.QueryResultsWrapper.RowRecord;
 import io.milvus.response.SearchResultsWrapper;
 import org.apache.commons.logging.Log;
@@ -183,6 +185,8 @@ public class MilvusVectorStore extends AbstractObservationVectorStore implements
 
 	private final int embeddingDimension;
 
+	private volatile int resolvedVectorDimensions;
+
 	private final IndexType indexType;
 
 	private final MetricType metricType;
@@ -213,6 +217,7 @@ public class MilvusVectorStore extends AbstractObservationVectorStore implements
 		this.collectionName = builder.collectionName;
 		this.partitionName = builder.partitionName;
 		this.embeddingDimension = builder.embeddingDimension;
+		this.resolvedVectorDimensions = this.embeddingDimension;
 		this.indexType = builder.indexType;
 		this.metricType = builder.metricType;
 		this.indexParameters = builder.indexParameters;
@@ -346,6 +351,23 @@ public class MilvusVectorStore extends AbstractObservationVectorStore implements
 
 	@Override
 	public List<Document> doSimilaritySearch(SearchRequest request) {
+		return search(request, null);
+	}
+
+	@Override
+	protected boolean supportsQueryEmbeddingSearch() {
+		return true;
+	}
+
+	@Override
+	protected List<Document> doSimilaritySearch(float[] queryEmbedding, SearchRequest request) {
+		// The query observation has already tried to resolve the dimension for this
+		// search.
+		checkDimensions("Query embedding", queryEmbedding.length, this.resolvedVectorDimensions);
+		return search(request, queryEmbedding);
+	}
+
+	private List<Document> search(SearchRequest request, float @Nullable [] embedding) {
 		String nativeFilterExpressions = "";
 		String searchParamsJson = null;
 		if (request instanceof MilvusSearchRequest milvusReq) {
@@ -359,12 +381,14 @@ public class MilvusVectorStore extends AbstractObservationVectorStore implements
 			nativeFilterExpressions = getConvertedFilterExpression(request);
 		}
 
-		Assert.notNull(request.getQuery(), "Query string must not be null");
+		if (embedding == null) {
+			Assert.notNull(request.getQuery(), "Query string must not be null");
+			embedding = this.embeddingModel.embed(request.getQuery());
+		}
 		List<String> outFieldNames = new ArrayList<>();
 		outFieldNames.add(this.idFieldName);
 		outFieldNames.add(this.contentFieldName);
 		outFieldNames.add(this.metadataFieldName);
-		float[] embedding = this.embeddingModel.embed(request.getQuery());
 
 		var searchParamBuilder = SearchParam.newBuilder()
 			.withDatabaseName(this.databaseName)
@@ -604,17 +628,52 @@ public class MilvusVectorStore extends AbstractObservationVectorStore implements
 		if (status.getException() != null) {
 			throw new RuntimeException("Drop Collection failed!", status.getException());
 		}
+		this.resolvedVectorDimensions = this.embeddingDimension;
 	}
 
 	@Override
 	public org.springframework.ai.vectorstore.observation.VectorStoreObservationContext.Builder createObservationContextBuilder(
 			String operationName) {
 
-		return VectorStoreObservationContext.builder(VectorStoreProvider.MILVUS.value(), operationName)
+		var builder = VectorStoreObservationContext.builder(VectorStoreProvider.MILVUS.value(), operationName)
 			.collectionName(this.collectionName)
-			.dimensions(this.embeddingModel.dimensions())
 			.similarityMetric(getSimilarityMetric())
 			.namespace(this.databaseName);
+		int dimensions = VectorStoreObservationContext.Operation.QUERY.value().equals(operationName)
+				? vectorDimensions() : this.embeddingModel.dimensions();
+		if (dimensions > 0) {
+			builder.dimensions(dimensions);
+		}
+		return builder;
+	}
+
+	// Asking the embedding model for its dimensions can itself trigger an embedding call.
+	private int vectorDimensions() {
+		int cached = this.resolvedVectorDimensions;
+		if (cached > 0) {
+			return cached;
+		}
+		try {
+			var response = this.milvusClient.describeCollection(DescribeCollectionParam.newBuilder()
+				.withDatabaseName(this.databaseName)
+				.withCollectionName(this.collectionName)
+				.build());
+			if (response.getData() == null) {
+				logger.debug("Could not read the vector size of collection " + this.collectionName,
+						response.getException());
+				return INVALID_EMBEDDING_DIMENSION;
+			}
+			FieldType field = new DescCollResponseWrapper(response.getData()).getFieldByName(this.embeddingFieldName);
+			int dimensions = (field != null) ? field.getDimension() : INVALID_EMBEDDING_DIMENSION;
+			if (dimensions > 0) {
+				this.resolvedVectorDimensions = dimensions;
+			}
+			return dimensions;
+		}
+		catch (RuntimeException ex) {
+			logger.debug("Could not read the vector size of collection " + this.collectionName, ex);
+		}
+		return INVALID_EMBEDDING_DIMENSION;
 	}
 
 	private String getSimilarityMetric() {
