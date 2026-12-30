@@ -5,7 +5,9 @@
 
 package org.springframework.ai.deepseek;
 
+import java.net.URI;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -24,6 +26,8 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.messages.part.MediaPart;
 import org.springframework.ai.chat.messages.part.MessagePart;
 import org.springframework.ai.chat.messages.part.ReasoningPart;
 import org.springframework.ai.chat.messages.part.StreamingPartIndexer;
@@ -46,12 +50,14 @@ import org.springframework.ai.chat.observation.ChatModelObservationConvention;
 import org.springframework.ai.chat.observation.ChatModelObservationDocumentation;
 import org.springframework.ai.chat.observation.DefaultChatModelObservationConvention;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.content.Media;
 import org.springframework.ai.deepseek.api.DeepSeekApi;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletion;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletion.Choice;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionFinishReason;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionMessage;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionMessage.ChatCompletionFunction;
+import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionMessage.MediaContent;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionMessage.ToolCall;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionRequest;
 import org.springframework.ai.deepseek.api.DeepSeekStreamFunctionCallingHelper;
@@ -533,6 +539,53 @@ public class DeepSeekChatModel implements ChatModel {
 				chunk.systemFingerprint(), chunk.usage());
 	}
 
+	private static ChatCompletionMessage userMessage(Message message) {
+		if (message instanceof UserMessage userMessage
+				&& userMessage.getParts().stream().anyMatch(MediaPart.class::isInstance)) {
+			List<MediaContent> content = new ArrayList<>();
+			for (MessagePart part : userMessage.getParts()) {
+				if (part instanceof TextPart textPart) {
+					if (!textPart.text().isEmpty()) {
+						content.add(new MediaContent(textPart.text()));
+					}
+				}
+				else if (part instanceof MediaPart mediaPart) {
+					content.add(mediaToContent(mediaPart.media()));
+				}
+				else if (logger.isDebugEnabled()) {
+					logger.debug("Skipping a user message part of type " + part.getClass().getSimpleName());
+				}
+			}
+			return new ChatCompletionMessage(content, ChatCompletionMessage.Role.USER);
+		}
+		String text = message.getText();
+		Assert.state(text != null, "text must not be null");
+		return new ChatCompletionMessage(text, ChatCompletionMessage.Role.USER);
+	}
+
+	private static MediaContent mediaToContent(Media media) {
+		if (!"image".equalsIgnoreCase(media.getMimeType().getType())) {
+			throw new IllegalArgumentException("Unsupported media mime type for DeepSeek: " + media.getMimeType()
+					+ ". Only images are supported.");
+		}
+		String url = imageUrl(media);
+		return new MediaContent(new MediaContent.ImageUrl(url));
+	}
+
+	private static String imageUrl(Media media) {
+		Object data = media.getData();
+		if (data instanceof URI uri) {
+			return uri.toString();
+		}
+		if (data instanceof String text) {
+			return text;
+		}
+		if (data instanceof byte[] bytes) {
+			return "data:" + media.getMimeType() + ";base64," + Base64.getEncoder().encodeToString(bytes);
+		}
+		throw new IllegalArgumentException("Unsupported media data type: " + data.getClass().getSimpleName());
+	}
+
 	private DefaultUsage getDefaultUsage(DeepSeekApi.Usage usage) {
 		return new DefaultUsage(usage.promptTokens(), usage.completionTokens(), usage.totalTokens(), usage);
 	}
@@ -546,11 +599,13 @@ public class DeepSeekChatModel implements ChatModel {
 		// message restored from chat memory earlier in the conversation is a plain turn.
 		Message lastMessage = instructions.isEmpty() ? null : instructions.get(instructions.size() - 1);
 		List<ChatCompletionMessage> chatCompletionMessages = instructions.stream().map(message -> {
-			if (message.getMessageType() == MessageType.USER || message.getMessageType() == MessageType.SYSTEM) {
+			if (message.getMessageType() == MessageType.USER) {
+				return List.of(userMessage(message));
+			}
+			else if (message.getMessageType() == MessageType.SYSTEM) {
 				String text = message.getText();
 				Assert.state(text != null, "text must not be null");
-				return List.of(new ChatCompletionMessage(text,
-						ChatCompletionMessage.Role.valueOf(message.getMessageType().name())));
+				return List.of(new ChatCompletionMessage(text, ChatCompletionMessage.Role.SYSTEM));
 			}
 			else if (message.getMessageType() == MessageType.ASSISTANT) {
 				var assistantMessage = (AssistantMessage) message;
