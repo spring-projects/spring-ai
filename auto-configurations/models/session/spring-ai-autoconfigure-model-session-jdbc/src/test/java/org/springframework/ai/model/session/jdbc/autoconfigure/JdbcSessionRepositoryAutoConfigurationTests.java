@@ -31,6 +31,7 @@ import org.springframework.ai.session.jdbc.JdbcSessionRepository;
 import org.springframework.ai.session.jdbc.PostgresJdbcSessionRepositoryDialect;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceInitializationAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.boot.jdbc.init.DatabaseInitializationProperties;
 import org.springframework.boot.sql.init.DatabaseInitializationMode;
@@ -100,6 +101,30 @@ class JdbcSessionRepositoryAutoConfigurationTests {
 	void schemaInitializerBeanIsCreated() {
 		this.contextRunner
 			.run(context -> assertThat(context).hasSingleBean(JdbcSessionRepositorySchemaInitializer.class));
+	}
+
+	@Test
+	void schemaInitializerRunsAfterTheApplicationScripts() {
+		// The application script creates the schema the session tables go into, as
+		// a PostgreSQL currentSchema created by schema.sql would: if the session
+		// script ran first it would fail, and continue-on-error would swallow the
+		// failure and leave the tables missing until the next start
+		new ApplicationContextRunner().withPropertyValues(
+				"spring.datasource.url=jdbc:h2:mem:sessionschemaorder;DB_CLOSE_DELAY=-1", "spring.sql.init.mode=always",
+				"spring.sql.init.schema-locations=classpath:org/springframework/ai/model/session/jdbc/autoconfigure/app-schema.sql",
+				JdbcSessionRepositoryProperties.CONFIG_PREFIX + ".initialize-schema=always",
+				JdbcSessionRepositoryProperties.CONFIG_PREFIX
+						+ ".schema=classpath:org/springframework/ai/model/session/jdbc/autoconfigure/session-schema.sql")
+			.withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class,
+					JdbcTemplateAutoConfiguration.class, JdbcSessionRepositoryAutoConfiguration.class,
+					DataSourceInitializationAutoConfiguration.class))
+			.run(context -> {
+				assertThat(context).hasNotFailed();
+				Integer tables = context.getBean(JdbcTemplate.class)
+					.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
+							+ "WHERE TABLE_SCHEMA = 'DEMO' AND TABLE_NAME = 'AI_SESSION'", Integer.class);
+				assertThat(tables).isEqualTo(1);
+			});
 	}
 
 	@Test
