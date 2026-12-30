@@ -44,6 +44,7 @@ import org.springframework.ai.mcp.annotation.context.McpAsyncRequestContext;
 import org.springframework.ai.mcp.annotation.context.McpSyncRequestContext;
 import org.springframework.ai.model.KotlinModule;
 import org.springframework.ai.util.JacksonUtils;
+import org.springframework.ai.util.json.schema.JsonFormatSchemaModule;
 import org.springframework.ai.util.json.schema.JsonSchemaGenerator.SchemaOption;
 import org.springframework.ai.util.json.schema.JsonSchemaUtils;
 import org.springframework.core.KotlinDetector;
@@ -84,6 +85,7 @@ public final class McpJsonSchemaGenerator {
 			.with(jacksonModule)
 			.with(openApiModule)
 			.with(springAiSchemaModule)
+			.with(new JsonFormatSchemaModule())
 			.with(Option.EXTRA_OPEN_API_FORMAT_VALUES)
 			.with(Option.STANDARD_FORMATS)
 			.with(Option.PLAIN_DEFINITION_KEYS)
