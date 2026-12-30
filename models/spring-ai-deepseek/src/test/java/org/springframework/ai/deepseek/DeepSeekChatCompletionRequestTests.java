@@ -5,18 +5,30 @@
 
 package org.springframework.ai.deepseek;
 
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.messages.part.MediaPart;
+import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.content.Media;
 import org.springframework.ai.deepseek.api.DeepSeekApi;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionMessage;
+import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionMessage.MediaContent;
+import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionMessage.MediaContent.ImageUrl;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionRequest.ReasoningEffort;
 import org.springframework.ai.deepseek.api.DeepSeekApi.ChatCompletionRequest.Thinking;
+import org.springframework.ai.util.JsonHelper;
+import org.springframework.util.MimeTypeUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 /**
  * Unit tests for {@link DeepSeekApi.ChatCompletionRequest}.
@@ -206,6 +218,98 @@ public class DeepSeekChatCompletionRequestTests {
 		var request = client.createRequest(prompt, false);
 
 		assertThat(request.reasoningEffort()).isNull();
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	public void createRequestWithUserImageUrl() {
+		var client = DeepSeekChatModel.builder().deepSeekApi(DeepSeekApi.builder().apiKey("TEST").build()).build();
+
+		var imageUri = URI.create("https://example.com/diagnostic.png");
+		var userMessage = UserMessage.builder()
+			.text("Describe this image")
+			.media(new Media(MimeTypeUtils.IMAGE_PNG, imageUri))
+			.build();
+		var prompt = new Prompt(userMessage, DeepSeekChatOptions.builder().model("deepseek-v4-flash").build());
+
+		var request = client.createRequest(prompt, false);
+
+		assertThat(request.messages()).hasSize(1);
+		ChatCompletionMessage message = request.messages().get(0);
+		assertThat(message.role()).isEqualTo(ChatCompletionMessage.Role.USER);
+		assertThat(message.content()).isNull();
+		assertThat(message.rawContent()).isInstanceOf(List.class);
+		List<MediaContent> blocks = (List<MediaContent>) message.rawContent();
+		assertThat(blocks).containsExactly(new MediaContent("Describe this image"),
+				new MediaContent(new ImageUrl("https://example.com/diagnostic.png")));
+
+		String json = new JsonHelper().toJson(message);
+		assertThat(json).contains("\"type\":\"text\"", "\"text\":\"Describe this image\"", "\"type\":\"image_url\"",
+				"\"url\":\"https://example.com/diagnostic.png\"");
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	public void createRequestWithUserImageBytesAndInterleavedParts() {
+		var client = DeepSeekChatModel.builder().deepSeekApi(DeepSeekApi.builder().apiKey("TEST").build()).build();
+
+		byte[] bytes = "png-bytes".getBytes(StandardCharsets.UTF_8);
+		String expectedDataUri = "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes);
+		var userMessage = UserMessage.builder()
+			.part(TextPart.of("Before"))
+			.part(MediaPart.of(Media.builder().mimeType(MimeTypeUtils.IMAGE_PNG).data(bytes).build()))
+			.part(TextPart.of("After"))
+			.build();
+
+		var request = client.createRequest(
+				new Prompt(userMessage, DeepSeekChatOptions.builder().model("deepseek-v4-flash").build()), true);
+
+		assertThat(request.stream()).isTrue();
+		ChatCompletionMessage message = request.messages().get(0);
+		List<MediaContent> blocks = (List<MediaContent>) message.rawContent();
+		assertThat(blocks).containsExactly(new MediaContent("Before"), new MediaContent(new ImageUrl(expectedDataUri)),
+				new MediaContent("After"));
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	public void createRequestWithImageOnlyUserMessage() {
+		var client = DeepSeekChatModel.builder().deepSeekApi(DeepSeekApi.builder().apiKey("TEST").build()).build();
+
+		var userMessage = UserMessage.builder()
+			.media(new Media(MimeTypeUtils.IMAGE_JPEG, URI.create("https://example.com/photo.jpg")))
+			.build();
+
+		var request = client.createRequest(
+				new Prompt(userMessage, DeepSeekChatOptions.builder().model("deepseek-v4-flash").build()), false);
+
+		ChatCompletionMessage message = request.messages().get(0);
+		List<MediaContent> blocks = (List<MediaContent>) message.rawContent();
+		assertThat(blocks).containsExactly(new MediaContent(new ImageUrl("https://example.com/photo.jpg")));
+	}
+
+	@Test
+	public void createRequestRejectsUnsupportedUserMediaMimeType() {
+		var client = DeepSeekChatModel.builder().deepSeekApi(DeepSeekApi.builder().apiKey("TEST").build()).build();
+
+		var userMessage = UserMessage.builder()
+			.text("Listen")
+			.media(new Media(MimeTypeUtils.parseMimeType("audio/mpeg"), URI.create("https://example.com/audio.mp3")))
+			.build();
+		var prompt = new Prompt(userMessage, DeepSeekChatOptions.builder().model("deepseek-v4-flash").build());
+
+		assertThatIllegalArgumentException().isThrownBy(() -> client.createRequest(prompt, false))
+			.withMessageContaining("Unsupported media mime type");
+	}
+
+	@Test
+	public void chatCompletionMessageStringContentDeserializesToContent() {
+		ChatCompletionMessage message = new JsonHelper().fromJson("{\"role\":\"assistant\",\"content\":\"hello\"}",
+				ChatCompletionMessage.class);
+
+		assertThat(message).isNotNull();
+		assertThat(message.content()).isEqualTo("hello");
+		assertThat(message.rawContent()).isEqualTo("hello");
 	}
 
 }
