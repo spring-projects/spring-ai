@@ -1,17 +1,6 @@
 /*
- * Copyright 2023-present the original author or authors.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
  */
 
 package org.springframework.ai.chat.client;
@@ -22,6 +11,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.FluxSink;
 
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -49,6 +39,31 @@ class ChatClientMessageAggregatorTests {
 		assertThat(streamed.get(1).context()).isEmpty();
 		assertThat(completed.get(0).context()).containsEntry("tag", "first");
 		assertThat(completed.get(1).context()).isEmpty();
+	}
+
+	@Test
+	void overlappingSubscriptionsKeepTheirOwnContext() {
+		List<FluxSink<ChatClientResponse>> sources = new ArrayList<>();
+		List<ChatClientResponse> completed = new ArrayList<>();
+		Flux<ChatClientResponse> responses = new ChatClientMessageAggregator()
+			.aggregateChatClientResponse(Flux.create(sources::add), completed::add);
+
+		responses.subscribe();
+		responses.subscribe();
+		sources.get(0).next(response("A1", "a"));
+		sources.get(1).next(response("B1", "b"));
+		sources.get(0).next(response("A2", "a")).complete();
+		sources.get(1).next(response("B2", "b")).complete();
+
+		assertThat(completed).extracting(response -> response.chatResponse().getResult().getOutput().getText())
+			.containsExactly("A1A2", "B1B2");
+		assertThat(completed.get(0).context()).containsOnlyKeys("a").containsEntry("a", "a");
+		assertThat(completed.get(1).context()).containsOnlyKeys("b").containsEntry("b", "b");
+	}
+
+	private static ChatClientResponse response(String text, String contextKey) {
+		ChatResponse chunk = new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
+		return new ChatClientResponse(chunk, Map.of(contextKey, contextKey));
 	}
 
 }
