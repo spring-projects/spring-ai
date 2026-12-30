@@ -176,6 +176,47 @@ class RegexToolIndexTests {
 	}
 
 	@Test
+	void singleLongTokenIsStillCapped() {
+		try (RegexToolIndex searcher = new RegexToolIndex()) {
+			String pattern = searcher.convertQueryToRegexPattern("x".repeat(300));
+
+			assertThat(pattern).hasSizeLessThanOrEqualTo(200);
+			assertThat(searcher.isValidPattern(pattern)).isTrue();
+		}
+		catch (Exception e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	@Test
+	void truncatingLongTokenDoesNotLeaveDanglingEscape() {
+		try (RegexToolIndex searcher = new RegexToolIndex()) {
+			String pattern = searcher.convertQueryToRegexPattern("a+".repeat(200));
+
+			assertThat(pattern).hasSizeLessThanOrEqualTo(200);
+			assertThat(searcher.isValidPattern(pattern)).isTrue();
+		}
+		catch (Exception e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	@Test
+	void truncationKeepsWholeSupplementaryCharacters() throws Exception {
+		try (RegexToolIndex searcher = new RegexToolIndex()) {
+			String emoji = Character.toString(0x1F600);
+			String prefix = "x".repeat(193);
+			String query = prefix + emoji + "end";
+			searcher.indexTool(SESSION, ref("example", query));
+
+			assertThat(search(searcher, query).toolReferences()).hasSize(1);
+			assertThat(searcher.convertQueryToRegexPattern(query)).isEqualTo("(?i)(" + prefix + ")");
+			String fits = "x".repeat(192) + emoji;
+			assertThat(searcher.convertQueryToRegexPattern(fits + "end")).isEqualTo("(?i)(" + fits + ")");
+		}
+	}
+
+	@Test
 	void convertQueryToRegexPatternInTrLocale() {
 		Locale defaultLocale = Locale.getDefault();
 		try {
