@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 public class PineconeVectorStorePropertiesTests {
 
 	@Test
+	@SuppressWarnings("removal")
 	public void defaultValues() {
 		var props = new PineconeVectorStoreProperties();
 		assertThat(props.getEnvironment()).isEqualTo("gcp-starter");
@@ -34,6 +35,7 @@ public class PineconeVectorStorePropertiesTests {
 	}
 
 	@Test
+	@SuppressWarnings("removal")
 	public void customValues() {
 		var props = new PineconeVectorStoreProperties();
 		props.setApiKey("key");

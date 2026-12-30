@@ -95,6 +95,18 @@ The `GoogleGenAiAudioTranscriptionOptions.LIVE_MODEL_NAME` constant is removed a
 Remove the usages of these options and properties.
 The removed properties are ignored if they are still set.
 
+=== Pinecone Vector Store
+
+==== Deprecated: Properties Without Effect
+
+The `spring.ai.vectorstore.pinecone.environment`, `spring.ai.vectorstore.pinecone.project-id` and `spring.ai.vectorstore.pinecone.server-side-timeout` properties are deprecated for removal.
+They are still bound but have had no effect since Spring AI moved to version 4 of the Pinecone client.
+There is no replacement.
+
+===== Migration
+
+Remove these properties from your configuration.
+
 [[upgrading-to-2-1-1]]
 == Upgrading to 2.1.1
 
