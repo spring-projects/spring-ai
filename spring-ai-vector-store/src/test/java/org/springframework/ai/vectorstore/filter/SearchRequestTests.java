@@ -34,6 +34,19 @@ public class SearchRequestTests {
 	}
 
 	@Test
+	public void reusingBuilderDoesNotChangePreviousRequest() {
+		var builder = SearchRequest.builder().topK(2);
+		var first = builder.query("spring").filterExpression("country == 'NL'").build();
+		var second = builder.query("summer").filterExpression((String) null).build();
+
+		assertThat(first.getQuery()).isEqualTo("spring");
+		assertThat(first.hasFilterExpression()).isTrue();
+		assertThat(second.getQuery()).isEqualTo("summer");
+		assertThat(second.hasFilterExpression()).isFalse();
+		assertThat(second.getTopK()).isEqualTo(2);
+	}
+
+	@Test
 	public void createFrom() {
 		var originalRequest = SearchRequest.builder()
 			.query("New Query")
