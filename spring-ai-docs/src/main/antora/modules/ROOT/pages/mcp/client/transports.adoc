@@ -261,7 +261,17 @@ spring:
             server2:
               url: http://otherserver:8081
               endpoint: /custom-sse
+            # Keyless public HTTPS server using the default /mcp endpoint
+            # (e.g., open CC BY 4.0 clinical tools: https://github.com/healthvietnam/healthvietnam.com)
+            health-vietnam:
+              url: https://healthvietnam.com
 ----
+
+[TIP]
+====
+Public HTTPS Streamable-HTTP servers behind Cloudflare or similar WAF rules may reject empty or default HTTP client user-agents.
+Use a xref:mcp/client/index.adoc#client-customization[Client Customization] bean (`McpSyncHttpClientRequestCustomizer` or `McpHttpRequestCustomizer` for modern connections) when you need to set a custom `User-Agent` or static headers.
+====
 
 == SSE Transport Properties
 
