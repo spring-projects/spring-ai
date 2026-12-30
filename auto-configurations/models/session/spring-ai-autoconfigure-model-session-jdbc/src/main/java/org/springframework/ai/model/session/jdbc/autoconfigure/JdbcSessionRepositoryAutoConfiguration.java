@@ -16,6 +16,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.jdbc.init.DatabaseInitializationProperties;
+import org.springframework.boot.sql.autoconfigure.init.ApplicationScriptDatabaseInitializer;
 import org.springframework.boot.sql.autoconfigure.init.OnDatabaseInitializationCondition;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Bean;
@@ -181,7 +182,16 @@ public class JdbcSessionRepositoryAutoConfiguration {
 	@ConditionalOnMissingBean
 	@Conditional(OnJdbcSessionRepositoryDatasourceInitializationCondition.class)
 	JdbcSessionRepositorySchemaInitializer jdbcSessionRepositorySchemaInitializer(DataSource dataSource,
-			JdbcSessionRepositoryProperties properties) {
+			JdbcSessionRepositoryProperties properties,
+			ObjectProvider<ApplicationScriptDatabaseInitializer> applicationInitializer) {
+		// The application's own scripts (spring.sql.init) run first: they may create
+		// the schema the session tables go into, which the session script cannot do
+		// itself. Both initializers are script database initializers, so database
+		// initialization ordering alone does not sequence them, and annotating this
+		// bean with @DependsOnDatabaseInitialization would make it depend on itself.
+		// Looking the application initializer up here creates it, and runs its
+		// scripts, before this bean is created; when there is none, nothing happens.
+		applicationInitializer.getIfAvailable();
 		return new JdbcSessionRepositorySchemaInitializer(dataSource, properties);
 	}
 
