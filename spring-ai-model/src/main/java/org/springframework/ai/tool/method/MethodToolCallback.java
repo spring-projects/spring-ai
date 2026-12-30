@@ -10,6 +10,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.apache.commons.logging.Log;
@@ -25,6 +26,7 @@ import org.springframework.ai.tool.execution.ToolCallResultConverter;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.ai.tool.metadata.ToolMetadata;
 import org.springframework.ai.util.JsonHelper;
+import org.springframework.ai.util.json.schema.JsonSchemaUtils;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.util.Assert;
 import org.springframework.util.ClassUtils;
@@ -146,7 +148,9 @@ public final class MethodToolCallback implements ToolCallback {
 
 	private @Nullable Object buildTypedArgument(@Nullable Object value, Type type) {
 		if (value == null) {
-			return null;
+			// An omitted Optional parameter is empty, not null: the method may call
+			// orElse() on it, and the schema no longer marks it as required.
+			return JsonSchemaUtils.isOptional(type) ? Optional.empty() : null;
 		}
 		try {
 			if (type instanceof Class<?>) {

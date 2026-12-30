@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -127,6 +128,33 @@ class JsonSchemaGeneratorTests {
 				    "required": [
 				    	"username",
 				        "password"
+				    ],
+				    "additionalProperties": false
+				}
+				""";
+
+		assertThat(schema).isEqualToIgnoringWhitespace(expectedJsonSchema);
+	}
+
+	@Test
+	void generateSchemaForMethodWithOptionalParameter() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("optionalMethod", Optional.class, String.class);
+
+		String schema = JsonSchemaGenerator.generateForMethodInput(method);
+		String expectedJsonSchema = """
+				{
+				    "$schema": "https://json-schema.org/draft/2020-12/schema",
+				    "type": "object",
+				    "properties": {
+				        "value": {
+				            "type": "string"
+				        },
+				        "query": {
+				            "type": "string"
+				        }
+				    },
+				    "required": [
+				        "query"
 				    ],
 				    "additionalProperties": false
 				}
@@ -984,6 +1012,9 @@ class JsonSchemaGeneratorTests {
 		}
 
 		public void anotherAnnotatedMethod(String username, @ToolParam String password) {
+		}
+
+		public void optionalMethod(Optional<String> value, String query) {
 		}
 
 		public void openApiMethod(
