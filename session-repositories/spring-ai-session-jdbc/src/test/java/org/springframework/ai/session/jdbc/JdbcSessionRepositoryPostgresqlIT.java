@@ -22,8 +22,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.session.EventFilter;
+import org.springframework.ai.session.EventQuery;
 import org.springframework.ai.session.EventType;
 import org.springframework.ai.session.Session;
 import org.springframework.ai.session.SessionAttributes;
@@ -88,6 +90,23 @@ class JdbcSessionRepositoryPostgresqlIT {
 	@Test
 	void timestampsAreStoredAsUtcRegardlessOfJvmTimeZone() {
 		DialectScenarios.timestampsAreStoredAsUtcRegardlessOfJvmTimeZone(this.repository, this.jdbcTemplate);
+	}
+
+	@Test
+	void messageWithNulCharacterIsStoredAndFound() {
+		String sessionId = UUID.randomUUID().toString();
+		this.repository.save(Session.builder().id(sessionId).build());
+		String text = "page one\u0000page two";
+
+		this.repository.appendEvent(event(sessionId, new UserMessage(text)));
+		this.repository.appendEvents(sessionId,
+				List.of(event(sessionId, new AssistantMessage(text)), event(sessionId, new SystemMessage(text))),
+				this.repository.getEventVersion(sessionId));
+
+		assertThat(this.repository.findEvents(sessionId, EventFilter.all()))
+			.extracting(event -> event.getMessage().getText())
+			.containsExactly(text, text, text);
+		assertThat(this.repository.searchEvents(sessionId, EventQuery.keyword("page two"))).hasSize(3);
 	}
 
 	@Test

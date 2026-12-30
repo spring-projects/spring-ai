@@ -613,12 +613,16 @@ public final class JdbcSessionRepository implements SessionRepository {
 	private void insertEvent(SessionEvent event) {
 		SessionEventCodec.EncodedEvent encoded = this.codec.encode(event);
 		this.jdbcTemplate.update(INSERT_EVENT, event.getId(), event.getSessionId(), toUtc(event.getTimestamp()),
-				encoded.type().name(), messageTypeName(encoded.messageType()), encoded.text(), encoded.payload(),
-				event.isSynthetic(), this.codec.toJson(event.getMetadata()));
+				encoded.type().name(), messageTypeName(encoded.messageType()), messageContent(encoded.text()),
+				encoded.payload(), event.isSynthetic(), this.codec.toJson(event.getMetadata()));
 	}
 
 	@Nullable private static String messageTypeName(@Nullable MessageType messageType) {
 		return messageType != null ? messageType.name() : null;
+	}
+
+	@Nullable private String messageContent(@Nullable String text) {
+		return text != null ? this.dialect.toMessageContent(text) : null;
 	}
 
 	/** Inserts the events in one JDBC batch. */
@@ -633,7 +637,7 @@ public final class JdbcSessionRepository implements SessionRepository {
 			ps.setObject(3, toUtc(event.getTimestamp()));
 			ps.setString(4, encoded.type().name());
 			ps.setString(5, messageTypeName(encoded.messageType()));
-			ps.setString(6, encoded.text());
+			ps.setString(6, messageContent(encoded.text()));
 			ps.setString(7, encoded.payload());
 			ps.setBoolean(8, event.isSynthetic());
 			ps.setString(9, this.codec.toJson(event.getMetadata()));

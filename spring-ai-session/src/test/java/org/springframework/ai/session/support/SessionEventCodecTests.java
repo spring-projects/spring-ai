@@ -143,6 +143,21 @@ class SessionEventCodecTests {
 	}
 
 	@Test
+	void systemMessageIsRebuiltFromItsPayload() {
+		EncodedEvent encoded = this.codec
+			.encode(SessionEvent.builder().sessionId("s").message(new SystemMessage("be\u0000brief")).build());
+
+		// A store may have to replace characters in the text it searches
+		Message decoded = this.codec
+			.decode(new EncodedEvent(EventType.MESSAGE, MessageType.SYSTEM, "be\uFFFDbrief", encoded.payload()))
+			.sessionId("s")
+			.build()
+			.getMessage();
+
+		assertThat(decoded.getText()).isEqualTo("be\u0000brief");
+	}
+
+	@Test
 	void damagedPayloadFallsBackToText() {
 		Message decoded = this.codec
 			.decode(new EncodedEvent(EventType.MESSAGE, MessageType.ASSISTANT, "kept", "{not json"))

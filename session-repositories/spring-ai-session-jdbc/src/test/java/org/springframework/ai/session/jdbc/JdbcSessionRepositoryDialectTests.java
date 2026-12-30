@@ -79,6 +79,12 @@ class JdbcSessionRepositoryDialectTests {
 	}
 
 	@Test
+	void postgresReplacesNulCharacterInMessageContent() {
+		assertThat(new PostgresJdbcSessionRepositoryDialect().toMessageContent("one\u0000two"))
+			.isEqualTo("one\uFFFDtwo");
+	}
+
+	@Test
 	void sqlServerEscapesCharacterSetBracket() {
 		JdbcSessionRepositoryDialect dialect = new SqlServerJdbcSessionRepositoryDialect();
 
