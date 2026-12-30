@@ -14,6 +14,7 @@ import com.google.genai.Client;
 import com.google.genai.types.Content;
 import com.google.genai.types.FunctionCallingConfigMode;
 import com.google.genai.types.Part;
+import com.google.genai.types.Type;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -809,6 +810,38 @@ public class CreateGeminiRequestTests {
 		assertThat(request.config().serviceTier()).isPresent();
 		assertThat(request.config().serviceTier().get().toString()).isEqualTo("priority");
 
+	}
+
+	@Test
+	public void createRequestWithNullableTypeInsideAnyOfToolSchema() {
+		var toolCallback = FunctionToolCallback.builder("findOrder", new MockWeatherService())
+			.description("Find an order")
+			.inputType(MockWeatherService.Request.class)
+			.inputSchema("""
+					{
+						"type": "object",
+						"properties": {
+							"target": {
+								"anyOf": [
+									{"type": "object", "properties": {"id": {"type": ["string", "null"]}}},
+									{"type": "array", "maxItems": 10, "items": {"type": "string"}}
+								]
+							}
+						}
+					}
+					""")
+			.build();
+		var client = GoogleGenAiChatModel.builder().genAiClient(this.genAiClient).build();
+
+		GeminiRequest request = client.createGeminiRequest(new Prompt("Test message content",
+				GoogleGenAiChatOptions.builder().model("DEFAULT_MODEL").toolCallbacks(List.of(toolCallback)).build()));
+
+		var declaration = request.config().tools().get().get(0).functionDeclarations().get().get(0);
+		var anyOf = declaration.parameters().get().properties().get().get("target").anyOf().get();
+		var id = anyOf.get(0).properties().get().get("id");
+		assertThat(id.type().get().knownEnum()).isEqualTo(Type.Known.STRING);
+		assertThat(id.nullable()).contains(true);
+		assertThat(anyOf.get(1).maxItems()).contains(10L);
 	}
 
 }

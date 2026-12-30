@@ -82,7 +82,9 @@ public final class JsonSchemaConverter {
 		String[] commonProperties = {
 				// Core schema properties
 				"format", "description", "default", "maximum", "minimum", "maxLength", "minLength", "pattern", "enum",
-				"multipleOf", "uniqueItems",
+				"multipleOf", "uniqueItems", "minItems", "maxItems", "minProperties", "maxProperties", "title",
+				// Gemini specific property
+				"propertyOrdering",
 				// OpenAPI specific properties
 				"example", "deprecated", "readOnly", "writeOnly", "discriminator", "xml", "externalDocs" };
 
@@ -183,10 +185,29 @@ public final class JsonSchemaConverter {
 			if (source.has(combiner)) {
 				JsonNode combinerNode = source.get(combiner);
 				if (combinerNode.isArray()) {
-					target.putArray(combiner).addAll((ArrayNode) combinerNode);
+					ArrayNode convertedSchemas = target.putArray(combiner);
+					for (JsonNode schema : combinerNode) {
+						convertedSchemas.add(convertCombinedSchema(schema, factory));
+					}
 				}
 			}
 		}
+	}
+
+	/**
+	 * Converts a schema listed in {@code allOf}, {@code anyOf} or {@code oneOf}. A
+	 * {@code null} type is kept as is, since it is one of the alternatives and has no
+	 * other type to mark as nullable.
+	 */
+	private static JsonNode convertCombinedSchema(JsonNode schema, JsonNodeFactory factory) {
+		if (!(schema instanceof ObjectNode objectSchema)) {
+			return schema;
+		}
+		JsonNode type = objectSchema.get("type");
+		if (type != null && type.isString() && "null".equals(type.asString())) {
+			return schema;
+		}
+		return convertSchema(objectSchema, factory);
 	}
 
 	/**
