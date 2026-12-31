@@ -39,6 +39,46 @@ class DefaultMcpToolNamePrefixGeneratorTests {
 		assertThat(secondB).isEqualTo(firstB);
 	}
 
+	@Test
+	void prefixedToolNameShouldStayStableWhenToolDefinitionChanges() {
+		DefaultMcpToolNamePrefixGenerator generator = new DefaultMcpToolNamePrefixGenerator();
+		McpConnectionInfo serverA = connection("server-a");
+
+		Tool initial = tool("search", "search the corpus",
+				Map.of("type", "object", "properties", Map.of("query", Map.of("type", "string"))));
+		Tool updatedDescription = tool("search", "search the corpus with filters",
+				Map.of("type", "object", "properties", Map.of("query", Map.of("type", "string"))));
+		Tool updatedSchema = tool("search", "search the corpus with filters", Map.of("type", "object", "properties",
+				Map.of("query", Map.of("type", "string"), "limit", Map.of("type", "integer"))));
+
+		assertThat(generator.prefixedToolName(serverA, initial)).isEqualTo("search");
+		assertThat(generator.prefixedToolName(serverA, updatedDescription)).isEqualTo("search");
+		assertThat(generator.prefixedToolName(serverA, updatedSchema)).isEqualTo("search");
+	}
+
+	@Test
+	void prefixedToolNameShouldKeepCollisionNamesStableWhenToolDefinitionsChange() {
+		DefaultMcpToolNamePrefixGenerator generator = new DefaultMcpToolNamePrefixGenerator();
+		McpConnectionInfo serverA = connection("server-a");
+		McpConnectionInfo serverB = connection("server-b");
+
+		Tool initialA = tool("search", "search server A",
+				Map.of("type", "object", "properties", Map.of("query", Map.of("type", "string"))));
+		Tool initialB = tool("search", "search server B",
+				Map.of("type", "object", "properties", Map.of("query", Map.of("type", "string"))));
+
+		assertThat(generator.prefixedToolName(serverA, initialA)).isEqualTo("search");
+		assertThat(generator.prefixedToolName(serverB, initialB)).isEqualTo("alt_1_search");
+
+		Tool updatedA = tool("search", "search server A v2", Map.of("type", "object", "properties",
+				Map.of("query", Map.of("type", "string"), "page", Map.of("type", "integer"))));
+		Tool updatedB = tool("search", "search server B v2", Map.of("type", "object", "properties",
+				Map.of("query", Map.of("type", "string"), "limit", Map.of("type", "integer"))));
+
+		assertThat(generator.prefixedToolName(serverA, updatedA)).isEqualTo("search");
+		assertThat(generator.prefixedToolName(serverB, updatedB)).isEqualTo("alt_1_search");
+	}
+
 	private static McpConnectionInfo connection(String clientName) {
 		return McpConnectionInfo.builder()
 			.clientCapabilities(new ClientCapabilities(null, null, null, null))
@@ -47,7 +87,11 @@ class DefaultMcpToolNamePrefixGeneratorTests {
 	}
 
 	private static Tool tool(String name) {
-		return Tool.builder(name, Map.of("type", "object")).description("search the corpus").build();
+		return tool(name, "search the corpus", Map.of("type", "object"));
+	}
+
+	private static Tool tool(String name, String description, Map<String, Object> inputSchema) {
+		return Tool.builder(name, inputSchema).description(description).build();
 	}
 
 }

@@ -6,6 +6,7 @@
 package org.springframework.ai.mcp;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.modelcontextprotocol.client.McpSyncClient;
@@ -100,10 +101,8 @@ class SyncMcpToolCallbackProviderTests {
 
 		SyncMcpToolCallbackProvider provider = SyncMcpToolCallbackProvider.builder().mcpClients(this.mcpClient).build();
 
-		var toolCallbacks = provider.getToolCallbacks();
-		assertThat(toolCallbacks).hasSize(2);
-		assertThat(toolCallbacks[0].getToolDefinition().name()).isEqualTo("sameName");
-		assertThat(toolCallbacks[1].getToolDefinition().name()).isEqualTo("alt_1_sameName");
+		assertThatThrownBy(() -> provider.getToolCallbacks()).isInstanceOf(IllegalStateException.class)
+			.hasMessageContaining("Multiple tools with the same name");
 
 		SyncMcpToolCallbackProvider provider2 = SyncMcpToolCallbackProvider.builder()
 			.toolNamePrefixGenerator(McpToolNamePrefixGenerator.noPrefix())
@@ -149,6 +148,8 @@ class SyncMcpToolCallbackProviderTests {
 		var callbacks = provider.getToolCallbacks();
 
 		assertThat(callbacks).hasSize(2);
+		assertThat(callbacks[0].getToolDefinition().name()).isEqualTo("sameName");
+		assertThat(callbacks[1].getToolDefinition().name()).isEqualTo("alt_1_sameName");
 	}
 
 	@Test
@@ -473,6 +474,49 @@ class SyncMcpToolCallbackProviderTests {
 
 		assertThatThrownBy(provider::getToolCallbacks).isInstanceOf(IllegalStateException.class)
 			.hasMessageContaining("search");
+	}
+
+	@Test
+	void onApplicationEventShouldKeepToolNameStableWhenToolDefinitionChanges() {
+		var clientInfo = Implementation.builder("testClient", "1.0.0").build();
+		when(this.mcpClient.getClientInfo()).thenReturn(clientInfo);
+		var clientCapabilities = new ClientCapabilities(null, null, null, null);
+		when(this.mcpClient.getClientCapabilities()).thenReturn(clientCapabilities);
+
+		Tool initialTool = Tool
+			.builder("search", Map.of("type", "object", "properties", Map.of("query", Map.of("type", "string"))))
+			.description("Initial search description")
+			.build();
+		Tool updatedTool = Tool
+			.builder("search",
+					Map.of("type", "object", "properties",
+							Map.of("query", Map.of("type", "string"), "limit", Map.of("type", "integer"))))
+			.description("Updated search description")
+			.build();
+
+		ListToolsResult initialResult = mock(ListToolsResult.class);
+		when(initialResult.tools()).thenReturn(List.of(initialTool));
+		ListToolsResult updatedResult = mock(ListToolsResult.class);
+		when(updatedResult.tools()).thenReturn(List.of(updatedTool));
+		when(this.mcpClient.listTools()).thenReturn(initialResult, updatedResult);
+
+		SyncMcpToolCallbackProvider provider = SyncMcpToolCallbackProvider.builder().mcpClients(this.mcpClient).build();
+
+		ToolCallback[] initialCallbacks = provider.getToolCallbacks();
+		assertThat(initialCallbacks).hasSize(1);
+		assertThat(initialCallbacks[0].getToolDefinition().name()).isEqualTo("search");
+		assertThat(initialCallbacks[0].getToolDefinition().description()).isEqualTo("Initial search description");
+		assertThat(initialCallbacks[0].getToolDefinition().inputSchema()).contains("\"query\"")
+			.doesNotContain("\"limit\"");
+
+		provider.onApplicationEvent(new McpToolsChangedEvent("testClient", List.of(updatedTool)));
+
+		ToolCallback[] refreshedCallbacks = provider.getToolCallbacks();
+		assertThat(refreshedCallbacks).hasSize(1);
+		assertThat(refreshedCallbacks[0].getToolDefinition().name()).isEqualTo("search");
+		assertThat(refreshedCallbacks[0].getToolDefinition().description()).isEqualTo("Updated search description");
+		assertThat(refreshedCallbacks[0].getToolDefinition().inputSchema()).contains("\"query\"").contains("\"limit\"");
+		verify(this.mcpClient, times(2)).listTools();
 	}
 
 	private void stubLegacyClientWithTool(String toolName) {
