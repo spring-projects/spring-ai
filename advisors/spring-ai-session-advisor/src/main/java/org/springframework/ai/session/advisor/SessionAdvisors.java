@@ -16,6 +16,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.client.advisor.api.BaseAdvisor;
 import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.compaction.CompactionListener;
 import org.springframework.ai.session.compaction.CompactionStrategy;
 import org.springframework.ai.session.compaction.CompactionTrigger;
 import org.springframework.util.Assert;
@@ -71,6 +72,8 @@ public final class SessionAdvisors {
 
 		@Nullable private CompactionStrategy compactionStrategy;
 
+		@Nullable private CompactionListener compactionListener;
+
 		private boolean asyncCompaction;
 
 		private boolean sessionIdInToolContext;
@@ -96,6 +99,18 @@ public final class SessionAdvisors {
 			Assert.notNull(strategy, "strategy must not be null");
 			this.compactionTrigger = trigger;
 			this.compactionStrategy = strategy;
+			return this;
+		}
+
+		/**
+		 * Observe each triggered compaction, including the outcome of the boundary write.
+		 * @param listener the listener to notify on the compaction thread
+		 * @return this builder
+		 * @since 2.1.2
+		 */
+		public Builder compactionListener(CompactionListener listener) {
+			Assert.notNull(listener, "listener must not be null");
+			this.compactionListener = listener;
 			return this;
 		}
 
@@ -141,6 +156,9 @@ public final class SessionAdvisors {
 				.sessionIdInToolContext(this.sessionIdInToolContext);
 			if (this.compactionTrigger != null && this.compactionStrategy != null) {
 				turn.compactionTrigger(this.compactionTrigger).compactionStrategy(this.compactionStrategy);
+			}
+			if (this.compactionListener != null) {
+				turn.compactionListener(this.compactionListener);
 			}
 
 			SessionMemoryAdvisor.Builder memory = SessionMemoryAdvisor.builder(this.sessionService)

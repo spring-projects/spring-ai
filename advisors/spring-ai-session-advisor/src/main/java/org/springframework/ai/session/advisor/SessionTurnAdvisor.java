@@ -45,6 +45,9 @@ import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.session.EventFilter;
 import org.springframework.ai.session.SessionEvent;
 import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.compaction.CompactionContext;
+import org.springframework.ai.session.compaction.CompactionListener;
+import org.springframework.ai.session.compaction.CompactionResult;
 import org.springframework.ai.session.compaction.CompactionStrategy;
 import org.springframework.ai.session.compaction.CompactionTrigger;
 import org.springframework.core.Ordered;
@@ -135,6 +138,8 @@ public final class SessionTurnAdvisor implements CallAdvisor, StreamAdvisor {
 
 	@Nullable private final CompactionStrategy compactionStrategy;
 
+	@Nullable private final CompactionListener compactionListener;
+
 	private final boolean asyncCompaction;
 
 	private final boolean sessionIdInToolContext;
@@ -151,6 +156,7 @@ public final class SessionTurnAdvisor implements CallAdvisor, StreamAdvisor {
 		this.scheduler = builder.scheduler;
 		this.compactionTrigger = builder.compactionTrigger;
 		this.compactionStrategy = builder.compactionStrategy;
+		this.compactionListener = builder.compactionListener;
 		this.asyncCompaction = builder.asyncCompaction;
 		this.sessionIdInToolContext = builder.sessionIdInToolContext;
 	}
@@ -426,11 +432,53 @@ public final class SessionTurnAdvisor implements CallAdvisor, StreamAdvisor {
 	/** Compacts the session if the trigger fires; a failure is logged, not thrown. */
 	private void compact(String sessionId, CompactionTrigger trigger, CompactionStrategy strategy) {
 		try {
-			this.sessionService.compact(sessionId, trigger, strategy);
+			if (this.compactionListener == null) {
+				this.sessionService.compact(sessionId, trigger, strategy);
+			}
+			else {
+				compactWithListener(sessionId, trigger, strategy, this.compactionListener);
+			}
 		}
 		catch (RuntimeException ex) {
 			logger.warn("Compaction failed for session [{}]; the event log is unchanged and compaction will be "
 					+ "retried after the next turn", sessionId, ex);
+		}
+	}
+
+	private void compactWithListener(String sessionId, CompactionTrigger trigger, CompactionStrategy strategy,
+			CompactionListener listener) {
+		// Only the strategy knows the trigger fired. Only the service knows whether
+		// the boundary was written, possibly after a rebase.
+		AtomicReference<@Nullable CompactionContext> started = new AtomicReference<>();
+		try {
+			CompactionResult result = this.sessionService.compact(sessionId, trigger, request -> {
+				CompactionContext context = new CompactionContext(sessionId, request.currentTurnCount(),
+						this.asyncCompaction);
+				if (started.compareAndSet(null, context)) {
+					notifyListener(() -> listener.onCompactionStarted(context));
+				}
+				return strategy.compact(request);
+			});
+			CompactionContext context = started.get();
+			if (context != null) {
+				notifyListener(() -> listener.onCompactionFinished(context, result));
+			}
+		}
+		catch (RuntimeException ex) {
+			CompactionContext context = started.get();
+			if (context != null) {
+				notifyListener(() -> listener.onCompactionFailed(context, ex));
+			}
+			throw ex;
+		}
+	}
+
+	private static void notifyListener(Runnable callback) {
+		try {
+			callback.run();
+		}
+		catch (RuntimeException ex) {
+			logger.warn("Compaction listener failed", ex);
 		}
 	}
 
@@ -460,6 +508,8 @@ public final class SessionTurnAdvisor implements CallAdvisor, StreamAdvisor {
 		@Nullable private CompactionTrigger compactionTrigger;
 
 		@Nullable private CompactionStrategy compactionStrategy;
+
+		@Nullable private CompactionListener compactionListener;
 
 		private boolean asyncCompaction;
 
@@ -500,6 +550,18 @@ public final class SessionTurnAdvisor implements CallAdvisor, StreamAdvisor {
 		public Builder compactionStrategy(CompactionStrategy strategy) {
 			Assert.notNull(strategy, "strategy must not be null");
 			this.compactionStrategy = strategy;
+			return this;
+		}
+
+		/**
+		 * Observe each triggered compaction, including the outcome of the boundary write.
+		 * @param listener the listener to notify on the compaction thread
+		 * @return this builder
+		 * @since 2.1.2
+		 */
+		public Builder compactionListener(CompactionListener listener) {
+			Assert.notNull(listener, "listener must not be null");
+			this.compactionListener = listener;
 			return this;
 		}
 
