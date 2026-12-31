@@ -6,9 +6,12 @@
 package org.springframework.ai.session.advisor;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
+import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.session.DefaultSessionService;
 import org.springframework.ai.session.InMemorySessionRepository;
@@ -65,6 +68,31 @@ class SessionMemoryAdvisorToolLoopTests {
 		// when the request has none, which is not sent
 		assertThat(ScriptedChatModel.describe(this.model.prompts().get(3))).containsExactly("Weather in Lisbon?",
 				"call:c1", "result:c1", "Lisbon: sunny.", "And Porto?", "call:c2", "result:c2");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { false, true })
+	void sessionMemoryPreservesSystemMessagesAcrossToolRounds(boolean streaming) {
+		this.model.thenCall("c1", "Lisbon").thenCall("c2", "Porto").thenAnswer("Both sunny.");
+		ChatClient client = client(ToolCallingAdvisor.builder().disableInternalConversationHistory().build());
+		var request = client.prompt()
+			.system("Weather assistant")
+			.messages(new SystemMessage("Use Celsius"))
+			.user("Lisbon and Porto?")
+			.advisors(a -> a.param(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, this.sessionId));
+
+		if (streaming) {
+			request.stream().content().blockLast();
+		}
+		else {
+			request.call().content();
+		}
+
+		assertThat(this.model.prompts()).hasSize(3);
+		assertThat(ScriptedChatModel.describe(this.model.prompts().get(1))).containsExactly("Weather assistant",
+				"Use Celsius", "Lisbon and Porto?", "call:c1", "result:c1");
+		assertThat(ScriptedChatModel.describe(this.model.prompts().get(2))).containsExactly("Weather assistant",
+				"Use Celsius", "Lisbon and Porto?", "call:c1", "result:c1", "call:c2", "result:c2");
 	}
 
 	private ChatClient client(ToolCallingAdvisor toolCalling) {

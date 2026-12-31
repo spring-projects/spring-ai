@@ -1042,6 +1042,30 @@ public class ToolCallingAdvisorTests {
 	}
 
 	@Test
+	void whenConversationHistoryDisabledThenAllSystemMessagesPrecedeTheLatestToolResponse() {
+		ToolCallingAdvisor advisor = ToolCallingAdvisor.builder()
+			.toolCallingManager(this.toolCallingManager)
+			.disableInternalConversationHistory()
+			.build();
+		SystemMessage instructions = new SystemMessage("You are a helpful assistant");
+		SystemMessage context = new SystemMessage("The current user is Jane");
+		UserMessage question = new UserMessage("What are my orders?");
+		ChatClientRequest request = ChatClientRequest.builder()
+			.prompt(new Prompt(List.of(instructions, context, question)))
+			.build();
+		ChatClientResponse response = createMockResponse(true);
+		ToolResponseMessage toolResponse = ToolResponseMessage.builder().build();
+		ToolExecutionResult result = ToolExecutionResult.builder()
+			.conversationHistory(List.of(question, toolResponse))
+			.build();
+
+		assertThat(advisor.doGetNextInstructionsForToolCall(request, response, result)).containsExactly(instructions,
+				context, toolResponse);
+		assertThat(advisor.doGetNextInstructionsForToolCallStream(request, response, result))
+			.containsExactly(instructions, context, toolResponse);
+	}
+
+	@Test
 	void whenConversationHistoryDisabledThenExecuteToolCallsStillSeesFullTurnHistory() {
 		// Even though conversationHistoryEnabled(false) trims what's forwarded to the
 		// rest of the chain (verified by
