@@ -97,6 +97,14 @@ With `asyncCompaction(true)` the compaction runs on the advisor's `Scheduler` af
 One compaction per session runs at a time from one advisor; a compaction that a new turn's writes overtake keeps them in the view and lands with the same summary, and only another compaction's boundary, or turns that keep overtaking it, make it stand down until the next turn.
 Compaction is best-effort: a failure is logged and the reply returned.
 
+To observe progress, pass a `CompactionListener` to `compactionListener(listener)` on either `SessionAdvisors.Builder` or `SessionTurnAdvisor.Builder`.
+When the trigger fires, `onCompactionStarted` receives the session id, the turn count of the active view and whether compaction runs asynchronously.
+If the trigger does not fire, the listener receives no callbacks.
+`onCompactionFinished` receives the final result from `SessionService.compact`, after any retries of the boundary write.
+The result can be `unchanged()` even when the strategy produced a summary, for example when another compaction wrote its boundary first.
+If the strategy or the write throws, the listener receives `onCompactionFailed` instead.
+Callbacks run on the thread doing the compaction, so a listener shared by sessions must be thread-safe.
+
 With `sessionIdInToolContext(true)` the turn advisor puts the session id into the tool context of each call, so that the xref:memory/session/recall.adoc#session-recall-tool[session recall tool] finds it without `toolContext(..)` on the call.
 It is off by default: every tool of the call then sees the session id, and MCP servers receive it as request metadata.
 xref:memory/session/recall.adoc#session-recall-session-id[Giving the tool the session id] lists the consequences.

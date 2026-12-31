@@ -10,6 +10,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.mockito.Mockito;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
@@ -20,6 +22,10 @@ import org.springframework.ai.session.DefaultSessionService;
 import org.springframework.ai.session.InMemorySessionRepository;
 import org.springframework.ai.session.MessageFilter;
 import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.compaction.CompactionContext;
+import org.springframework.ai.session.compaction.CompactionListener;
+import org.springframework.ai.session.compaction.CompactionResult;
+import org.springframework.ai.session.compaction.CompactionStrategy;
 import org.springframework.ai.session.compaction.WindowCompactionStrategy;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.function.FunctionToolCallback;
@@ -93,6 +99,29 @@ class SessionAdvisorsTests {
 		assertThat(customized).hasValue(1);
 		assertThat(ScriptedChatModel.describe(new Prompt(this.sessionService.getActiveMessages(this.sessionId))))
 			.containsExactly("Hello", "How are you?");
+	}
+
+	@Test
+	void listenerOnlyObservesCompactionWhenTheTriggerFires() {
+		CompactionListener listener = Mockito.mock(CompactionListener.class);
+		CompactionStrategy strategy = Mockito.mock(CompactionStrategy.class);
+		Mockito.when(strategy.compact(Mockito.any())).thenReturn(CompactionResult.unchanged());
+		ChatClient client = client(SessionAdvisors.builder(this.sessionService)
+			.compaction(request -> request.currentTurnCount() >= 2, strategy)
+			.compactionListener(listener)
+			.build());
+		this.model.thenAnswer("Hi!").thenAnswer("Fine.");
+
+		say(client, "Hello");
+		Mockito.verifyNoInteractions(listener, strategy);
+
+		say(client, "How are you?");
+		CompactionContext context = new CompactionContext(this.sessionId, 2, false);
+		InOrder order = Mockito.inOrder(listener, strategy);
+		order.verify(listener).onCompactionStarted(context);
+		order.verify(strategy).compact(Mockito.any());
+		order.verify(listener).onCompactionFinished(context, CompactionResult.unchanged());
+		Mockito.verifyNoMoreInteractions(listener, strategy);
 	}
 
 	@Test

@@ -16,6 +16,7 @@ import java.util.function.BooleanSupplier;
 
 import io.micrometer.context.ContextRegistry;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import org.springframework.ai.chat.client.ChatClient;
@@ -35,6 +36,8 @@ import org.springframework.ai.session.InMemorySessionRepository;
 import org.springframework.ai.session.Session;
 import org.springframework.ai.session.SessionAttributes;
 import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.compaction.CompactionContext;
+import org.springframework.ai.session.compaction.CompactionListener;
 import org.springframework.ai.session.compaction.CompactionRequest;
 import org.springframework.ai.session.compaction.CompactionResult;
 import org.springframework.ai.session.compaction.CompactionStrategy;
@@ -202,15 +205,96 @@ class SessionTurnAdvisorTests {
 
 	@Test
 	void failedCompactionDoesNotFailCall() {
+		CompactionListener listener = Mockito.mock(CompactionListener.class);
+		Mockito.doThrow(new IllegalStateException()).when(listener).onCompactionFailed(Mockito.any(), Mockito.any());
+		RuntimeException failure = new IllegalStateException("summarizer unavailable");
 		SessionTurnAdvisor turn = SessionTurnAdvisor.builder(this.sessionService)
 			.compactionTrigger(request -> true)
 			.compactionStrategy(request -> {
-				throw new IllegalStateException("summarizer unavailable");
+				throw failure;
 			})
+			.compactionListener(listener)
 			.build();
 
 		assertThat(say(client(weather(), turn, ToolCallingAdvisor.builder().build()), "Hello", "Hi!")).isEqualTo("Hi!");
 		assertThat(this.sessionService.getActiveMessages(this.sessionId)).hasSize(2);
+		CompactionContext context = new CompactionContext(this.sessionId, 1, false);
+		Mockito.verify(listener).onCompactionStarted(context);
+		Mockito.verify(listener).onCompactionFailed(context, failure);
+		Mockito.verifyNoMoreInteractions(listener);
+	}
+
+	@Test
+	void failedBoundaryWriteReportsFailureInsteadOfTheStrategyResult() {
+		InMemorySessionRepository repository = Mockito.spy(InMemorySessionRepository.builder().build());
+		SessionService service = DefaultSessionService.builder().sessionRepository(repository).build();
+		RuntimeException failure = new IllegalStateException("boundary write failed");
+		Mockito.doThrow(failure).when(repository).appendEvents(anyString(), anyList(), anyLong());
+		CompactionListener listener = Mockito.mock(CompactionListener.class);
+		CompactionStrategy window = WindowCompactionStrategy.builder().lastTurns(1).build();
+		ChatClient client = ChatClient.builder(this.model)
+			.defaultAdvisors(SessionAdvisors.builder(service)
+				.compaction(request -> request.currentTurnCount() >= 2, window)
+				.compactionListener(listener)
+				.build())
+			.build();
+
+		say(client, "Hello", "Hi!");
+		assertThat(say(client, "How are you?", "Fine.")).isEqualTo("Fine.");
+
+		CompactionContext context = new CompactionContext(this.sessionId, 2, false);
+		Mockito.verify(listener).onCompactionStarted(context);
+		Mockito.verify(listener).onCompactionFailed(context, failure);
+		Mockito.verifyNoMoreInteractions(listener);
+		assertThat(service.getActiveMessages(this.sessionId)).hasSize(4);
+	}
+
+	@Test
+	void competingCompactionFinishesWithAnUnchangedResult() {
+		CompactionListener listener = Mockito.mock(CompactionListener.class);
+		CompactionStrategy window = WindowCompactionStrategy.builder().lastTurns(1).build();
+		SessionTurnAdvisor turn = SessionTurnAdvisor.builder(this.sessionService)
+			.compactionTrigger(request -> request.currentTurnCount() >= 2)
+			.compactionStrategy(request -> {
+				CompactionResult result = window.compact(request);
+				// Another compaction records its boundary before this one can write.
+				this.sessionService.compact(this.sessionId, other -> true, window);
+				return result;
+			})
+			.compactionListener(listener)
+			.build();
+		ChatClient client = client(weather(), turn, ToolCallingAdvisor.builder().build());
+
+		say(client, "Hello", "Hi!");
+		say(client, "How are you?", "Fine.");
+
+		CompactionContext context = new CompactionContext(this.sessionId, 2, false);
+		Mockito.verify(listener).onCompactionStarted(context);
+		Mockito.verify(listener).onCompactionFinished(context, CompactionResult.unchanged());
+		Mockito.verifyNoMoreInteractions(listener);
+		assertThat(this.sessionService.getActiveMessages(this.sessionId)).hasSize(2);
+	}
+
+	@Test
+	void listenerFailuresDoNotChangeCompactionOrTheReply() {
+		CompactionListener listener = Mockito.mock(CompactionListener.class);
+		Mockito.doThrow(new IllegalStateException()).when(listener).onCompactionStarted(Mockito.any());
+		Mockito.doThrow(new IllegalStateException()).when(listener).onCompactionFinished(Mockito.any(), Mockito.any());
+		SessionTurnAdvisor turn = SessionTurnAdvisor.builder(this.sessionService)
+			.compactionTrigger(request -> request.currentTurnCount() >= 2)
+			.compactionStrategy(WindowCompactionStrategy.builder().lastTurns(1).build())
+			.compactionListener(listener)
+			.build();
+		ChatClient client = client(weather(), turn, ToolCallingAdvisor.builder().build());
+
+		say(client, "Hello", "Hi!");
+		assertThat(say(client, "How are you?", "Fine.")).isEqualTo("Fine.");
+
+		assertThat(this.sessionService.getActiveMessages(this.sessionId)).hasSize(2);
+		CompactionContext context = new CompactionContext(this.sessionId, 2, false);
+		Mockito.verify(listener).onCompactionStarted(context);
+		Mockito.verify(listener).onCompactionFinished(Mockito.eq(context), Mockito.any());
+		Mockito.verifyNoMoreInteractions(listener);
 	}
 
 	@Test
@@ -238,6 +322,8 @@ class SessionTurnAdvisorTests {
 
 	@Test
 	void asyncCompactionThatNewTurnOvertakesKeepsThatTurnInView() throws Exception {
+		CompactionListener listener = Mockito.mock(CompactionListener.class);
+		CompactionContext context = new CompactionContext(this.sessionId, 2, true);
 		this.sessionService.create(CreateSessionRequest.builder().id(this.sessionId).build());
 		this.sessionService.appendMessage(this.sessionId, new UserMessage("Earlier question"));
 		this.sessionService.appendMessage(this.sessionId, new AssistantMessage("Earlier answer"));
@@ -245,19 +331,28 @@ class SessionTurnAdvisorTests {
 		SessionTurnAdvisor turn = SessionTurnAdvisor.builder(this.sessionService)
 			.compactionTrigger(request -> true)
 			.compactionStrategy(held)
+			.compactionListener(listener)
 			.asyncCompaction(true)
 			.build();
 		ChatClient client = client(weather(), turn, ToolCallingAdvisor.builder().build());
 		say(client, "Hello", "Hi!");
-		assertThat(held.started.await(5, TimeUnit.SECONDS)).isTrue();
+		try {
+			assertThat(held.started.await(5, TimeUnit.SECONDS)).isTrue();
+			Mockito.verify(listener).onCompactionStarted(context);
+			Mockito.verifyNoMoreInteractions(listener);
 
-		// A second turn writes while the first compaction runs: no second compaction
-		// starts, and the running one, overtaken, lands rebased onto the new turn, which
-		// stays in the view verbatim
-		say(client, "Still there?", "Yes.");
-		held.release.countDown();
+			// The running compaction must preserve the turn written after it started.
+			say(client, "Still there?", "Yes.");
+		}
+		finally {
+			held.release.countDown();
+		}
 		await(() -> !turn.isCompacting(this.sessionId));
 		assertThat(held.calls).hasValue(1);
+		ArgumentCaptor<CompactionResult> result = ArgumentCaptor.forClass(CompactionResult.class);
+		Mockito.verify(listener).onCompactionFinished(Mockito.eq(context), result.capture());
+		Mockito.verifyNoMoreInteractions(listener);
+		assertThat(result.getValue().preservedEvents()).hasSize(4);
 		assertThat(ScriptedChatModel.describe(new Prompt(this.sessionService.getActiveMessages(this.sessionId))))
 			.containsExactly("Hello", "Hi!", "Still there?", "Yes.");
 
