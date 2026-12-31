@@ -10,6 +10,7 @@ import io.modelcontextprotocol.spec.McpSchema;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.mcp.customizer.McpServerCustomizer;
+import org.springframework.ai.mcp.server.common.autoconfigure.McpDefaultServerCondition;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStdioDisabledCondition;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
@@ -35,8 +36,8 @@ import org.springframework.web.servlet.function.ServerResponse;
 @AutoConfiguration(before = McpServerAutoConfiguration.class)
 @ConditionalOnClass(McpSchema.class)
 @EnableConfigurationProperties({ McpServerProperties.class, McpServerStreamableHttpProperties.class })
-@Conditional({ McpServerStdioDisabledCondition.class,
-		McpServerAutoConfiguration.EnabledStreamableServerCondition.class })
+@Conditional({ McpServerStdioDisabledCondition.class, McpServerAutoConfiguration.EnabledStreamableServerCondition.class,
+		McpDefaultServerCondition.class })
 public class McpServerStreamableHttpWebMvcAutoConfiguration {
 
 	@Bean
