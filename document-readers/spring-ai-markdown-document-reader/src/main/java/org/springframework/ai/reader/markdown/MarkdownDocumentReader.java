@@ -123,8 +123,22 @@ public class MarkdownDocumentReader implements DocumentReader {
 		if (location.startsWith(ResourcePatternResolver.CLASSPATH_ALL_URL_PREFIX)) {
 			return true;
 		}
-		int prefixEnd = location.indexOf(':') + 1;
+		int prefixEnd = 0;
+		int colonIndex = location.indexOf(':');
+		if (colonIndex > 0 && isSchemePrefix(location, colonIndex)) {
+			prefixEnd = colonIndex + 1;
+		}
 		return PATH_MATCHER.isPattern(location.substring(prefixEnd));
+	}
+
+	private static boolean isSchemePrefix(String location, int colonIndex) {
+		for (int i = 0; i < colonIndex; i++) {
+			char c = location.charAt(i);
+			if (c == '/' || c == '\\' || c == '*' || c == '?' || c == '{' || c == '}') {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
