@@ -1,1 +1,2 @@
 org.springframework.ai.vectorstore.redis.autoconfigure.RedisVectorStoreAutoConfiguration
+org.springframework.ai.vectorstore.redis.autoconfigure.RedisVectorStoreHealthAutoConfiguration
