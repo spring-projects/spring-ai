@@ -222,13 +222,7 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 		InternalToolExecutionResult internalToolExecutionResult = executeToolCall(prompt, assistantMessage, toolContext,
 				decisions);
 
-		// A resumed batch may come with the conversation up to and including the reply;
-		// the history then holds the reply once
-		List<Message> previousMessages = prompt.getInstructions();
-		if (endsWith(previousMessages, assistantMessage)) {
-			previousMessages = previousMessages.subList(0, previousMessages.size() - 1);
-		}
-		List<Message> conversationHistory = buildConversationHistoryAfterToolExecution(previousMessages,
+		List<Message> conversationHistory = buildConversationHistoryAfterToolExecution(prompt.getInstructions(),
 				assistantMessage, internalToolExecutionResult.toolResponseMessage());
 
 		return ToolExecutionResult.builder()
@@ -475,7 +469,11 @@ public final class DefaultToolCallingManager implements ToolCallingManager {
 
 	private List<Message> buildConversationHistoryAfterToolExecution(List<Message> previousMessages,
 			AssistantMessage assistantMessage, ToolResponseMessage toolResponseMessage) {
-		List<Message> messages = new ArrayList<>(previousMessages);
+		// A resumed batch may come with the conversation up to and including the reply;
+		// the history then holds the reply once
+		List<Message> historyBase = endsWith(previousMessages, assistantMessage)
+				? previousMessages.subList(0, previousMessages.size() - 1) : previousMessages;
+		List<Message> messages = new ArrayList<>(historyBase);
 		messages.add(assistantMessage);
 		messages.add(toolResponseMessage);
 		return messages;
