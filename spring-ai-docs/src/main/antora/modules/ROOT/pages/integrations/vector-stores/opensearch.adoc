@@ -175,6 +175,20 @@ Measures cosine similarity between vectors.
 * `l2` - Euclidean distance between vectors.
 * `linf` - Chebyshev distance between vectors.
 
+== Health Indicator
+
+When Spring Boot Actuator is on the classpath, an `opensearch` health indicator is auto-configured and contributes to the `/actuator/health` endpoint.
+It reports `UP` when the configured index exists and `DOWN` when the index is missing or OpenSearch cannot be reached.
+If the cluster health API is available, the cluster name and status are added as details, and a `red` cluster is reported as `OUT_OF_SERVICE`.
+Amazon OpenSearch Serverless does not support the cluster health API, so only the index check is used there.
+
+You can disable the health indicator with:
+
+[source,properties]
+----
+management.health.opensearch.enabled=false
+----
+
 == Upsert support
 
 `OpenSearchVectorStore` implements `upsert(List<EmbeddedDocument>)`, so you can write documents together with embeddings you computed elsewhere instead of having the store embed them.
