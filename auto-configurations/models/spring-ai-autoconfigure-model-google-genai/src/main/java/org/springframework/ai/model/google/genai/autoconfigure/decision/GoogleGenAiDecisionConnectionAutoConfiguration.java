@@ -5,6 +5,9 @@
 
 package org.springframework.ai.model.google.genai.autoconfigure.decision;
 
+import java.io.IOException;
+
+import com.google.auth.oauth2.GoogleCredentials;
 import com.google.genai.Client;
 
 import org.springframework.ai.google.genai.decision.GoogleGenAiDecisionConnectionDetails;
@@ -21,7 +24,7 @@ import org.springframework.util.StringUtils;
 /**
  * Auto-configuration for the Google GenAI decision connection. Like the decision model,
  * it backs off when another provider is selected for the decision model, so that an
- * application that doesn't use it needs no API key.
+ * application that doesn't use it needs no API key and no Google Cloud project.
  *
  * @author Christian Tzolov
  * @since 2.1.1
@@ -36,16 +39,28 @@ public class GoogleGenAiDecisionConnectionAutoConfiguration {
 	@Bean
 	@ConditionalOnMissingBean
 	public GoogleGenAiDecisionConnectionDetails googleGenAiDecisionConnectionDetails(
-			GoogleGenAiDecisionConnectionProperties connectionProperties) {
-		if (!StringUtils.hasText(connectionProperties.getApiKey())) {
+			GoogleGenAiDecisionConnectionProperties connectionProperties) throws IOException {
+		boolean hasApiKey = StringUtils.hasText(connectionProperties.getApiKey());
+		if (!hasApiKey && !StringUtils.hasText(connectionProperties.getProjectId())) {
 			throw new IllegalStateException("Incomplete Google GenAI decision configuration: provide '"
 					+ GoogleGenAiDecisionConnectionProperties.CONFIG_PREFIX
-					+ ".api-key'. The Gemini Decisions API is served by the Gemini Developer API only.");
+					+ ".api-key' for the Gemini Developer API, or '"
+					+ GoogleGenAiDecisionConnectionProperties.CONFIG_PREFIX + ".project-id' for Vertex AI.");
 		}
-		return GoogleGenAiDecisionConnectionDetails.builder()
+
+		var connectionBuilder = GoogleGenAiDecisionConnectionDetails.builder()
 			.apiKey(connectionProperties.getApiKey())
-			.timeout(connectionProperties.getTimeout())
-			.build();
+			.projectId(connectionProperties.getProjectId())
+			.location(connectionProperties.getLocation())
+			.timeout(connectionProperties.getTimeout());
+
+		if (!hasApiKey && connectionProperties.getCredentialsUri() != null) {
+			try (var is = connectionProperties.getCredentialsUri().getInputStream()) {
+				connectionBuilder.credentials(GoogleCredentials.fromStream(is));
+			}
+		}
+
+		return connectionBuilder.build();
 	}
 
 }

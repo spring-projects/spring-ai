@@ -9,7 +9,9 @@ import java.io.UncheckedIOException;
 import java.util.Map;
 import java.util.Objects;
 
+import com.google.auth.Retryable;
 import com.google.genai.Client;
+import com.google.genai.errors.GenAiIOException;
 import com.google.genai.gaos.models.decisions.CreateDecisionRequest;
 import com.google.genai.gaos.models.decisions.CreateDecisionResponse;
 import com.google.genai.gaos.models.errors.GaosApiException;
@@ -42,7 +44,9 @@ import org.springframework.util.StringUtils;
  * {@link RefusalAnswer} that carries the reason. Any other error of the API is thrown as
  * a {@link NonTransientAiException}, or as a {@link TransientAiException} for a timeout,
  * a rate limit or a server error. A request that gets no answer, because the connection
- * failed or timed out, is thrown as a {@link TransientAiException} too.
+ * failed or timed out, is thrown as a {@link TransientAiException} too. So is a failure
+ * to refresh the Google Cloud credentials, unless they are rejected for good, which is
+ * thrown as a {@link NonTransientAiException}.
  *
  * <p>
  * The model does not retry: the SDK client already does, with up to five attempts by
@@ -130,7 +134,8 @@ public final class GoogleGenAiDecisionModel implements DecisionModel {
 			CreateDecisionRequest request) {
 		CreateDecisionResponse response;
 		try {
-			// Vertex AI uses the SDK's API version parameter for the location.
+			// For Vertex AI, the SDK sends the location in place of the API version.
+			// The base URL already has the version, so it must not be overridden.
 			String apiVersion = this.genAiClient.vertexAI() ? null : this.connectionDetails.getApiVersion();
 			response = this.genAiClient.decisions.create(apiVersion, request, null)
 				.createDecisionResponse()
@@ -161,6 +166,14 @@ public final class GoogleGenAiDecisionModel implements DecisionModel {
 		catch (UncheckedIOException ex) {
 			// The request did not get an answer: the connection failed or timed out.
 			throw new TransientAiException("The request to the Gemini Decisions API failed: " + ex.getMessage(), ex);
+		}
+		catch (GenAiIOException ex) {
+			// The request was not sent: the SDK could not refresh the credentials.
+			String message = "The request to the Gemini Decisions API failed: " + ex.getMessage();
+			if (ex.getCause() instanceof Retryable retryable && !retryable.isRetryable()) {
+				throw new NonTransientAiException(message, ex);
+			}
+			throw new TransientAiException(message, ex);
 		}
 		return GoogleGenAiDecisionMapper.response(prompt, keys, model, response);
 	}
@@ -198,7 +211,7 @@ public final class GoogleGenAiDecisionModel implements DecisionModel {
 		}
 
 		/**
-		 * The connection to the API. It is required.
+		 * The connection to the Gemini Developer API or to Vertex AI. It is required.
 		 */
 		public Builder connectionDetails(GoogleGenAiDecisionConnectionDetails connectionDetails) {
 			this.connectionDetails = connectionDetails;

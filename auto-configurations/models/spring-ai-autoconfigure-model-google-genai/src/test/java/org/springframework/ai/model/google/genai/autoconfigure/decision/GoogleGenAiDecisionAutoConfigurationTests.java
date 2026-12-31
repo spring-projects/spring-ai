@@ -7,6 +7,7 @@ package org.springframework.ai.model.google.genai.autoconfigure.decision;
 
 import java.util.Optional;
 
+import com.google.auth.oauth2.UserCredentials;
 import com.google.genai.ApiClient;
 import com.google.genai.Client;
 import io.micrometer.observation.ObservationRegistry;
@@ -61,14 +62,51 @@ class GoogleGenAiDecisionAutoConfigurationTests {
 	}
 
 	@Test
-	void failsWithoutAnApiKey() {
+	void failsWithoutAnApiKeyOrAProjectId() {
 		new ApplicationContextRunner()
 			.withConfiguration(AutoConfigurations.of(GoogleGenAiDecisionAutoConfiguration.class,
 					GoogleGenAiDecisionConnectionAutoConfiguration.class))
 			.run(context -> assertThat(context).hasFailed()
 				.getFailure()
 				.rootCause()
-				.hasMessageContaining("spring.ai.google.genai.decision.api-key"));
+				.hasMessageContaining("spring.ai.google.genai.decision.api-key")
+				.hasMessageContaining("spring.ai.google.genai.decision.project-id"));
+	}
+
+	@Test
+	void connectsToVertexAiWithAProjectAndCredentials() {
+		ApplicationContextRunner vertexContextRunner = new ApplicationContextRunner()
+			.withPropertyValues("spring.ai.google.genai.decision.project-id=test-project",
+					"spring.ai.google.genai.decision.credentials-uri=classpath:fake-credentials.json",
+					"spring.ai.google.genai.decision.timeout=5s")
+			.withConfiguration(AutoConfigurations.of(GoogleGenAiDecisionAutoConfiguration.class,
+					GoogleGenAiDecisionConnectionAutoConfiguration.class));
+
+		vertexContextRunner.run(context -> {
+			assertThat(context).hasSingleBean(GoogleGenAiDecisionModel.class);
+			Client client = context.getBean(GoogleGenAiDecisionConnectionDetails.class).getGenAiClient();
+			assertThat(client.vertexAI()).isTrue();
+			assertThat(apiClient(client).project()).isEqualTo("test-project");
+			assertThat(apiClient(client).location()).isEqualTo("global");
+			assertThat(apiClient(client).credentials()).isInstanceOfSatisfying(UserCredentials.class,
+					credentials -> assertThat(credentials.getClientId())
+						.isEqualTo("test-client-id.apps.googleusercontent.com"));
+			assertThat(timeout(client)).contains(5_000);
+		});
+		vertexContextRunner.withPropertyValues("spring.ai.google.genai.decision.location=eu")
+			.run(context -> assertThat(
+					apiClient(context.getBean(GoogleGenAiDecisionConnectionDetails.class).getGenAiClient()).location())
+				.isEqualTo("eu"));
+	}
+
+	@Test
+	void prefersTheApiKeyToTheVertexAiSettings() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.google.genai.decision.project-id=test-project",
+					"spring.ai.google.genai.decision.credentials-uri=classpath:fake-credentials.json")
+			.run(context -> assertThat(
+					context.getBean(GoogleGenAiDecisionConnectionDetails.class).getGenAiClient().vertexAI())
+				.isFalse());
 	}
 
 	@Test
@@ -137,9 +175,13 @@ class GoogleGenAiDecisionAutoConfigurationTests {
 	}
 
 	private static Optional<Integer> timeout(Client client) {
+		return apiClient(client).httpOptions().timeout();
+	}
+
+	private static ApiClient apiClient(Client client) {
 		ApiClient apiClient = (ApiClient) ReflectionTestUtils.getField(client, "apiClient");
 		assertThat(apiClient).isNotNull();
-		return apiClient.httpOptions().timeout();
+		return apiClient;
 	}
 
 	@Configuration(proxyBeanMethods = false)

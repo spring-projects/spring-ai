@@ -15,8 +15,10 @@ import java.util.concurrent.TimeUnit;
 
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
+import com.google.auth.oauth2.UserCredentials;
 import com.google.genai.ApiClient;
 import com.google.genai.Client;
+import com.google.genai.errors.GenAiIOException;
 import com.google.genai.types.HttpOptions;
 import com.google.genai.types.HttpRetryOptions;
 import io.micrometer.observation.tck.TestObservationRegistry;
@@ -640,15 +642,39 @@ class GoogleGenAiDecisionModelTests {
 		assertThat(apiClient.credentials()).isSameAs(credentials);
 		assertThat(apiClient.httpOptions().apiVersion()).contains("v1beta1");
 		assertThat(timeout(client)).contains(30_000);
-		Client regionalClient = GoogleGenAiDecisionConnectionDetails.builder()
+	}
+
+	@Test
+	void connectionDetailsUseTheGivenVertexAiLocation() {
+		Client client = GoogleGenAiDecisionConnectionDetails.builder()
 			.projectId("test-project")
-			.location("us-central1")
-			.credentials(credentials)
+			.location("eu")
+			.credentials(GoogleCredentials.create(new AccessToken("test-token", null)))
 			.build()
 			.getGenAiClient();
-		ApiClient regionalApiClient = (ApiClient) ReflectionTestUtils.getField(regionalClient, "apiClient");
-		assertThat(regionalApiClient).isNotNull();
-		assertThat(regionalApiClient.location()).isEqualTo("us-central1");
+		ApiClient apiClient = (ApiClient) ReflectionTestUtils.getField(client, "apiClient");
+
+		assertThat(apiClient).isNotNull();
+		assertThat(apiClient.location()).isEqualTo("eu");
+		assertThat(apiClient.httpOptions().baseUrl()).contains("https://aiplatform.eu.rep.googleapis.com");
+	}
+
+	@Test
+	void connectionDetailsScopeTheCredentialsThatNeedIt() {
+		GoogleCredentials unscoped = mock(GoogleCredentials.class);
+		GoogleCredentials scoped = GoogleCredentials.create(new AccessToken("test-token", null));
+		given(unscoped.createScopedRequired()).willReturn(true);
+		given(unscoped.createScoped("https://www.googleapis.com/auth/cloud-platform")).willReturn(scoped);
+
+		Client client = GoogleGenAiDecisionConnectionDetails.builder()
+			.projectId("test-project")
+			.credentials(unscoped)
+			.build()
+			.getGenAiClient();
+		ApiClient apiClient = (ApiClient) ReflectionTestUtils.getField(client, "apiClient");
+
+		assertThat(apiClient).isNotNull();
+		assertThat(apiClient.credentials()).isSameAs(scoped);
 	}
 
 	@Test
@@ -669,7 +695,7 @@ class GoogleGenAiDecisionModelTests {
 		String baseUrl = this.server.url("/").toString();
 		Client vertexClient = Client.builder()
 			.project("test-project")
-			.location("us-central1")
+			.location("eu")
 			.credentials(GoogleCredentials.create(new AccessToken("test-token", null)))
 			.vertexAI(true)
 			.httpOptions(HttpOptions.builder().baseUrl(baseUrl).apiVersion("v1beta1").build())
@@ -679,13 +705,64 @@ class GoogleGenAiDecisionModelTests {
 				.client(vertexClient)
 				.apiVersion("ignored-for-custom-vertex-client")
 				.build())
+			.options(GoogleGenAiDecisionOptions.builder().model("gemini-decision-2").build())
 			.build();
 
 		vertexModel.call("x", DEFECT);
 
 		RecordedRequest request = this.server.takeRequest();
-		assertThat(request.getPath()).isEqualTo("/v1beta1/projects/test-project/locations/us-central1/decisions");
+		assertThat(request.getPath()).isEqualTo("/v1beta1/projects/test-project/locations/eu/decisions");
 		assertThat(request.getHeader("Authorization")).isEqualTo("Bearer test-token");
+	}
+
+	@Test
+	void throwsACredentialsRefreshThatMaySucceedLaterAsTransient() {
+		GoogleGenAiDecisionModel vertexModel = vertexModelWithExpiredCredentials();
+
+		stubResponse(503, "{\"error\": \"temporarily_unavailable\"}");
+		assertThatThrownBy(() -> vertexModel.call("x", DEFECT)).isInstanceOf(TransientAiException.class)
+			.hasMessageContaining("Failed to refresh credentials")
+			.hasCauseInstanceOf(GenAiIOException.class);
+
+		this.server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST));
+		assertThatThrownBy(() -> vertexModel.call("x", DEFECT)).isInstanceOf(TransientAiException.class)
+			.hasMessageContaining("Failed to refresh credentials")
+			.hasCauseInstanceOf(GenAiIOException.class);
+	}
+
+	@Test
+	void throwsARejectedCredentialsRefreshAsNonTransient() {
+		GoogleGenAiDecisionModel vertexModel = vertexModelWithExpiredCredentials();
+		stubResponse(400, "{\"error\": \"invalid_grant\"}");
+
+		assertThatThrownBy(() -> vertexModel.call("x", DEFECT)).isInstanceOf(NonTransientAiException.class)
+			.hasMessageContaining("Failed to refresh credentials")
+			.hasCauseInstanceOf(GenAiIOException.class);
+	}
+
+	/**
+	 * A model whose credentials have no access token yet, so that its first request goes
+	 * to the token endpoint, which the local server stands in for too.
+	 */
+	private GoogleGenAiDecisionModel vertexModelWithExpiredCredentials() {
+		Client vertexClient = Client.builder()
+			.project("test-project")
+			.location("eu")
+			.credentials(UserCredentials.newBuilder()
+				.setClientId("test-client-id")
+				.setClientSecret("test-client-secret")
+				.setRefreshToken("test-refresh-token")
+				.setTokenServerUri(this.server.url("/token").uri())
+				.build())
+			.vertexAI(true)
+			.httpOptions(HttpOptions.builder()
+				.baseUrl(this.server.url("/").toString())
+				.retryOptions(HttpRetryOptions.builder().attempts(1).build())
+				.build())
+			.build();
+		return this.model.mutate()
+			.connectionDetails(GoogleGenAiDecisionConnectionDetails.builder().client(vertexClient).build())
+			.build();
 	}
 
 	@Test

@@ -17,12 +17,15 @@ import org.springframework.util.StringUtils;
 
 /**
  * The connection a {@link GoogleGenAiDecisionModel} uses: a Google GenAI {@link Client}
- * built from an API key, Google Cloud project and credentials, or provided directly.
+ * for the Gemini Developer API, built from an API key, or for Vertex AI, built from a
+ * Google Cloud project and its credentials. A client can also be given as it is.
  *
  * <p>
  * For the Gemini Developer API, the details also name the version of the API the
- * decisions are requested from, {@link #DEFAULT_API_VERSION} unless another is set. For
- * Vertex AI, the version is configured on the client instead.
+ * decisions are requested from, {@link #DEFAULT_API_VERSION} unless another one is set.
+ * It applies to the decision requests whatever version the client defaults to, since the
+ * SDK client defaults to {@code v1}, which doesn't serve the Decisions API. For Vertex
+ * AI, the decisions are requested from the version the client is configured with.
  *
  * <p>
  * A client built by these details gives each attempt of a request a timeout,
@@ -35,20 +38,22 @@ import org.springframework.util.StringUtils;
 public final class GoogleGenAiDecisionConnectionDetails {
 
 	/**
-	 * The default Google Cloud location for Vertex AI.
-	 * @since 2.1.2
-	 */
-	public static final String DEFAULT_LOCATION = "global";
-
-	/**
 	 * The version of the Gemini Developer API that serves the Decisions API.
 	 */
 	public static final String DEFAULT_API_VERSION = "v1beta";
 
 	/**
+	 * The Google Cloud location the decisions are requested from, for Vertex AI.
+	 * @since 2.1.2
+	 */
+	public static final String DEFAULT_LOCATION = "global";
+
+	/**
 	 * The timeout of each attempt of a request, for a client built by these details.
 	 */
 	public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(120);
+
+	private static final String CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 
 	private final Client genAiClient;
 
@@ -68,8 +73,8 @@ public final class GoogleGenAiDecisionConnectionDetails {
 	}
 
 	/**
-	 * The version used for Gemini Developer API requests. Vertex AI requests use the
-	 * version configured on the client instead.
+	 * The version of the Gemini Developer API the decisions are requested from. It is not
+	 * used for Vertex AI, whose requests use the version the client is configured with.
 	 */
 	public String getApiVersion() {
 		return this.apiVersion;
@@ -95,7 +100,8 @@ public final class GoogleGenAiDecisionConnectionDetails {
 		}
 
 		/**
-		 * The API key of the Gemini Developer API.
+		 * The API key of the Gemini Developer API. It takes precedence over the Vertex AI
+		 * settings.
 		 */
 		public Builder apiKey(@Nullable String apiKey) {
 			this.apiKey = apiKey;
@@ -115,7 +121,8 @@ public final class GoogleGenAiDecisionConnectionDetails {
 
 		/**
 		 * Sets the Google Cloud location (Vertex AI mode). Defaults to
-		 * {@link #DEFAULT_LOCATION} when unset.
+		 * {@link #DEFAULT_LOCATION} when unset. The Decisions API is served by the
+		 * {@code global}, {@code us} and {@code eu} locations, not by single regions.
 		 * @param location the Google Cloud location
 		 * @return this builder
 		 * @since 2.1.2
@@ -127,7 +134,8 @@ public final class GoogleGenAiDecisionConnectionDetails {
 
 		/**
 		 * Sets the Google credentials (Vertex AI mode). Application Default Credentials
-		 * are used when unset.
+		 * are used when unset. Credentials that need a scope and have none, such as the
+		 * ones read from a service account key, get the {@code cloud-platform} one.
 		 * @param credentials the Google credentials
 		 * @return this builder
 		 * @since 2.1.2
@@ -138,8 +146,8 @@ public final class GoogleGenAiDecisionConnectionDetails {
 		}
 
 		/**
-		 * A custom {@link Client}, in which case connection settings other than the
-		 * Gemini Developer API version are ignored.
+		 * A custom {@link Client}, in which case the other settings are ignored, except
+		 * for the API version when the client is for the Gemini Developer API.
 		 */
 		public Builder client(@Nullable Client genAiClient) {
 			this.genAiClient = genAiClient;
@@ -184,7 +192,9 @@ public final class GoogleGenAiDecisionConnectionDetails {
 					.location(StringUtils.hasText(this.location) ? this.location : DEFAULT_LOCATION)
 					.vertexAI(true);
 				if (this.credentials != null) {
-					clientBuilder.credentials(this.credentials);
+					// The SDK scopes the default credentials only, not the given ones.
+					clientBuilder.credentials(this.credentials.createScopedRequired()
+							? this.credentials.createScoped(CLOUD_PLATFORM_SCOPE) : this.credentials);
 				}
 				if (StringUtils.hasText(this.apiVersion)) {
 					httpOptions.apiVersion(this.apiVersion);

@@ -9,7 +9,7 @@ The model decides about text, images, audio, video and PDF documents, and it gen
 
 == Prerequisites
 
-. Create an API key on the https://aistudio.google.com/app/apikey[Google AI Studio API Keys page].
+. Create an API key on the https://aistudio.google.com/app/apikey[Google AI Studio API Keys page], or use a Google Cloud project for Vertex AI.
 . Add the Spring AI Google GenAI decision starter to your project, as described in <<auto-configuration>>.
 
 [[auto-configuration]]
@@ -60,7 +60,10 @@ The prefix `spring.ai.google.genai.decision` is the property prefix to configure
 |====
 | Property | Description | Default
 | spring.ai.model.decision | Enables the Google GenAI decision model. | `google-genai`
-| spring.ai.google.genai.decision.api-key | The API key for the Gemini Developer API. It is required. | -
+| spring.ai.google.genai.decision.api-key | The API key for the Gemini Developer API. When set, the Gemini Developer API is used instead of Vertex AI. | -
+| spring.ai.google.genai.decision.project-id | The Google Cloud project ID. It is required for Vertex AI. | -
+| spring.ai.google.genai.decision.location | The Vertex AI location: `global`, `us` or `eu`. | `global`
+| spring.ai.google.genai.decision.credentials-uri | The URI of a Google Cloud credentials JSON file. When unset, the Application Default Credentials are used. Only applies to Vertex AI. | -
 | spring.ai.google.genai.decision.timeout | The timeout of each attempt of a request. | `120s`
 | spring.ai.google.genai.decision.model | The name of the decision model to use. | `gemini-decision-1`
 |====
@@ -278,7 +281,7 @@ For example, to supply Google credentials explicitly:
 ----
 GoogleGenAiDecisionConnectionDetails connectionDetails = GoogleGenAiDecisionConnectionDetails.builder()
     .projectId("my-project")
-    .location("us-central1")
+    .location("global")
     .credentials(googleCredentials)
     .build();
 ----
