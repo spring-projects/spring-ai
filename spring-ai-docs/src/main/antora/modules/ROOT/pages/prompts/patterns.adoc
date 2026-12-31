@@ -38,7 +38,7 @@ Find detailed information for enabling each model in the xref:models/chat.adoc[r
 
 === LLM Output Configuration
 
-image::https://docs.spring.io/spring-ai/reference/_images/chat-options-flow.jpg[width=500,float=right]
+image::chat-options-flow.jpg[width=500,float=right]
 
 Before we dive into prompt engineering techniques, it's essential to understand how to configure the LLM's output behavior.
 Spring AI provides several configuration options that let you control various aspects of generation through the xref:models/chat.adoc#_chat_options[ChatOptions] builder.
