@@ -135,11 +135,14 @@ class SyncMcpToolCallbackTests {
 	@Test
 	void callShouldThrowOnError() {
 		when(this.tool.name()).thenReturn("testTool");
-		var clientInfo = Implementation.builder("testClient", "1.0.0").title("server1").build();
+
 		CallToolResult callResult = mock(CallToolResult.class);
 		when(callResult.isError()).thenReturn(true);
-		when(callResult.content()).thenReturn(List.of(McpSchema.TextContent.builder("Some error data").build()));
+		when(callResult.content()).thenReturn(List.of(new McpSchema.TextContent("Some error data")));
+
 		when(this.mcpClient.callTool(any(CallToolRequest.class))).thenReturn(callResult);
+
+		var clientInfo = Implementation.builder("testClient", "1.0.0").title("server1").build();
 
 		SyncMcpToolCallback callback = SyncMcpToolCallback.builder()
 			.mcpClient(this.mcpClient)

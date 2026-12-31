@@ -43,11 +43,11 @@ class AsyncMcpToolCallbackTest {
 		when(this.tool.name()).thenReturn("testTool");
 		var callToolResult = McpSchema.CallToolResult.builder().addTextContent("Some error data").isError(true).build();
 		when(this.mcpClient.callTool(any(McpSchema.CallToolRequest.class))).thenReturn(Mono.just(callToolResult));
-
+		var clientInfo = Implementation.builder("testClient", "1.0.0").title("server1").build();
 		var callback = AsyncMcpToolCallback.builder()
 			.mcpClient(this.mcpClient)
 			.tool(this.tool)
-			.prefixedToolName(this.tool.name())
+			.prefixedToolName(McpToolUtils.prefixedToolName(clientInfo.name(), clientInfo.title(), this.tool.name()))
 			.build();
 		assertThatThrownBy(() -> callback.call("{\"param\":\"value\"}")).isInstanceOf(ToolExecutionException.class)
 			.cause()

@@ -119,8 +119,7 @@ public class ElevenLabsTextToSpeechModel implements TextToSpeechModel {
 									requestContext.voiceId, requestContext.queryParameters);
 							if (response.getBody() == null) {
 								if (logger.isWarnEnabled()) {
-									logger.warn("No speech response returned for request: " + requestContext.request);
-								}
+									logger.warn("No speech response returned");								}
 								return new byte[0];
 							}
 							return response.getBody();

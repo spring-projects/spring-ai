@@ -75,8 +75,7 @@ public class MistralAiModerationModel implements ModerationModel {
 
 		if (moderationApiResponse == null) {
 			if (logger.isWarnEnabled()) {
-				logger.warn("No moderation response returned for request: " + mistralAiModerationRequest);
-			}
+				logger.warn("No moderation response returned");			}
 			return new ModerationResponse(null);
 		}
 

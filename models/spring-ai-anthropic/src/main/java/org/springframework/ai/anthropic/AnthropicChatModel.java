@@ -1625,7 +1625,7 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 		}
 		catch (Exception e) {
 			if (logger.isWarnEnabled()) {
-				logger.warn("Failed to parse streamed block input JSON: " + json, e);
+				logger.warn("Failed to parse streamed block input JSON", e);
 			}
 			return json;
 		}
@@ -1698,7 +1698,7 @@ public final class AnthropicChatModel implements ChatModel, StreamingChatModel {
 			}
 			catch (Exception e) {
 				if (logger.isWarnEnabled()) {
-					logger.warn("Failed to parse tool arguments JSON: " + argumentsJson, e);
+					logger.warn("Failed to parse tool arguments JSON", e);
 				}
 			}
 		}

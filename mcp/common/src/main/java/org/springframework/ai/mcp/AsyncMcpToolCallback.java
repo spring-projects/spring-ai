@@ -139,8 +139,12 @@ public class AsyncMcpToolCallback implements ToolCallback {
 
 		if (response.isError() != null && response.isError()) {
 			if (logger.isErrorEnabled()) {
-				logger.error("Error calling tool: " + response.content());
+				logger.error("Error calling tool: " + this.tool.name());
 			}
+			if (logger.isDebugEnabled()) {
+				logger.debug("Error content returned by tool " + this.tool.name() + ": " + response.content());
+			}
+
 			throw new ToolExecutionException(this.getToolDefinition(),
 					new IllegalStateException("Error calling tool: " + response.content()));
 		}
