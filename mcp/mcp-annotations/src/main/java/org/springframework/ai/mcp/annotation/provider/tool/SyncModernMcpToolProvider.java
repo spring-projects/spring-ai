@@ -61,7 +61,7 @@ public class SyncModernMcpToolProvider extends AbstractMcpToolProvider {
 		return McpSyncTool.of(definition.tool(),
 				ModernMethodSupport.requiredCapabilities(mcpToolMethod, toolJavaAnnotation.requiredCapabilities()),
 				new SyncModernMcpToolMethodCallback(definition.returnMode(), mcpToolMethod, toolObject,
-						this.getJsonMapper()));
+						this.toolJsonMapper()));
 	}
 
 }

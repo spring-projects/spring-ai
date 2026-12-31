@@ -7,13 +7,10 @@ package org.springframework.ai.mcp.server.common.autoconfigure.annotations;
 
 import java.util.List;
 
-import io.modelcontextprotocol.json.McpJsonMapper;
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.modern.server.feature.McpAsyncPrompt;
 import io.modelcontextprotocol.modern.server.feature.McpAsyncTool;
 import io.modelcontextprotocol.modern.server.feature.McpSyncPrompt;
 import io.modelcontextprotocol.modern.server.feature.McpSyncTool;
-import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.mcp.annotation.McpComplete;
@@ -62,21 +59,13 @@ import org.springframework.context.annotation.Conditional;
 @Conditional(McpServerModernAutoConfiguration.EnabledModernServerCondition.class)
 public class ModernServerSpecificationFactoryAutoConfiguration {
 
-	// The server's mapper, so that tool schemas and MRTR input responses are handled
-	// the way the server serialises its messages. Absent in a context without the
-	// JSON mapper auto-configuration, in which case the SDK default is used.
-	private static @Nullable McpJsonMapper serverMapper(ObjectProvider<JsonMapper> jsonMapper) {
-		JsonMapper mapper = jsonMapper.getIfAvailable();
-		return mapper != null ? new JacksonMcpJsonMapper(mapper) : null;
-	}
-
 	@Bean
 	@ConditionalOnProperty(prefix = McpServerProperties.CONFIG_PREFIX, name = "type", havingValue = "SYNC",
 			matchIfMissing = true)
 	public List<McpSyncTool> modernTools(ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations,
 			@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
 		return SyncMcpAnnotationProviders.modernTools(beansWithMcpMethodAnnotations.getBeansByAnnotation(McpTool.class),
-				serverMapper(jsonMapper));
+				ServerJsonMapper.from(jsonMapper));
 	}
 
 	@Bean
@@ -85,7 +74,8 @@ public class ModernServerSpecificationFactoryAutoConfiguration {
 	public List<SyncResourceRegistration> modernResources(ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations,
 			@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
 		return SyncMcpAnnotationProviders.modernResources(
-				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpResource.class), serverMapper(jsonMapper));
+				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpResource.class),
+				ServerJsonMapper.from(jsonMapper));
 	}
 
 	@Bean
@@ -96,7 +86,8 @@ public class ModernServerSpecificationFactoryAutoConfiguration {
 			@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
 		return SyncMcpAnnotationProviders.modernResourceTemplates(
 				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpResource.class),
-				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpComplete.class), serverMapper(jsonMapper));
+				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpComplete.class),
+				ServerJsonMapper.from(jsonMapper));
 	}
 
 	@Bean
@@ -106,15 +97,16 @@ public class ModernServerSpecificationFactoryAutoConfiguration {
 			@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
 		return SyncMcpAnnotationProviders.modernPrompts(
 				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpPrompt.class),
-				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpComplete.class), serverMapper(jsonMapper));
+				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpComplete.class),
+				ServerJsonMapper.from(jsonMapper));
 	}
 
 	@Bean
 	@ConditionalOnProperty(prefix = McpServerProperties.CONFIG_PREFIX, name = "type", havingValue = "ASYNC")
 	public List<McpAsyncTool> modernAsyncTools(ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations,
 			@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
-		return AsyncMcpAnnotationProviders
-			.modernTools(beansWithMcpMethodAnnotations.getBeansByAnnotation(McpTool.class), serverMapper(jsonMapper));
+		return AsyncMcpAnnotationProviders.modernTools(
+				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpTool.class), ServerJsonMapper.from(jsonMapper));
 	}
 
 	@Bean
@@ -122,7 +114,8 @@ public class ModernServerSpecificationFactoryAutoConfiguration {
 	public List<AsyncResourceRegistration> modernAsyncResources(ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations,
 			@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
 		return AsyncMcpAnnotationProviders.modernResources(
-				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpResource.class), serverMapper(jsonMapper));
+				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpResource.class),
+				ServerJsonMapper.from(jsonMapper));
 	}
 
 	@Bean
@@ -132,7 +125,8 @@ public class ModernServerSpecificationFactoryAutoConfiguration {
 			@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
 		return AsyncMcpAnnotationProviders.modernResourceTemplates(
 				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpResource.class),
-				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpComplete.class), serverMapper(jsonMapper));
+				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpComplete.class),
+				ServerJsonMapper.from(jsonMapper));
 	}
 
 	@Bean
@@ -141,7 +135,8 @@ public class ModernServerSpecificationFactoryAutoConfiguration {
 			@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
 		return AsyncMcpAnnotationProviders.modernPrompts(
 				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpPrompt.class),
-				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpComplete.class), serverMapper(jsonMapper));
+				beansWithMcpMethodAnnotations.getBeansByAnnotation(McpComplete.class),
+				ServerJsonMapper.from(jsonMapper));
 	}
 
 }

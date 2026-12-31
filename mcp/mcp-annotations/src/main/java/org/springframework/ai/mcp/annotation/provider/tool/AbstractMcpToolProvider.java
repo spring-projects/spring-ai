@@ -11,6 +11,7 @@ import java.util.List;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.util.Assert;
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.mcp.annotation.McpTool;
 
@@ -24,7 +25,9 @@ public abstract class AbstractMcpToolProvider {
 
 	protected final List<Object> toolObjects;
 
-	protected McpJsonMapper jsonMapper = McpJsonDefaults.getMapper();
+	private final McpJsonMapper defaultMapper = McpJsonDefaults.getMapper();
+
+	protected McpJsonMapper jsonMapper = this.defaultMapper;
 
 	public AbstractMcpToolProvider(List<Object> toolObjects) {
 		Assert.notNull(toolObjects, "toolObjects cannot be null");
@@ -55,6 +58,12 @@ public abstract class AbstractMcpToolProvider {
 
 	public McpJsonMapper getJsonMapper() {
 		return this.jsonMapper;
+	}
+
+	// Preserve Spring AI's default conversions when no server mapper was supplied.
+	final @Nullable McpJsonMapper toolJsonMapper() {
+		McpJsonMapper mapper = getJsonMapper();
+		return mapper != this.defaultMapper ? mapper : null;
 	}
 
 	// @SuppressWarnings("unchecked")

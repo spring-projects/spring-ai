@@ -7,8 +7,10 @@ package org.springframework.ai.mcp.annotation.method.tool;
 
 import java.lang.reflect.Method;
 
+import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.mcp.annotation.context.McpRequestContextTypes;
 
@@ -29,6 +31,11 @@ public abstract class AbstractSyncMcpToolMethodCallback<T, RC extends McpRequest
 
 	protected AbstractSyncMcpToolMethodCallback(ReturnMode returnMode, Method toolMethod, Object toolObject) {
 		super(returnMode, toolMethod, toolObject);
+	}
+
+	protected AbstractSyncMcpToolMethodCallback(@Nullable McpJsonMapper jsonMapper, ReturnMode returnMode,
+			Method toolMethod, Object toolObject) {
+		super(jsonMapper, returnMode, toolMethod, toolObject);
 	}
 
 	/**

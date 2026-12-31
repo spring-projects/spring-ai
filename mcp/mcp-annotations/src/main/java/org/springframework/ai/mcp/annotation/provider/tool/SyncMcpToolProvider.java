@@ -72,7 +72,8 @@ public class SyncMcpToolProvider extends AbstractMcpToolProvider {
 
 					String toolDescription = toolJavaAnnotation.description();
 
-					String inputSchema = McpJsonSchemaGenerator.generateForMethodInput(mcpToolMethod);
+					String inputSchema = McpJsonSchemaGenerator.generateForMethodInput(mcpToolMethod,
+							this.getJsonMapper());
 
 					var meta = MetaUtils.getMeta(toolJavaAnnotation.metaProvider());
 
@@ -120,8 +121,8 @@ public class SyncMcpToolProvider extends AbstractMcpToolProvider {
 							&& methodReturnType != void.class && !ClassUtils.isPrimitiveOrWrapper(methodReturnType)
 							&& !ClassUtils.isSimpleValueType(methodReturnType)) {
 
-						toolBuilder.outputSchema(this.getJsonMapper(),
-								McpJsonSchemaGenerator.generateFromType(mcpToolMethod.getGenericReturnType()));
+						toolBuilder.outputSchema(this.getJsonMapper(), McpJsonSchemaGenerator
+							.generateOutputSchema(mcpToolMethod.getGenericReturnType(), this.getJsonMapper()));
 					}
 
 					var tool = toolBuilder.build();
@@ -133,7 +134,7 @@ public class SyncMcpToolProvider extends AbstractMcpToolProvider {
 									: ReturnMode.TEXT);
 
 					BiFunction<McpSyncServerExchange, CallToolRequest, CallToolResult> methodCallback = new SyncMcpToolMethodCallback(
-							returnMode, mcpToolMethod, toolObject);
+							this.toolJsonMapper(), returnMode, mcpToolMethod, toolObject);
 
 					var toolSpec = SyncToolSpecification.builder().tool(tool).callHandler(methodCallback).build();
 

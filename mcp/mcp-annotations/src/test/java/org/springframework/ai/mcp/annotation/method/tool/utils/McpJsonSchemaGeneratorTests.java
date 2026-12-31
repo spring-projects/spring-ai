@@ -7,10 +7,23 @@ package org.springframework.ai.mcp.annotation.method.tool.utils;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
+import io.modelcontextprotocol.json.McpJsonDefaults;
+import io.swagger.v3.oas.annotations.media.Schema;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
+import org.springframework.ai.util.JacksonUtils;
 import org.springframework.ai.util.JsonHelper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,6 +35,37 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class McpJsonSchemaGeneratorTests {
 
 	private static final JsonHelper jsonHelper = new JsonHelper();
+
+	@Test
+	void outputSchemaRespectsNullnessAndExplicitPresence() {
+		var mapper = JacksonUtils.getDefaultJsonMapper();
+		JsonNode schema = mapper
+			.readTree(McpJsonSchemaGenerator.generateOutputSchema(Output.class, McpJsonDefaults.getMapper()));
+		assertThat(schema.path("required").valueStream().map(JsonNode::asString)).containsExactlyInAnyOrder("id",
+				"requiredNullable", "items", "tags");
+		for (String name : List.of("endedAt", "requiredNullable", "optional")) {
+			assertThat(schema.at("/properties/" + name + "/type").valueStream().map(JsonNode::asString))
+				.containsExactlyInAnyOrder("string", "null");
+		}
+		assertThat(schema.at("/properties/id/type").asString()).isEqualTo("string");
+		assertThat(schema.at("/properties/items/items/type").isArray()).isTrue();
+		assertThat(schema.at("/properties/tags/items/type").isArray()).isTrue();
+		assertThat(schema.at("/properties/other/items/type").asString()).isEqualTo("string");
+	}
+
+	@Test
+	void outputSchemaValidatesSerializedAccessorsAndOptionalValues() {
+		var mapper = JacksonUtils.getDefaultJsonMapper();
+		for (Object value : List.of(new NullableGetter(), new WithAccessor(""), new OmittedNull("id", null),
+				new OptionalNumbers(OptionalInt.empty(), OptionalLong.empty(), OptionalDouble.empty()),
+				new OptionalNumbers(OptionalInt.of(1), OptionalLong.of(2), OptionalDouble.of(3.5)))) {
+			JsonNode node = mapper
+				.readTree(McpJsonSchemaGenerator.generateOutputSchema(value.getClass(), McpJsonDefaults.getMapper()));
+			var schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(node);
+			JsonNode output = mapper.valueToTree(value);
+			assertThat(schema.validate(output)).as("Validating %s against %s", output, node).isEmpty();
+		}
+	}
 
 	// gh-5888: when a method parameter type transitively contains a recursive type,
 	// victools emits $defs nested inside the parameter sub-schema while $ref values
@@ -138,6 +182,42 @@ class McpJsonSchemaGeneratorTests {
 
 		assertThat(schemaNode.get("type").asString()).isEqualTo("object");
 		assertThat(schemaNode.has("properties")).isTrue();
+	}
+
+	@NullMarked
+	record Output(String id, @Nullable @Schema(description = "When it ended") String endedAt,
+			@JsonProperty(required = true) @Nullable String requiredNullable, Optional<String> optional,
+			List<@Nullable String> items, @Nullable String[] tags, @Nullable List<String> other) {
+	}
+
+	@NullMarked
+	record OptionalNumbers(OptionalInt count, OptionalLong total, OptionalDouble ratio) {
+	}
+
+	@NullMarked
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	record OmittedNull(String id, @Nullable @Schema(description = "When it ended") String endedAt) {
+	}
+
+	@NullMarked
+	record WithAccessor(String status) {
+
+		@Override
+		public @Nullable String status() {
+			return this.status.isEmpty() ? null : this.status;
+		}
+
+	}
+
+	@NullMarked
+	static class NullableGetter {
+
+		private String status = "";
+
+		public @Nullable String getStatus() {
+			return this.status.isEmpty() ? null : this.status;
+		}
+
 	}
 
 	static class TestMethods {

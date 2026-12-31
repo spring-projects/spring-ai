@@ -38,7 +38,7 @@ final class ModernToolDefinitions {
 
 	static Definition define(Method method, McpTool annotation, McpJsonMapper jsonMapper) {
 		String toolName = Utils.hasText(annotation.name()) ? annotation.name() : method.getName();
-		String inputSchema = McpJsonSchemaGenerator.generateForMethodInput(method);
+		String inputSchema = McpJsonSchemaGenerator.generateForMethodInput(method, jsonMapper);
 		var toolBuilder = Tool.builder(toolName, jsonMapper, inputSchema)
 			.description(annotation.description())
 			.meta(MetaUtils.getMeta(annotation.metaProvider()));
@@ -68,7 +68,7 @@ final class ModernToolDefinitions {
 		if (annotation.generateOutputSchema() && outcomeClass != null && !isProtocolResultType(outcomeClass)
 				&& !isVoid(outcomeClass) && !ClassUtils.isPrimitiveOrWrapper(outcomeClass)
 				&& !ClassUtils.isSimpleValueType(outcomeClass)) {
-			toolBuilder.outputSchema(jsonMapper, McpJsonSchemaGenerator.generateFromType(outcomeType));
+			toolBuilder.outputSchema(jsonMapper, McpJsonSchemaGenerator.generateOutputSchema(outcomeType, jsonMapper));
 		}
 		Tool tool = toolBuilder.build();
 		ReturnMode returnMode = tool.outputSchema() != null ? ReturnMode.STRUCTURED

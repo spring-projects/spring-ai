@@ -5,6 +5,15 @@
 
 package org.springframework.ai.util.json.schema;
 
+import java.lang.reflect.AnnotatedArrayType;
+import java.lang.reflect.AnnotatedType;
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -15,10 +24,12 @@ import com.github.victools.jsonschema.generator.Module;
 import com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder;
 import com.github.victools.jsonschema.generator.SchemaGeneratorConfigPart;
 import io.swagger.v3.oas.annotations.media.Schema;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.core.KotlinDetector;
 import org.springframework.core.Nullness;
+import org.springframework.util.ReflectionUtils;
 
 /**
  * Abstract base for JSON Schema Generator Modules in Spring AI.
@@ -33,16 +44,30 @@ import org.springframework.core.Nullness;
  */
 public abstract class AbstractSpringAiSchemaModule implements Module {
 
+	private static final Map<Class<?>, Class<?>> OPTIONAL_NUMBERS = Map.of(OptionalInt.class, Integer.class,
+			OptionalLong.class, Long.class, OptionalDouble.class, Double.class);
+
 	private final boolean requiredByDefault;
+
+	private final boolean allowNullReferences;
 
 	protected AbstractSpringAiSchemaModule(Option... options) {
 		this.requiredByDefault = Stream.of(options)
 			.noneMatch(option -> option == Option.PROPERTY_REQUIRED_FALSE_BY_DEFAULT);
+		this.allowNullReferences = Stream.of(options)
+			.anyMatch(option -> option == Option.ALLOW_NULL_FOR_REFERENCE_PROPERTIES);
 	}
 
 	@Override
 	public void applyToConfigBuilder(SchemaGeneratorConfigBuilder builder) {
 		this.applyToConfigBuilder(builder.forFields());
+		if (this.allowNullReferences) {
+			builder.forFields().withNullableCheck(this::allowsNull).withTargetTypeOverridesResolver(field -> {
+				Class<?> number = OPTIONAL_NUMBERS.get(field.getType().getErasedType());
+				return number != null ? List.of(field.getContext().resolve(number)) : null;
+			});
+			builder.forMethods().withNullableCheck(this::allowsNull);
+		}
 	}
 
 	private void applyToConfigBuilder(SchemaGeneratorConfigPart<FieldScope> configPart) {
@@ -95,22 +120,13 @@ public abstract class AbstractSpringAiSchemaModule implements Module {
 		}
 
 		var schemaAnnotation = member.getAnnotationConsideringFieldAndGetter(Schema.class);
-		if (schemaAnnotation != null) {
+		if (schemaAnnotation != null && (!this.allowNullReferences
+				|| schemaAnnotation.requiredMode() != Schema.RequiredMode.AUTO || schemaAnnotation.required())) {
 			return schemaAnnotation.requiredMode() == Schema.RequiredMode.REQUIRED
 					|| schemaAnnotation.requiredMode() == Schema.RequiredMode.AUTO || schemaAnnotation.required();
 		}
 
-		Nullness nullness;
-		if (member instanceof FieldScope fs) {
-			nullness = Nullness.forField(fs.getRawMember());
-		}
-		else if (member instanceof MethodScope ms) {
-			nullness = Nullness.forMethodReturnType(ms.getRawMember());
-		}
-		else {
-			throw new IllegalStateException("Unsupported member type: " + member);
-		}
-		if (nullness == Nullness.NULLABLE) {
+		if (this.allowNullReferences ? allowsNull(member) : nullness(member) == Nullness.NULLABLE) {
 			return false;
 		}
 		if (KotlinDetector.isKotlinReflectPresent()
@@ -122,6 +138,59 @@ public abstract class AbstractSpringAiSchemaModule implements Module {
 		return this.requiredByDefault;
 	}
 
+	private boolean allowsNull(MemberScope<?, ?> member) {
+		if (member.getType().getErasedType().isPrimitive()) {
+			return false;
+		}
+		if (member.isFakeContainerItemScope()) {
+			// A nullable collection need not contain nullable elements.
+			if (member.getContainerItemAnnotationConsideringFieldAndGetter(Nullable.class) != null) {
+				return true;
+			}
+			AnnotatedType type = member instanceof FieldScope field ? field.getRawMember().getAnnotatedType()
+					: ((MethodScope) member).getRawMember().getAnnotatedReturnType();
+			return type instanceof AnnotatedArrayType array
+					&& array.getAnnotatedGenericComponentType().isAnnotationPresent(Nullable.class);
+		}
+		// Optional.empty() is serialized as null even for a non-null Optional.
+		Class<?> declaredType = member.getDeclaredType().getErasedType();
+		if (declaredType == Optional.class || OPTIONAL_NUMBERS.containsKey(declaredType)) {
+			return true;
+		}
+		Schema schema = member.getAnnotationConsideringFieldAndGetter(Schema.class);
+		return (schema != null && schema.nullable()) || nullness(member) != Nullness.NON_NULL;
+	}
+
+	private Nullness nullness(MemberScope<?, ?> member) {
+		if (member instanceof FieldScope field) {
+			Nullness fieldNullness = Nullness.forField(field.getRawMember());
+			if (this.allowNullReferences) {
+				Method getter = getter(field);
+				if (getter != null) {
+					Nullness result = Nullness.forMethodReturnType(getter);
+					if (result != Nullness.UNSPECIFIED && (fieldNullness != Nullness.NULLABLE
+							|| getter.getAnnotatedReturnType().isAnnotationPresent(NonNull.class))) {
+						return result;
+					}
+				}
+			}
+			return fieldNullness;
+		}
+		if (member instanceof MethodScope method) {
+			return Nullness.forMethodReturnType(method.getRawMember());
+		}
+		throw new IllegalStateException("Unsupported member type: " + member);
+	}
+
+	private static @Nullable Method getter(FieldScope field) {
+		Class<?> owner = field.getRawMember().getDeclaringClass();
+		if (owner.isRecord()) {
+			return ReflectionUtils.findMethod(owner, field.getDeclaredName());
+		}
+		MethodScope getter = field.findGetter();
+		return getter != null ? getter.getRawMember() : null;
+	}
+
 	/**
 	 * Options for customizing the behavior of the module.
 	 */
@@ -131,7 +200,14 @@ public abstract class AbstractSpringAiSchemaModule implements Module {
 		 * Properties are only required if marked as such via one of the supported
 		 * annotations.
 		 */
-		PROPERTY_REQUIRED_FALSE_BY_DEFAULT
+		PROPERTY_REQUIRED_FALSE_BY_DEFAULT,
+
+		/**
+		 * Accept null or omitted reference properties unless their contracts say
+		 * otherwise.
+		 * @since 2.1.2
+		 */
+		ALLOW_NULL_FOR_REFERENCE_PROPERTIES
 
 	}
 

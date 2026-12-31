@@ -8,6 +8,7 @@ package org.springframework.ai.mcp.server.common.autoconfigure.annotations;
 import java.util.List;
 
 import io.modelcontextprotocol.server.McpServerFeatures;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.mcp.annotation.McpComplete;
 import org.springframework.ai.mcp.annotation.McpPrompt;
@@ -18,6 +19,8 @@ import org.springframework.ai.mcp.annotation.spring.SyncMcpAnnotationProviders;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration.ServerMcpAnnotatedBeans;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -74,9 +77,10 @@ public class McpServerSpecificationFactoryAutoConfiguration {
 
 		@Bean
 		public List<McpServerFeatures.SyncToolSpecification> toolSpecs(
-				ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations) {
+				ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations,
+				@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
 			List<Object> beansByAnnotation = beansWithMcpMethodAnnotations.getBeansByAnnotation(McpTool.class);
-			return SyncMcpAnnotationProviders.toolSpecifications(beansByAnnotation);
+			return SyncMcpAnnotationProviders.toolSpecifications(beansByAnnotation, ServerJsonMapper.from(jsonMapper));
 		}
 
 	}
@@ -116,9 +120,11 @@ public class McpServerSpecificationFactoryAutoConfiguration {
 
 		@Bean
 		public List<McpServerFeatures.AsyncToolSpecification> toolSpecs(
-				ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations) {
-			return AsyncMcpAnnotationProviders
-				.toolSpecifications(beansWithMcpMethodAnnotations.getBeansByAnnotation(McpTool.class));
+				ServerMcpAnnotatedBeans beansWithMcpMethodAnnotations,
+				@Qualifier("mcpServerJsonMapper") ObjectProvider<JsonMapper> jsonMapper) {
+			return AsyncMcpAnnotationProviders.toolSpecifications(
+					beansWithMcpMethodAnnotations.getBeansByAnnotation(McpTool.class),
+					ServerJsonMapper.from(jsonMapper));
 		}
 
 	}

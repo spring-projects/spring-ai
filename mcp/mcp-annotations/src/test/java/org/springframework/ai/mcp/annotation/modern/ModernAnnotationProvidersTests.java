@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
@@ -59,6 +61,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 
 import org.springframework.ai.mcp.annotation.McpArg;
 import org.springframework.ai.mcp.annotation.McpClientCapability;
@@ -81,6 +84,7 @@ import org.springframework.ai.mcp.modern.InMemorySyncPromptRepository;
 import org.springframework.ai.mcp.modern.InMemorySyncResourceRepository;
 import org.springframework.ai.mcp.modern.InMemorySyncToolRepository;
 import org.springframework.ai.mcp.modern.SyncResourceRegistration;
+import org.springframework.ai.util.JacksonUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -436,6 +440,34 @@ class ModernAnnotationProvidersTests {
 		assertThat(SyncMcpAnnotationProviders.modernTools(List.of(new FutureMethods()))).isEmpty();
 		assertThat(SyncMcpAnnotationProviders.modernPrompts(List.of(new FutureMethods()))).isEmpty();
 		assertThat(SyncMcpAnnotationProviders.modernResources(List.of(new FutureMethods()))).isEmpty();
+	}
+
+	@Test
+	void outputSchemaAcceptsNullForUnspecifiedReferenceProperties() {
+		McpServer server = server(new NullableOutputTools());
+		var mapper = JacksonUtils.getDefaultJsonMapper();
+		JsonNode schemaNode = mapper.valueToTree(result(send(server, McpSchema.METHOD_TOOLS_LIST, params())))
+			.at("/tools/0/outputSchema");
+		assertThat(schemaNode.at("/properties/count/type").asString()).isEqualTo("integer");
+		var schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(schemaNode);
+		Map<String, Object> response = result(
+				send(server, McpSchema.METHOD_TOOLS_CALL, params("name", "nullable_output")));
+		assertThat(response.get("isError")).isNotEqualTo(true);
+		JsonNode output = mapper.valueToTree(response.get("structuredContent"));
+		assertThat(output.path("endedAt").isNull()).isTrue();
+		assertThat(schema.validate(output)).isEmpty();
+		assertThat(schema.validate(mapper.readTree("""
+				{"id":"id", "endedAt":"2026-01-01", "count":1}
+				"""))).isEmpty();
+		assertThat(schema.validate(mapper.readTree("""
+				{"id":"id", "count":1}
+				"""))).isEmpty();
+		assertThat(schema.validate(mapper.readTree("""
+				{"id":"id", "endedAt":42, "count":1}
+				"""))).isNotEmpty();
+		assertThat(schema.validate(mapper.readTree("""
+				{"id":"id", "count":null}
+				"""))).isNotEmpty();
 	}
 
 	@Test
@@ -1181,6 +1213,19 @@ class ModernAnnotationProvidersTests {
 			return CompletableFuture.completedFuture("value");
 		}
 
+	}
+
+	@SuppressWarnings("unused")
+	static class NullableOutputTools {
+
+		@McpTool(name = "nullable_output", description = "Returns an item", generateOutputSchema = true)
+		Item item() {
+			return new Item("id", null, 1);
+		}
+
+	}
+
+	record Item(String id, String endedAt, int count) {
 	}
 
 	@SuppressWarnings("unused")
