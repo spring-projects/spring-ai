@@ -8,6 +8,7 @@ package org.springframework.ai.util.json.schema;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import com.github.victools.jsonschema.generator.FieldScope;
 import com.github.victools.jsonschema.generator.MemberScope;
 import com.github.victools.jsonschema.generator.MethodScope;
@@ -91,7 +92,18 @@ public abstract class AbstractSpringAiSchemaModule implements Module {
 
 		var propertyAnnotation = member.getAnnotationConsideringFieldAndGetter(JsonProperty.class);
 		if (propertyAnnotation != null) {
-			return propertyAnnotation.required();
+			// @JsonProperty without an explicit required flag only renames the property
+			// and
+			// must fall through to the remaining checks (mirroring the schema annotation
+			// handling below, where AUTO falls through as well). When the flag is set
+			// explicitly, required() is the effective value.
+			OptBoolean required = propertyAnnotation.isRequired();
+			if (propertyAnnotation.required()) {
+				return true;
+			}
+			if (required != OptBoolean.DEFAULT) {
+				return false;
+			}
 		}
 
 		var schemaAnnotation = member.getAnnotationConsideringFieldAndGetter(Schema.class);

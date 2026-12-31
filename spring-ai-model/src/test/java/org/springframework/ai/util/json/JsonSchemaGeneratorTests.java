@@ -205,6 +205,7 @@ class JsonSchemaGeneratorTests {
 				        }
 				    },
 				    "required": [
+				        "username",
 				        "password"
 				    ],
 				    "additionalProperties": false
@@ -604,6 +605,7 @@ class JsonSchemaGeneratorTests {
 				        }
 				    },
 				    "required": [
+				        "email",
 				        "id",
 				        "name"
 				    ],
@@ -615,8 +617,37 @@ class JsonSchemaGeneratorTests {
 	}
 
 	@Test
+	void generateSchemaForTypeWithJsonPropertyWithoutRequired() {
+		String schema = JsonSchemaGenerator.generateForType(RenamedPerson.class);
+
+		assertThat(schema).isEqualToIgnoringWhitespace("""
+				{
+					"$schema": "https://json-schema.org/draft/2020-12/schema",
+					"type": "object",
+					"properties": {
+						"city": {
+							"type": "string"
+						},
+						"first_name": {
+							"type": "string"
+						},
+						"nickname": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"city",
+						"first_name",
+						"nickname"
+					],
+					"additionalProperties": false
+				}
+				""");
+	}
+
+	@Test
 	void generateSchemaForTypeWithNullableAnnotation() {
-		String schema = JsonSchemaGenerator.generateForType(JacksonPerson.class);
+		String schema = JsonSchemaGenerator.generateForType(NullablePerson.class);
 		String expectedJsonSchema = """
 				{
 					"$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -993,7 +1024,7 @@ class JsonSchemaGeneratorTests {
 		}
 
 		public void jacksonMethod(
-				@JsonProperty @JsonPropertyDescription("The username of the customer") String username,
+				@JsonProperty(required = true) @JsonPropertyDescription("The username of the customer") String username,
 				@JsonProperty(required = true) String password) {
 		}
 
@@ -1087,7 +1118,12 @@ class JsonSchemaGeneratorTests {
 	}
 
 	record JacksonPerson(@JsonProperty(required = true) int id, @JsonProperty(required = true) String name,
-			@JsonProperty String email) {
+			@JsonProperty(required = false) String email) {
+
+	}
+
+	record RenamedPerson(@JsonProperty("first_name") String firstName, @JsonProperty("nickname") String nickname,
+			String city) {
 
 	}
 
