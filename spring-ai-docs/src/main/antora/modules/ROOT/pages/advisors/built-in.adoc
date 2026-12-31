@@ -23,7 +23,7 @@ See xref:resilience/guardrails.adoc[Guardrails].
 | `StructuredOutputValidationAdvisor`
 | `spring-ai-client-chat`
 | `LOWEST_PRECEDENCE - 2000`
-| Validates the model output against the expected schema and retries when it does not match.
+| Validates model output against the expected schema, with retries for blocking calls and terminal validation errors for streams.
 See xref:structured-output/validation.adoc[Schema Validation and Self-Correction].
 
 | `ToolCallingAdvisor`
