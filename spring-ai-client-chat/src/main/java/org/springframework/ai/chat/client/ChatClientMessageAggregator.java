@@ -7,11 +7,12 @@ package org.springframework.ai.chat.client;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
+import org.jspecify.annotations.Nullable;
 import reactor.core.publisher.Flux;
 
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.MessageAggregator;
 
 /**
@@ -29,18 +30,18 @@ public class ChatClientMessageAggregator {
 	public Flux<ChatClientResponse> aggregateChatClientResponse(Flux<ChatClientResponse> chatClientResponses,
 			Consumer<ChatClientResponse> aggregationHandler) {
 
-		AtomicReference<Map<String, Object>> context = new AtomicReference<>(new HashMap<>());
-
-		return new MessageAggregator().aggregate(chatClientResponses.mapNotNull(chatClientResponse -> {
-			context.get().putAll(chatClientResponse.context());
-			return chatClientResponse.chatResponse();
-		}), aggregatedChatResponse -> {
-			ChatClientResponse aggregatedChatClientResponse = ChatClientResponse.builder()
-				.chatResponse(aggregatedChatResponse)
-				.context(context.get())
-				.build();
-			aggregationHandler.accept(aggregatedChatClientResponse);
-		}).map(chatResponse -> ChatClientResponse.builder().chatResponse(chatResponse).context(context.get()).build());
+		return Flux.defer(() -> {
+			Map<String, @Nullable Object> context = new HashMap<>();
+			Flux<ChatResponse> responses = chatClientResponses.mapNotNull(response -> {
+				context.putAll(response.context());
+				return response.chatResponse();
+			});
+			return new MessageAggregator()
+				.aggregate(responses,
+						response -> aggregationHandler
+							.accept(ChatClientResponse.builder().chatResponse(response).context(context).build()))
+				.map(response -> ChatClientResponse.builder().chatResponse(response).context(context).build());
+		});
 	}
 
 }
