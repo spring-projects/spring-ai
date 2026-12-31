@@ -7,6 +7,9 @@ package org.springframework.ai.google.genai.schema;
 
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -229,6 +232,71 @@ class JsonSchemaConverterTests {
 			assertThat(result.get("allOf")).isNotNull();
 			assertThat(result.get("allOf").isArray()).isTrue();
 			assertThat(result.get("allOf").size()).isEqualTo(2);
+		}
+
+		@ParameterizedTest
+		@ValueSource(strings = { "allOf", "anyOf", "oneOf" })
+		void shouldConvertSchemasInsideCombiners(String combiner) {
+			String json = """
+					{
+						"%s": [
+							{"type": "object", "properties": {"id": {"type": ["string", "null"]}}},
+							{"type": ["integer", "null"]}
+						]
+					}
+					""".formatted(combiner);
+
+			ObjectNode result = JsonSchemaConverter.convertToOpenApiSchema(JsonSchemaConverter.fromJson(json));
+
+			JsonNode id = result.get(combiner).get(0).get("properties").get("id");
+			assertThat(id.get("type").asString()).isEqualTo("string");
+			assertThat(id.get("nullable").asBoolean()).isTrue();
+			assertThat(result.get(combiner).get(1).get("type").asString()).isEqualTo("integer");
+			assertThat(result.get(combiner).get(1).get("nullable").asBoolean()).isTrue();
+		}
+
+		@Test
+		void shouldKeepNullTypeInsideCombiners() {
+			String json = """
+					{
+						"anyOf": [
+							{"type": "string"},
+							{"type": "null"}
+						]
+					}
+					""";
+
+			ObjectNode result = JsonSchemaConverter.convertToOpenApiSchema(JsonSchemaConverter.fromJson(json));
+
+			assertThat(result.get("anyOf").size()).isEqualTo(2);
+			assertThat(result.get("anyOf").get(0).get("type").asString()).isEqualTo("string");
+			assertThat(result.get("anyOf").get(1).get("type").asString()).isEqualTo("null");
+		}
+
+		@Test
+		void shouldCopySizeLimitsTitleAndPropertyOrdering() {
+			String json = """
+					{
+						"type": "object",
+						"title": "Order",
+						"minProperties": 1,
+						"maxProperties": 2,
+						"propertyOrdering": ["ids", "note"],
+						"properties": {
+							"ids": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "string"}},
+							"note": {"type": "string"}
+						}
+					}
+					""";
+
+			ObjectNode result = JsonSchemaConverter.convertToOpenApiSchema(JsonSchemaConverter.fromJson(json));
+
+			assertThat(result.get("title").asString()).isEqualTo("Order");
+			assertThat(result.get("minProperties").asInt()).isEqualTo(1);
+			assertThat(result.get("maxProperties").asInt()).isEqualTo(2);
+			assertThat(result.get("propertyOrdering").size()).isEqualTo(2);
+			assertThat(result.get("properties").get("ids").get("minItems").asInt()).isEqualTo(1);
+			assertThat(result.get("properties").get("ids").get("maxItems").asInt()).isEqualTo(10);
 		}
 
 		@Test
