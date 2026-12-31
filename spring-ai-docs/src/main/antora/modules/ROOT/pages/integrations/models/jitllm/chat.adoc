@@ -12,7 +12,7 @@ See the https://github.com/beehive-lab/jitllm/tree/main/spring-ai[jitLLM Spring 
 == Prerequisites
 
 * *Java 21 or later.* jitLLM uses the incubating Vector API, so every JVM that runs it needs `--add-modules jdk.incubator.vector`, and on JDK 21 also `--enable-preview`.
-* *Spring Boot 4.2 and Spring AI 2.1.* jitLLM `3.1.1`, the first release with the integration, is built and tested against Spring Boot `4.2.0` and Spring AI `2.1.0`.
+* *Spring Boot 4.2 and Spring AI 2.1.* jitLLM `3.2.0` is built and tested against Spring Boot `4.2.0` and Spring AI `2.1.0`.
 * *A GGUF model* (FP16, Q8_0 or Q4_0) of a family jitLLM supports, such as Llama 3, Mistral, Qwen 2.5 and 3, Phi-3, IBM Granite, Gemma 4 or DeepSeek-R1-Distill.
 * *For the GPU only:* a https://www.tornadovm.org/downloads[TornadoVM SDK] for your JDK line and GPU backend, also available through SDKMAN! (`sdk install tornadovm`).
 
@@ -48,7 +48,7 @@ Maven::
     <dependency>
         <groupId>io.github.beehive-lab</groupId>
         <artifactId>jitllm-spring-ai-spring-boot-starter</artifactId>
-        <version>3.1.1-jdk22plus</version> <!-- 3.1.1-jdk21 on JDK 21 -->
+        <version>3.2.0-jdk22plus</version> <!-- 3.2.0-jdk21 on JDK 21 -->
     </dependency>
 </dependencies>
 ----
@@ -59,7 +59,7 @@ Gradle::
 ----
 dependencies {
     implementation platform('org.springframework.ai:spring-ai-bom:2.1.0')
-    implementation 'io.github.beehive-lab:jitllm-spring-ai-spring-boot-starter:3.1.1-jdk22plus'
+    implementation 'io.github.beehive-lab:jitllm-spring-ai-spring-boot-starter:3.2.0-jdk22plus'
 }
 ----
 ======
@@ -74,7 +74,7 @@ Its CPU path still uses TornadoVM's array types, so an application that runs on 
 <dependency>
     <groupId>io.github.beehive-lab</groupId>
     <artifactId>tornado-api</artifactId>
-    <version>8.2.0-jdk22plus</version> <!-- 8.2.0-jdk21 on JDK 21 -->
+    <version>8.3.0-jdk22plus</version> <!-- 8.3.0-jdk21 on JDK 21 -->
     <scope>runtime</scope>
 </dependency>
 ----
@@ -212,7 +212,7 @@ Maven::
 <dependency>
     <groupId>io.github.beehive-lab</groupId>
     <artifactId>jitllm-spring-ai</artifactId>
-    <version>3.1.1-jdk22plus</version> <!-- 3.1.1-jdk21 on JDK 21 -->
+    <version>3.2.0-jdk22plus</version> <!-- 3.2.0-jdk21 on JDK 21 -->
 </dependency>
 <dependency>
     <groupId>org.springframework.ai</groupId>
@@ -225,7 +225,7 @@ Gradle::
 [source,groovy]
 ----
 dependencies {
-    implementation 'io.github.beehive-lab:jitllm-spring-ai:3.1.1-jdk22plus'
+    implementation 'io.github.beehive-lab:jitllm-spring-ai:3.2.0-jdk22plus'
     implementation 'org.springframework.ai:spring-ai-client-chat'
 }
 ----
