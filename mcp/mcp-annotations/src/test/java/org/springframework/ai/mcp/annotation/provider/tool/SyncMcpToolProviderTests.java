@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
@@ -609,6 +610,32 @@ public class SyncMcpToolProviderTests {
 		assertThat(outputSchemaString).contains("count");
 		assertThat(outputSchemaString).isEqualTo(
 				"{$schema=https://json-schema.org/draft/2020-12/schema, type=array, items={type=object, properties={count={type=integer, format=int32}, message={type=string, description=customResultMessage}}, required=[count]}}");
+	}
+
+	@Test
+	void testToolWithOutputSchemaGeneration_respectsJsonFormatShape() {
+
+		record BalanceResult(@JsonFormat(shape = JsonFormat.Shape.STRING) java.math.BigDecimal total) {
+		}
+
+		class OutputSchemaTool {
+
+			@McpTool(name = "json-format-output-schema-tool", description = "Tool with @JsonFormat output",
+					generateOutputSchema = true)
+			public BalanceResult balance() {
+				return new BalanceResult(java.math.BigDecimal.ONE);
+			}
+
+		}
+
+		SyncMcpToolProvider provider = new SyncMcpToolProvider(List.of(new OutputSchemaTool()));
+
+		List<SyncToolSpecification> toolSpecs = provider.getToolSpecifications();
+
+		assertThat(toolSpecs).hasSize(1);
+		Map<String, Object> outputSchema = toolSpecs.get(0).tool().outputSchema();
+		assertThat(outputSchema).isNotNull();
+		assertThat(outputSchema.toString()).contains("total={type=string}");
 	}
 
 	@Test

@@ -94,6 +94,7 @@ public final class JsonSchemaGenerator {
 			.with(jacksonModule)
 			.with(openApiModule)
 			.with(springAiSchemaModule)
+			.with(new JsonFormatSchemaModule())
 			.with(Option.EXTRA_OPEN_API_FORMAT_VALUES)
 			.with(Option.PLAIN_DEFINITION_KEYS);
 

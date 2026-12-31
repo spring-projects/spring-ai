@@ -6,6 +6,7 @@
 package org.springframework.ai.util.json;
 
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -22,6 +23,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import com.fasterxml.jackson.annotation.JsonClassDescription;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
@@ -764,6 +766,64 @@ class JsonSchemaGeneratorTests {
 	}
 
 	@Test
+	void generateSchemaForTypeWithJsonFormatShapeOnRecord() {
+		String schema = JsonSchemaGenerator.generateForType(BalancePayload.class);
+		String expectedJsonSchema = """
+				{
+					"$schema": "https://json-schema.org/draft/2020-12/schema",
+					"type": "object",
+					"properties": {
+						"active": {
+							"type": "boolean"
+						},
+						"count": {
+							"type": "number",
+							"format": "double"
+						},
+						"quantity": {
+							"type": "integer",
+							"format": "int32"
+						},
+						"total": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"active",
+						"count",
+						"quantity",
+						"total"
+					],
+					"additionalProperties": false
+				}
+				""";
+
+		assertThat(schema).isEqualToIgnoringWhitespace(expectedJsonSchema);
+	}
+
+	@Test
+	void generateSchemaForTypeWithJsonFormatShapeOnBean() {
+		String schema = JsonSchemaGenerator.generateForType(BalanceBean.class);
+		String expectedJsonSchema = """
+				{
+					"$schema": "https://json-schema.org/draft/2020-12/schema",
+					"type": "object",
+					"properties": {
+						"total": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"total"
+					],
+					"additionalProperties": false
+				}
+				""";
+
+		assertThat(schema).isEqualToIgnoringWhitespace(expectedJsonSchema);
+	}
+
+	@Test
 	void generateSchemaForMethodWithRecursiveParameter_defsAppearsBeforeProperties() throws Exception {
 		Method method = TestMethods.class.getDeclaredMethod("searchBooksMethod", SearchRequest.class);
 
@@ -1113,6 +1173,27 @@ class JsonSchemaGeneratorTests {
 	@JsonPropertyOrder({ "accountId", "accountName", "currency", "totals" })
 	record OrderedStatement(@JsonProperty(required = true) String accountId,
 			@JsonProperty(required = true) String accountName, String currency, Map<String, Double> totals) {
+	}
+
+	record BalancePayload(@JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal total,
+			@JsonFormat(shape = JsonFormat.Shape.NUMBER) String count,
+			@JsonFormat(shape = JsonFormat.Shape.NUMBER_INT) String quantity,
+			@JsonFormat(shape = JsonFormat.Shape.BOOLEAN) String active) {
+	}
+
+	static class BalanceBean {
+
+		@JsonFormat(shape = JsonFormat.Shape.STRING)
+		private BigDecimal total;
+
+		public BigDecimal getTotal() {
+			return this.total;
+		}
+
+		public void setTotal(BigDecimal total) {
+			this.total = total;
+		}
+
 	}
 
 	static class Person {
