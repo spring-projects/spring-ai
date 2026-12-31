@@ -5,6 +5,7 @@
 
 package org.springframework.ai.vectorstore.pgvector;
 
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 
@@ -51,9 +52,13 @@ public class PgVectorFilterExpressionConverter extends AbstractFilterExpressionC
 		else if (expression.type() == Filter.ExpressionType.NIN) {
 			handleNotIn(expression, context);
 		}
+		else if (expression.right() instanceof Filter.Value value
+				&& normalizeDateString(value.value()) instanceof Date date) {
+			this.doDateTextComparison(expression, date, this::getOperationSymbol, context);
+		}
 		else {
 			this.convertOperand(expression.left(), context);
-			context.append(getOperationSymbol(expression));
+			context.append(getOperationSymbol(expression.type()));
 			this.convertOperand(expression.right(), context);
 		}
 	}
@@ -71,11 +76,19 @@ public class PgVectorFilterExpressionConverter extends AbstractFilterExpressionC
 		if (!(value instanceof List)) {
 			throw new IllegalArgumentException("Expected a List, but got: " + value.getClass().getSimpleName());
 		}
-		List<Object> values = (List) value;
+		List<Object> values = new ArrayList<>();
+		for (Object item : (List<?>) value) {
+			if (normalizeDateString(item) instanceof Date date) {
+				values.addAll(dateTexts(date));
+			}
+			else {
+				values.add(item);
+			}
+		}
 		for (int i = 0; i < values.size(); i++) {
 			this.convertOperand(expression.left(), context);
 			context.append(" == ");
-			this.doSingleValue(normalizeDateString(values.get(i)), context);
+			this.doSingleValue(values.get(i), context);
 			if (i < values.size() - 1) {
 				context.append(" || ");
 			}
@@ -88,8 +101,8 @@ public class PgVectorFilterExpressionConverter extends AbstractFilterExpressionC
 		context.append(")");
 	}
 
-	private String getOperationSymbol(Expression exp) {
-		return switch (exp.type()) {
+	private String getOperationSymbol(Filter.ExpressionType type) {
+		return switch (type) {
 			case AND -> " && ";
 			case OR -> " || ";
 			case EQ -> " == ";
@@ -98,7 +111,7 @@ public class PgVectorFilterExpressionConverter extends AbstractFilterExpressionC
 			case LTE -> " <= ";
 			case GT -> " > ";
 			case GTE -> " >= ";
-			default -> throw new RuntimeException("Not supported expression type: " + exp.type());
+			default -> throw new RuntimeException("Not supported expression type: " + type);
 		};
 	}
 

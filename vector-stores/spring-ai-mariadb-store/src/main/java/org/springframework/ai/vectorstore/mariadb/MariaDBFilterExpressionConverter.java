@@ -5,7 +5,9 @@
 
 package org.springframework.ai.vectorstore.mariadb;
 
+import java.util.Collections;
 import java.util.Date;
+import java.util.List;
 
 import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.filter.Filter.Expression;
@@ -35,9 +37,36 @@ public class MariaDBFilterExpressionConverter extends AbstractFilterExpressionCo
 	@Override
 	protected void doExpression(Expression expression, StringBuilder context) {
 		Assert.state(expression.right() != null, "expected expression.right to be non null");
+		if (expression.right() instanceof Filter.Value value
+				&& normalizeDateString(value.value()) instanceof Date date) {
+			this.doDateTextComparison(expression, date, this::getOperationSymbol, context);
+			return;
+		}
 		this.convertOperand(expression.left(), context);
-		context.append(getOperationSymbol(expression));
+		context.append(getOperationSymbol(expression.type()));
 		this.convertOperand(expression.right(), context);
+	}
+
+	@Override
+	protected void doValue(Filter.Value filterValue, StringBuilder context) {
+		if (!(filterValue.value() instanceof List<?> list)) {
+			super.doValue(filterValue, context);
+			return;
+		}
+		doStartValueRange(filterValue, context);
+		boolean first = true;
+		for (Object item : list) {
+			List<?> values = (normalizeDateString(item) instanceof Date date) ? dateTexts(date)
+					: Collections.singletonList(item);
+			for (Object value : values) {
+				if (!first) {
+					doAddValueRangeSpitter(filterValue, context);
+				}
+				doSingleValue(value, context);
+				first = false;
+			}
+		}
+		doEndValueRange(filterValue, context);
 	}
 
 	@Override
@@ -117,8 +146,8 @@ public class MariaDBFilterExpressionConverter extends AbstractFilterExpressionCo
 		context.append("'"); // Closing quote
 	}
 
-	private String getOperationSymbol(Expression exp) {
-		return switch (exp.type()) {
+	private String getOperationSymbol(Filter.ExpressionType type) {
+		return switch (type) {
 			case AND -> " AND ";
 			case OR -> " OR ";
 			case EQ -> " = ";
@@ -130,7 +159,7 @@ public class MariaDBFilterExpressionConverter extends AbstractFilterExpressionCo
 			case IN -> " IN ";
 			case NOT, NIN -> " NOT IN ";
 			// you never know what the future might bring
-			default -> throw new RuntimeException("Not supported expression type: " + exp.type());
+			default -> throw new RuntimeException("Not supported expression type: " + type);
 		};
 	}
 
