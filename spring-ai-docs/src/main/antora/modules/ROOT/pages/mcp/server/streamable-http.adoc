@@ -162,6 +162,10 @@ TIP: You can disable the automatic detection and registration of all tool callba
 
 The xref:tools/reference.adoc#tool-context[ToolContext] is supported, allowing contextual information to be passed to tool calls.
 It contains an `McpSyncServerExchange` instance under the `exchange` key, accessible via `McpToolUtils.getMcpExchange(toolContext)`.
+Custom `_meta` entries sent by the MCP client with a tool call are also available in the `ToolContext` under their own keys, for example a tenant or session identifier.
+Protocol-reserved `_meta` keys (such as `progressToken` and the `io.modelcontextprotocol/` namespace) are not copied.
+Treat `_meta` values as untrusted client input.
+Do not use them for security decisions without validating them first.
 See this https://github.com/spring-projects/spring-ai-examples/blob/3fab8483b8deddc241b1e16b8b049616604b7767/model-context-protocol/sampling/mcp-weather-webmvc-server/src/main/java/org/springframework/ai/mcp/sample/server/WeatherService.java#L59-L126[example] demonstrating `exchange.loggingNotification(...)` and `exchange.createMessage(...)`.
 
 === link:https://modelcontextprotocol.io/specification/2025-03-26/server/resources/[Resources]

@@ -76,6 +76,9 @@ class McpModernToolUtilsTests {
 		Map<String, Object> meta = new HashMap<>();
 		meta.put(MetaKeys.PROTOCOL_VERSION, McpSchema.LATEST_PROTOCOL_VERSION);
 		meta.put(MetaKeys.CLIENT_CAPABILITIES, Map.of());
+		meta.put("tenant", "acme");
+		meta.put(MetaKeys.PROGRESS_TOKEN, "tok");
+		meta.put(McpModernToolUtils.TOOL_CONTEXT_MCP_REQUEST_CONTEXT_KEY, "spoofed");
 		McpTransportResponse response = server
 			.handleBlocking(McpTransportContext.EMPTY,
 					new JSONRPCRequest(McpSchema.METHOD_TOOLS_CALL, 1, Map.of("_meta", meta, "name", "probe")))
@@ -87,6 +90,9 @@ class McpModernToolUtilsTests {
 
 		assertThat(McpModernToolUtils.getMcpRequestContext(seen.get())).isInstanceOf(McpRequestContext.class);
 		assertThat(McpToolUtils.getMcpExchange(seen.get())).isEmpty();
+		assertThat(seen.get().getContext()).containsEntry("tenant", "acme")
+			.doesNotContainKeys(MetaKeys.PROTOCOL_VERSION, MetaKeys.CLIENT_CAPABILITIES,
+					MetaKeys.PROGRESS_TOKEN);
 	}
 
 	@Test
