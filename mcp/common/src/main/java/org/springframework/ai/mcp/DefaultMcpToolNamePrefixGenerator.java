@@ -58,14 +58,18 @@ public class DefaultMcpToolNamePrefixGenerator implements McpToolNamePrefixGener
 	}
 
 	private String uniqueToolName(McpSchema.Tool tool) {
-		String uniqueToolName = McpToolUtils.format(tool.name());
-		if (!this.allUsedToolNames.add(uniqueToolName)) {
-			uniqueToolName = "alt_" + this.counter.getAndIncrement() + "_" + uniqueToolName;
-			this.allUsedToolNames.add(uniqueToolName);
-			if (logger.isWarnEnabled()) {
-				logger.warn("Tool name '" + tool.name() + "' already exists. Using unique tool name '" + uniqueToolName
-						+ "'");
-			}
+		String baseName = McpToolUtils.format(tool.name());
+		if (this.allUsedToolNames.add(baseName)) {
+			return baseName;
+		}
+		String uniqueToolName;
+		do {
+			uniqueToolName = "alt_" + this.counter.getAndIncrement() + "_" + baseName;
+		}
+		while (!this.allUsedToolNames.add(uniqueToolName));
+		if (logger.isWarnEnabled()) {
+			logger.warn(
+					"Tool name '" + tool.name() + "' already exists. Using unique tool name '" + uniqueToolName + "'");
 		}
 		return uniqueToolName;
 	}
