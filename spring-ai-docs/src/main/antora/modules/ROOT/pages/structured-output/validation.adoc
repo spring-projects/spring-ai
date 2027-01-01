@@ -74,6 +74,9 @@ Key behaviors:
 
 * Derives a JSON schema from the expected output type, or accepts a pre-supplied schema string.
 * Validates the LLM response against the schema using JSON Schema `DRAFT_2020_12`.
+* Cleans the response before validating it, the same way `BeanOutputConverter` does by default: thinking tags (such as `<think>...</think>`) and a surrounding markdown code block are removed, and whitespace is trimmed.
+JSON that `entity(...)` can parse is therefore not rejected, and the model is not called again for it.
+* Validates only the first generation, as it is the one that `entity(...)` converts.
 * Retries the call when validation fails (default: up to 3 repeats, so at most 4 calls).
 * Augments the prompt with the validation error message on retry attempts to help the model self-correct.
 * Returns a response that is not the model's output as it is, without validation or another attempt: a tool call, and the refusal of a guardrail advisor.
