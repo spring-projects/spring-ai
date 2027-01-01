@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.ai.document.DocumentMetadata;
 import org.springframework.ai.vectorstore.pinecone.PineconeVectorStore;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.DeprecatedConfigurationProperty;
 
 /**
  * Configuration properties for Pinecone Vector Store.
@@ -48,18 +49,42 @@ public class PineconeVectorStoreProperties {
 		this.apiKey = apiKey;
 	}
 
+	/**
+	 * @deprecated this property has no effect, as the Pinecone client is not configured
+	 * with an environment
+	 */
+	@DeprecatedConfigurationProperty(since = "2.1.2",
+			reason = "The Pinecone client is not configured with an environment.")
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public String getEnvironment() {
 		return this.environment;
 	}
 
+	/**
+	 * @deprecated this property has no effect, as the Pinecone client is not configured
+	 * with an environment
+	 */
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public void setEnvironment(String environment) {
 		this.environment = environment;
 	}
 
+	/**
+	 * @deprecated this property has no effect, as the Pinecone client is not configured
+	 * with a project id
+	 */
+	@DeprecatedConfigurationProperty(since = "2.1.2",
+			reason = "The Pinecone client is not configured with a project id.")
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public @Nullable String getProjectId() {
 		return this.projectId;
 	}
 
+	/**
+	 * @deprecated this property has no effect, as the Pinecone client is not configured
+	 * with a project id
+	 */
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public void setProjectId(@Nullable String projectId) {
 		this.projectId = projectId;
 	}
@@ -80,10 +105,22 @@ public class PineconeVectorStoreProperties {
 		this.indexName = indexName;
 	}
 
+	/**
+	 * @deprecated this property has no effect, as the Pinecone client is not configured
+	 * with a server-side timeout
+	 */
+	@DeprecatedConfigurationProperty(since = "2.1.2",
+			reason = "The Pinecone client is not configured with a server-side timeout.")
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public Duration getServerSideTimeout() {
 		return this.serverSideTimeout;
 	}
 
+	/**
+	 * @deprecated this property has no effect, as the Pinecone client is not configured
+	 * with a server-side timeout
+	 */
+	@Deprecated(since = "2.1.2", forRemoval = true)
 	public void setServerSideTimeout(Duration serverSideTimeout) {
 		this.serverSideTimeout = serverSideTimeout;
 	}
