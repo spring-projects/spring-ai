@@ -27,8 +27,81 @@ See xref:integrations/models/openai-compatible/index.adoc[OpenAI-Compatible Endp
 
 == Switching Later
 
-To change provider, replace the starter dependency and the `spring.ai.<provider>.*` properties.
-Code that uses `ChatClient`, `ChatModel` or `EmbeddingModel` does not change, unless it uses provider-specific options.
+You can switch chat providers without changing the `ChatClient` call in the xref:get-started/quickstart.adoc[Quickstart].
+If you set provider-specific options in Java, check whether the new model supports them.
 
-An application can also use several models at once.
-See xref:chatclient/multiple-models.adoc[Working with Multiple Chat Models].
+If you move from OpenAI to xref:integrations/models/openai/azure.adoc[Azure or Microsoft Foundry], keep the OpenAI starter and configure the endpoint, credentials and deployment for your Azure resource.
+Switching to Ollama's native API also requires a change to your build.
+
+=== From OpenAI to Ollama
+
+Start https://ollama.com[Ollama] locally and pull the chat model you want to use.
+The following example uses Llama 3.2.
+
+[source,shell]
+----
+ollama pull llama3.2
+----
+
+For a chat-only application, replace `spring-ai-starter-model-openai` with `spring-ai-starter-model-ollama` in your Maven or Gradle build.
+Keep the `org.springframework.ai` group and the same Spring AI BOM.
+In `application.properties`, replace the OpenAI settings with the address of the Ollama server and the name of the model you pulled.
+
+.Before (OpenAI)
+[source,properties]
+----
+spring.ai.openai.api-key=${OPENAI_API_KEY}
+spring.ai.openai.chat.model=gpt-5.4-mini
+----
+
+.After (local Ollama)
+[source,properties]
+----
+spring.ai.ollama.base-url=http://localhost:11434
+spring.ai.ollama.chat.model=llama3.2
+----
+
+Local xref:integrations/models/ollama/chat.adoc[Ollama] requires no API key.
+You can omit `spring.ai.ollama.base-url` when the server listens at the default address shown above.
+If you set `spring.ai.model.chat=openai`, change it to `spring.ai.model.chat=ollama`.
+You can omit this property when Ollama is the only chat provider.
+
+=== Keep or Migrate Embeddings
+
+If only the chat model changes, you can reuse your existing document embeddings.
+For example, to use Ollama for chat and OpenAI for embeddings, keep both starters and your existing OpenAI embedding settings.
+Use `spring.ai.model.chat` and `spring.ai.model.embedding` to select the provider for each operation.
+
+[source,properties]
+----
+spring.ai.model.chat=ollama
+spring.ai.model.embedding=openai
+spring.ai.ollama.chat.model=llama3.2
+spring.ai.openai.api-key=${OPENAI_API_KEY}
+----
+
+To move embeddings to xref:integrations/models/ollama/embeddings.adoc[Ollama] as well, run `ollama pull nomic-embed-text`.
+Replace the OpenAI embedding settings, including `spring.ai.openai.embedding.model`, with the following properties.
+
+[source,properties]
+----
+spring.ai.model.embedding=ollama
+spring.ai.ollama.embedding.model=nomic-embed-text
+----
+
+Remove the OpenAI starter and API key once no other part of your application uses them.
+
+IMPORTANT: When you change embedding models, re-embed your documents in a new index sized for the new model before directing queries to it.
+Use the same model for documents and queries, even if the old and new models produce vectors of the same length.
+
+=== Verify the Switch
+
+* Restart the application and repeat a request you made before the switch.
+For the Quickstart, run `curl 'http://localhost:8080/ai?message=What+is+spring+ai'` and check that Ollama receives the request.
+* Try prompts that exercise any tool calls or structured output your application depends on.
+Check that your response parser still accepts the output.
+* If you stream responses, verify that the stream completes and the chunks form a complete answer.
+Chunk boundaries and token counts can vary by model.
+* If you changed embedding models, run a familiar query and check that it retrieves the expected documents from the new index.
+
+To use more than one chat model in the same application, see xref:chatclient/multiple-models.adoc[Working with Multiple Chat Models].
