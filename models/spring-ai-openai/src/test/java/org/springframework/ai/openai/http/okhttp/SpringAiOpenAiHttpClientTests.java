@@ -39,6 +39,31 @@ class SpringAiOpenAiHttpClientTests {
 	}
 
 	@Test
+	void followsRedirectsByDefault() {
+		OkHttpClient client = SpringAiOpenAiHttpClient.builder().build().getOkHttpClient();
+
+		assertThat(client.followRedirects()).isTrue();
+	}
+
+	@Test
+	void doesNotFollowRedirectsWhenDisabled() throws Exception {
+		try (MockWebServer server = new MockWebServer()) {
+			server.enqueue(new MockResponse().setResponseCode(307).setHeader("Location", "/elsewhere"));
+			// Only reached if the redirect is wrongly followed
+			server.enqueue(new MockResponse().setResponseCode(200));
+			server.start();
+
+			OkHttpClient client = SpringAiOpenAiHttpClient.builder().followRedirects(false).build().getOkHttpClient();
+			String url = "http://127.0.0.1:" + server.getPort() + "/v1/chat/completions";
+
+			try (Response response = client.newCall(newPost(url)).execute()) {
+				assertThat(response.code()).isEqualTo(307);
+			}
+			assertThat(server.getRequestCount()).isEqualTo(1);
+		}
+	}
+
+	@Test
 	void recoversWhenReusedConnectionWasClosedByServer() throws Exception {
 		try (MockWebServer server = new MockWebServer()) {
 			// First response closes the keep-alive connection, leaving a stale entry in
