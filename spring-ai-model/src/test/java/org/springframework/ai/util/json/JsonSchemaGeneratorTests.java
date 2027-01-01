@@ -11,9 +11,13 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.Month;
 import java.util.ArrayList;
+import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -970,7 +974,91 @@ class JsonSchemaGeneratorTests {
 		}
 	}
 
+	@Test
+	void generateSchemaForTypeWithJdkTypesJacksonWritesAsOneValue() {
+		String schema = JsonSchemaGenerator.generateForType(JdkValues.class);
+		String expectedJsonSchema = """
+				{
+					"$schema": "https://json-schema.org/draft/2020-12/schema",
+				    "type": "object",
+				    "properties": {
+				        "currency": {
+				            "type": "string"
+				        },
+				        "data": {
+				            "type": "string",
+				            "format": "byte"
+				        },
+				        "locale": {
+				            "type": "string"
+				        },
+				        "optionalDouble": {
+				            "type": [ "number", "null" ],
+				            "format": "double"
+				        },
+				        "optionalInt": {
+				            "type": [ "integer", "null" ],
+				            "format": "int32"
+				        },
+				        "optionalLong": {
+				            "type": [ "integer", "null" ],
+				            "format": "int64"
+				        }
+				    },
+				    "required": [ "currency", "data", "locale", "optionalDouble", "optionalInt", "optionalLong" ],
+				    "additionalProperties": false
+				}
+				""";
+
+		assertThat(schema).isEqualToIgnoringWhitespace(expectedJsonSchema);
+	}
+
+	@Test
+	void generateSchemaForMethodWithJdkTypesJacksonWritesAsOneValue() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("jdkValuesMethod", byte[].class, Locale.class,
+				OptionalInt.class);
+
+		String schema = JsonSchemaGenerator.generateForMethodInput(method);
+		JsonNode properties = JacksonUtils.getDefaultJsonMapper().readTree(schema).get("properties");
+
+		assertThat(properties.get("data").toString()).isEqualTo("{\"type\":\"string\"}");
+		assertThat(properties.get("locale").toString()).isEqualTo("{\"type\":\"string\"}");
+		assertThat(properties.get("count").toString()).isEqualTo("{\"type\":[\"integer\",\"null\"]}");
+	}
+
+	@Test
+	void jacksonReadsValuesThatFollowTheGeneratedSchema() {
+		// The shapes the schema asks for are the ones Jackson writes and reads back.
+		var jsonMapper = JacksonUtils.getDefaultJsonMapper();
+		var values = new JdkValues(new byte[] { 1, 2, 3 }, Locale.US, Currency.getInstance("USD"), OptionalInt.of(7),
+				OptionalLong.empty(), OptionalDouble.of(1.5));
+
+		JsonNode json = jsonMapper.readTree(jsonMapper.writeValueAsString(values));
+
+		assertThat(json.get("data").isString()).isTrue();
+		assertThat(json.get("locale").isString()).isTrue();
+		assertThat(json.get("currency").isString()).isTrue();
+		assertThat(json.get("optionalInt").isInt()).isTrue();
+		assertThat(json.get("optionalLong").isNull()).isTrue();
+		assertThat(json.get("optionalDouble").isDouble()).isTrue();
+
+		JdkValues read = jsonMapper.readValue(
+				"""
+						{"data":"AQID","locale":"en-US","currency":"USD","optionalInt":7,"optionalLong":null,"optionalDouble":1.5}
+						""",
+				JdkValues.class);
+		assertThat(read.data()).containsExactly(1, 2, 3);
+		assertThat(read.locale()).isEqualTo(Locale.US);
+		assertThat(read.currency()).isEqualTo(Currency.getInstance("USD"));
+		assertThat(read.optionalInt()).hasValue(7);
+		assertThat(read.optionalLong()).isEmpty();
+		assertThat(read.optionalDouble()).hasValue(1.5);
+	}
+
 	static class TestMethods {
+
+		public void jdkValuesMethod(byte[] data, Locale locale, OptionalInt count) {
+		}
 
 		public void simpleMethod(String name, int age) {
 		}
@@ -1108,6 +1196,10 @@ class JsonSchemaGeneratorTests {
 
 	record WithMapField(String name, Map<String, Integer> scores) {
 
+	}
+
+	record JdkValues(byte[] data, Locale locale, Currency currency, OptionalInt optionalInt, OptionalLong optionalLong,
+			OptionalDouble optionalDouble) {
 	}
 
 	@JsonPropertyOrder({ "accountId", "accountName", "currency", "totals" })

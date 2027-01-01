@@ -43,6 +43,7 @@ public abstract class AbstractSpringAiSchemaModule implements Module {
 	@Override
 	public void applyToConfigBuilder(SchemaGeneratorConfigBuilder builder) {
 		this.applyToConfigBuilder(builder.forFields());
+		builder.forTypesInGeneral().withCustomDefinitionProvider(new JdkScalarTypeDefinitionProvider());
 	}
 
 	private void applyToConfigBuilder(SchemaGeneratorConfigPart<FieldScope> configPart) {
