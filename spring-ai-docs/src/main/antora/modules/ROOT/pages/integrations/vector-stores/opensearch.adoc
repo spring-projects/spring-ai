@@ -246,6 +246,8 @@ public EmbeddingModel embeddingModel() {
 === Custom Mappings
 
 A custom mapping, set with `mappingJson` or `spring.ai.vectorstore.opensearch.mapping-json`, is used only when the store creates the index; it does not change an existing index.
+You can provide either a mapping object containing `properties`, or an index configuration containing `mappings` and optional `settings` such as shard and replica counts.
+If the configuration does not specify `knn`, the store enables it by default.
 A fixed size in the mapping, such as `"dimension": 4`, creates a field that accepts four-dimensional vectors.
 If you also configure `dimensions`, set it to the same value: it controls validation but does not rewrite a fixed size in the mapping.
 To have the store fill in the size, write `"dimension": %s`, which becomes the configured `dimensions`, or the embedding model's size when none is configured.
