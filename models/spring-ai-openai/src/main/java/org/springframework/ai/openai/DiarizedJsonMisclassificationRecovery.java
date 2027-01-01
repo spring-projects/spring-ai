@@ -34,8 +34,7 @@ import org.jspecify.annotations.Nullable;
  * {@code TranscriptionDiarized} and {@code Transcription} tie; the SDK picks
  * {@code Transcription}, storing the clean transcript in {@code text()} and the
  * diarized-specific fields ({@code segments}, {@code task}) in
- * {@link Transcription#_additionalProperties()}. This class reads segments from
- * there.</li>
+ * {@link Transcription#_allProperties()}. This class reads segments from there.</li>
  * </ol>
  * <p>
  * Applied only when
@@ -63,13 +62,13 @@ final class DiarizedJsonMisclassificationRecovery {
 	 * <li>The entire JSON body is in {@code text()} (old SDK ≤ 4.42 fallback): parsed and
 	 * recovered in full.</li>
 	 * <li>Clean text is in {@code text()} but diarized fields are in
-	 * {@link Transcription#_additionalProperties()} (SDK 4.80 tied-validity fallback):
-	 * segments are read from there.</li>
+	 * {@link Transcription#_allProperties()} (SDK 4.80 tied-validity fallback): segments
+	 * are read from there.</li>
 	 * </ul>
 	 * Returns {@code null} when {@code candidate} matches neither shape.
 	 */
 	static @Nullable Recovered tryRecover(Transcription candidate) {
-		String rawText = candidate.text();
+		String rawText = candidate.textOrThrow();
 		if (rawText == null || rawText.isBlank()) {
 			return null;
 		}
@@ -80,7 +79,8 @@ final class DiarizedJsonMisclassificationRecovery {
 		}
 
 		// Shape 2: SDK 4.80 tied-validity — clean text is in text(), but segments and
-		// other diarized fields landed in _additionalProperties() because Transcription
+		// other diarized fields are available through _allProperties() because
+		// Transcription
 		// won the tie-break and it has no segments field.
 		return tryRecoverFromAdditionalProperties(rawText, candidate);
 	}
@@ -108,7 +108,7 @@ final class DiarizedJsonMisclassificationRecovery {
 	}
 
 	private static @Nullable Recovered tryRecoverFromAdditionalProperties(String text, Transcription candidate) {
-		Map<String, JsonValue> additionalProperties = candidate._additionalProperties();
+		Map<String, JsonValue> additionalProperties = candidate._allProperties();
 		// Only recover when "segments" is present as an additional property —
 		// that is the distinguishing marker of a misclassified diarized_json response.
 		JsonValue segmentsValue = additionalProperties.get("segments");

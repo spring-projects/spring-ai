@@ -128,42 +128,42 @@ final class ResponsesStreamAssembler {
 			// Captured here and put on every chunk: the aggregator groups by it, and a
 			// consumer that cancels mid-stream should still be able to learn the id of
 			// the response OpenAI produced.
-			this.responseId = event.created().orElseThrow().response().id();
+			this.responseId = event.created().orElseThrow().responseOrThrow().idOrThrow();
 			return List.of();
 		}
 		if (event.isOutputTextDelta()) {
 			var delta = event.outputTextDelta().orElseThrow();
-			int index = index(delta.outputIndex());
+			int index = index(delta.outputIndexOrThrow());
 			this.streamedText.add(index);
-			return List.of(chunk(StreamingParts.partial(TextPart.of(delta.delta()), index)));
+			return List.of(chunk(StreamingParts.partial(TextPart.of(delta.deltaOrThrow()), index)));
 		}
 		if (event.isReasoningTextDelta()) {
 			var delta = event.reasoningTextDelta().orElseThrow();
-			int index = index(delta.outputIndex());
+			int index = index(delta.outputIndexOrThrow());
 			this.streamedReasoningText.add(index);
-			return List
-				.of(chunk(StreamingParts.partial(new ReasoningPart(delta.delta(), null, null, Map.of()), index)));
+			return List.of(chunk(
+					StreamingParts.partial(new ReasoningPart(delta.deltaOrThrow(), null, null, Map.of()), index)));
 		}
 		if (event.isReasoningSummaryTextDelta()) {
 			var delta = event.reasoningSummaryTextDelta().orElseThrow();
-			if (delta.delta().isEmpty()) {
+			if (delta.deltaOrThrow().isEmpty()) {
 				// Nothing to show, and it must not count as the start of an entry or an
 				// item: the non-streaming path skips empty entries, so a separator here
 				// would put a paragraph break in the streamed summary that the
 				// non-streamed one does not have.
 				return List.of();
 			}
-			int index = index(delta.outputIndex());
+			int index = index(delta.outputIndexOrThrow());
 			this.streamedReasoningSummary.add(index);
-			int summaryIndex = Math.toIntExact(delta.summaryIndex());
+			int summaryIndex = Math.toIntExact(delta.summaryIndexOrThrow());
 			// When the summary moves on to its next entry
 			// (same output_index, new summary_index), put a blank line before it so
 			// each entry is its own paragraph. The blank line goes into this delta's
 			// text, so an app that prints deltas as they arrive shows the same text as
 			// the combined summary at the end.
 			boolean newEntry = this.reasoningIndex == index && this.reasoningSummaryIndex != summaryIndex;
-			String text = newEntry ? ResponsesItemMapper.REASONING_SUMMARY_ENTRY_SEPARATOR + delta.delta()
-					: delta.delta();
+			String text = newEntry ? ResponsesItemMapper.REASONING_SUMMARY_ENTRY_SEPARATOR + delta.deltaOrThrow()
+					: delta.deltaOrThrow();
 			this.reasoningSummaryIndex = summaryIndex;
 			appendReasoning(index, text);
 			MessagePart part = StreamingParts.partial(new ReasoningPart(null, text, null, Map.of()), index);
@@ -174,10 +174,10 @@ final class ResponsesStreamAssembler {
 		}
 		if (event.isOutputItemAdded()) {
 			var added = event.outputItemAdded().orElseThrow();
-			if (added.item().isFunctionCall()) {
-				ResponseFunctionToolCall call = added.item().asFunctionCall();
-				int index = index(added.outputIndex());
-				ToolCall toolCall = new ToolCall(call.callId(), "function", call.name(), "");
+			if (added.itemOrThrow().isFunctionCall()) {
+				ResponseFunctionToolCall call = added.itemOrThrow().asFunctionCall();
+				int index = index(added.outputIndexOrThrow());
+				ToolCall toolCall = new ToolCall(call.callIdOrThrow(), "function", call.nameOrThrow(), "");
 				this.streamingFunctionCalls.put(index, toolCall);
 				return List.of(chunk(StreamingParts.partial(ToolCallPart.of(toolCall), index)));
 			}
@@ -185,16 +185,17 @@ final class ResponsesStreamAssembler {
 		}
 		if (event.isFunctionCallArgumentsDelta()) {
 			var delta = event.functionCallArgumentsDelta().orElseThrow();
-			int index = index(delta.outputIndex());
+			int index = index(delta.outputIndexOrThrow());
 			ToolCall toolCall = this.streamingFunctionCalls.get(index);
 			if (toolCall == null) {
 				return List.of();
 			}
-			ToolCall argumentsDelta = new ToolCall(toolCall.id(), toolCall.type(), toolCall.name(), delta.delta());
+			ToolCall argumentsDelta = new ToolCall(toolCall.id(), toolCall.type(), toolCall.name(),
+					delta.deltaOrThrow());
 			return List.of(chunk(StreamingParts.partial(ToolCallPart.of(argumentsDelta), index)));
 		}
 		if (event.isRefusalDelta()) {
-			this.refusal.append(event.refusalDelta().orElseThrow().delta());
+			this.refusal.append(event.refusalDelta().orElseThrow().deltaOrThrow());
 			// No refusal part type, so the running total on the generation metadata is
 			// the
 			// only channel. The aggregator keeps the last generation metadata it is
@@ -208,22 +209,22 @@ final class ResponsesStreamAssembler {
 		}
 		if (event.isOutputItemDone()) {
 			var done = event.outputItemDone().orElseThrow();
-			this.outputItems.add(done.item());
-			this.streamingFunctionCalls.remove(index(done.outputIndex()));
-			return List.of(chunk(indexedPart(done.item(), index(done.outputIndex()))));
+			this.outputItems.add(done.itemOrThrow());
+			this.streamingFunctionCalls.remove(index(done.outputIndexOrThrow()));
+			return List.of(chunk(indexedPart(done.itemOrThrow(), index(done.outputIndexOrThrow()))));
 		}
 		if (event.isCompleted()) {
-			return List.of(terminalChunk(event.completed().orElseThrow().response()));
+			return List.of(terminalChunk(event.completed().orElseThrow().responseOrThrow()));
 		}
 		if (event.isIncomplete()) {
-			return List.of(terminalChunk(event.incomplete().orElseThrow().response()));
+			return List.of(terminalChunk(event.incomplete().orElseThrow().responseOrThrow()));
 		}
 		if (event.isFailed()) {
-			throw ResponsesItemMapper.failure(event.failed().orElseThrow().response());
+			throw ResponsesItemMapper.failure(event.failed().orElseThrow().responseOrThrow());
 		}
 		if (event.isError()) {
 			var error = event.error().orElseThrow();
-			throw new OpenAiResponsesException(error.code().orElse(null), error.message());
+			throw new OpenAiResponsesException(error.code().orElse(null), error.messageOrThrow());
 		}
 		// Everything else - lifecycle and hosted-tool progress events - is already
 		// reflected by the item and terminal events, so there is nothing to emit.
@@ -276,7 +277,7 @@ final class ResponsesStreamAssembler {
 	 */
 	private ChatResponse terminalChunk(Response response) {
 		boolean noItemEvents = this.outputItems.isEmpty();
-		List<ResponseOutputItem> items = noItemEvents ? response.output() : this.outputItems;
+		List<ResponseOutputItem> items = noItemEvents ? response.outputOrThrow() : this.outputItems;
 
 		// What arrived over the stream is the complete value for these two: the terminal
 		// response object does not always repeat them, and deriving an empty value from
