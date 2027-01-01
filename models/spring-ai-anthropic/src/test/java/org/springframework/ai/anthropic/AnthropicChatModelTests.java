@@ -285,6 +285,39 @@ class AnthropicChatModelTests {
 	}
 
 	@Test
+	void responseWithEmptyContentKeepsStopReasonAndUsage() {
+		Message mockResponse = createMockMessage(List.of(), StopReason.REFUSAL, 412L, 0L);
+		given(this.messageService.create(any(MessageCreateParams.class))).willReturn(mockResponse);
+
+		ChatResponse response = this.chatModel.call(new Prompt("Hello"));
+
+		assertThat(response.getResult()).isNotNull();
+		assertThat(response.getResult().getOutput().getText()).isEmpty();
+		assertThat(response.getResult().getMetadata().getFinishReason()).isEqualTo("refusal");
+		assertThat(response.getResult().getMetadata().getFinishReasonCategory())
+			.isEqualTo(FinishReasonCategory.FILTERED);
+		assertThat(response.getMetadata().getId()).isEqualTo("msg_123");
+		assertThat(response.getMetadata().getModel()).isEqualTo(Model.CLAUDE_SONNET_4_6.asString());
+		assertThat(response.getMetadata().getUsage().getPromptTokens()).isEqualTo(412);
+		assertThat(response.getMetadata().getUsage().getCompletionTokens()).isEqualTo(0);
+	}
+
+	@Test
+	void responseWithEmptyContentKeepsCachedTokenUsage() {
+		Message mockResponse = createMockMessage(List.of(), StopReason.END_TURN, 412L, 0L);
+		given(mockResponse.usage().cacheReadInputTokens()).willReturn(Optional.of(120L));
+		given(mockResponse.usage().cacheCreationInputTokens()).willReturn(Optional.of(80L));
+		given(this.messageService.create(any(MessageCreateParams.class))).willReturn(mockResponse);
+
+		ChatResponse response = this.chatModel.call(new Prompt("Hello"));
+
+		assertThat(response.getResult()).isNotNull();
+		assertThat(response.getMetadata().getUsage().getPromptTokens()).isEqualTo(412 + 120 + 80);
+		assertThat(response.getMetadata().getUsage().getCacheReadInputTokens()).isEqualTo(120L);
+		assertThat(response.getMetadata().getUsage().getCacheWriteInputTokens()).isEqualTo(80L);
+	}
+
+	@Test
 	void inputUsageIncludesCachedTokens() {
 		Message mockResponse = createMockMessage("Test", StopReason.END_TURN);
 		given(mockResponse.usage().inputTokens()).willReturn(50L);
