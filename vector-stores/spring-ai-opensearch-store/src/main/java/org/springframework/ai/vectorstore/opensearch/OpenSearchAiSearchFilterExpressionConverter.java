@@ -43,8 +43,22 @@ public class OpenSearchAiSearchFilterExpressionConverter extends AbstractFilterE
 		else {
 			this.convertOperand(expression.left(), context);
 			context.append(getOperationSymbol(expression));
-			this.convertOperand(expression.right(), context);
+			if (isRange(expression.type()) && expression.right() instanceof Filter.Value value
+					&& normalizeDateString(value.value()) instanceof String text) {
+				// A quoted bound is not part of the range syntax (field:>=value)
+				emitLuceneString(text, context);
+			}
+			else {
+				this.convertOperand(expression.right(), context);
+			}
 		}
+	}
+
+	private static boolean isRange(Filter.ExpressionType type) {
+		return switch (type) {
+			case GT, GTE, LT, LTE -> true;
+			default -> false;
+		};
 	}
 
 	@Override
@@ -108,7 +122,15 @@ public class OpenSearchAiSearchFilterExpressionConverter extends AbstractFilterE
 			context.append(this.dateFormat.format(date.toInstant()));
 		}
 		else if (value instanceof String text) {
+			if (text.isEmpty()) {
+				// Emit no value, so that the query is rejected. A quoted empty string
+				// has no terms on an analyzed field, so a compound query would drop the
+				// clause and match more documents.
+				return;
+			}
+			context.append("\"");
 			emitLuceneString(text, context);
+			context.append("\"");
 		}
 		else {
 			context.append(value);
