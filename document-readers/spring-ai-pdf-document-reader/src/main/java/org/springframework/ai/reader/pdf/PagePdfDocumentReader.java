@@ -173,7 +173,8 @@ public class PagePdfDocumentReader implements DocumentReader {
 		var pageText = pdfTextStripper.getTextForRegion(PDF_PAGE_REGION);
 
 		if (StringUtils.hasText(pageText)) {
-			pageText = this.config.pageExtractedTextFormatter.format(pageText, pageNumber);
+			// The formatter expects a zero-based page index.
+			pageText = this.config.pageExtractedTextFormatter.format(pageText, pageNumber - 1);
 			pageTextGroupList.add(pageText);
 		}
 		pdfTextStripper.removeRegion(PDF_PAGE_REGION);
