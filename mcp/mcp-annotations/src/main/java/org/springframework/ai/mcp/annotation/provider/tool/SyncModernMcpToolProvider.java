@@ -17,6 +17,7 @@ import org.apache.commons.logging.LogFactory;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.common.ModernMethodSupport;
 import org.springframework.ai.mcp.annotation.method.tool.SyncModernMcpToolMethodCallback;
+import org.springframework.core.KotlinDetector;
 
 /**
  * Creates {@link McpSyncTool}s for a 2026-07-28 ("modern") MCP server from methods
@@ -40,6 +41,7 @@ public class SyncModernMcpToolProvider extends AbstractMcpToolProvider {
 		List<McpSyncTool> tools = this.toolObjects.stream()
 			.map(toolObject -> Stream.of(this.doGetClassMethods(toolObject))
 				.filter(method -> method.isAnnotationPresent(McpTool.class))
+				.filter(method -> !KotlinDetector.isSuspendingFunction(method))
 				.filter(ModernMethodSupport.filterAsyncReturnTypeMethods())
 				// Doesn't support streamable http (stateful) arguments
 				.filter(ModernMethodSupport.filterLegacyContextMethods())

@@ -7,6 +7,7 @@ package org.springframework.ai.mcp.annotation.method.tool;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
 import java.lang.reflect.Type;
 import java.lang.reflect.UndeclaredThrowableException;
 import java.util.Map;
@@ -25,6 +26,7 @@ import org.springframework.ai.mcp.annotation.context.McpAsyncRequestContext;
 import org.springframework.ai.mcp.annotation.context.McpRequestContextTypes;
 import org.springframework.ai.mcp.annotation.context.McpSyncRequestContext;
 import org.springframework.ai.util.JsonHelper;
+import org.springframework.core.KotlinDetector;
 
 /**
  * Abstract base class for creating Function callbacks around tool methods.
@@ -92,7 +94,13 @@ public abstract class AbstractMcpToolMethodCallback<T, RC extends McpRequestCont
 	protected Object[] buildMethodArguments(T exchangeOrContext, Map<String, Object> toolInputArguments,
 			CallToolRequest request) {
 
-		return Stream.of(this.toolMethod.getParameters()).map(parameter -> {
+		Parameter[] parameters = this.toolMethod.getParameters();
+		boolean suspending = KotlinDetector.isSuspendingFunction(this.toolMethod);
+		return Stream.of(parameters).map(parameter -> {
+			if (suspending && parameter == parameters[parameters.length - 1]) {
+				// The coroutine supplies the continuation, not the caller.
+				return null;
+			}
 
 			if (McpSyncRequestContext.class.isAssignableFrom(parameter.getType())
 					|| McpAsyncRequestContext.class.isAssignableFrom(parameter.getType())) {

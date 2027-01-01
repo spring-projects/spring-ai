@@ -28,6 +28,7 @@ import org.springframework.ai.mcp.annotation.common.MetaUtils;
 import org.springframework.ai.mcp.annotation.method.tool.ReturnMode;
 import org.springframework.ai.mcp.annotation.method.tool.SyncMcpToolMethodCallback;
 import org.springframework.ai.mcp.annotation.method.tool.utils.McpJsonSchemaGenerator;
+import org.springframework.core.KotlinDetector;
 import org.springframework.util.ClassUtils;
 
 /**
@@ -59,6 +60,7 @@ public class SyncMcpToolProvider extends AbstractMcpToolProvider {
 		List<SyncToolSpecification> toolSpecs = this.toolObjects.stream()
 			.map(toolObject -> Stream.of(this.doGetClassMethods(toolObject))
 				.filter(method -> method.isAnnotationPresent(McpTool.class))
+				.filter(method -> !KotlinDetector.isSuspendingFunction(method))
 				.filter(McpPredicates.filterReactiveReturnTypeMethod())
 				.sorted(Comparator.comparing(Method::getName))
 				.map(mcpToolMethod -> {

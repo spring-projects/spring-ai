@@ -16,6 +16,8 @@ import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import org.springframework.core.KotlinDetector;
+import org.springframework.core.MethodParameter;
 import org.springframework.util.ConcurrentReferenceHashMap;
 
 public final class ReactiveUtils {
@@ -32,6 +34,9 @@ public final class ReactiveUtils {
 	 * Flux<Void>, Publisher<Void>)
 	 */
 	public static boolean isReactiveReturnTypeOfVoid(Method method) {
+		if (KotlinDetector.isSuspendingFunction(method)) {
+			return new MethodParameter(method, -1).getParameterType() == void.class;
+		}
 		Type returnType = method.getGenericReturnType();
 		if (isReactiveOfVoidCache.containsKey(returnType)) {
 			return isReactiveOfVoidCache.get(returnType);
@@ -73,6 +78,9 @@ public final class ReactiveUtils {
 	 * Mono<CallToolResult>, Flux<CallToolResult>, Publisher<CallToolResult>)
 	 */
 	public static boolean isReactiveReturnTypeOfCallToolResult(Method method) {
+		if (KotlinDetector.isSuspendingFunction(method)) {
+			return CallToolResult.class.isAssignableFrom(new MethodParameter(method, -1).getParameterType());
+		}
 
 		Type returnType = method.getGenericReturnType();
 
@@ -111,6 +119,9 @@ public final class ReactiveUtils {
 	}
 
 	public static Optional<Type> getReactiveReturnTypeArgument(Method method) {
+		if (KotlinDetector.isSuspendingFunction(method)) {
+			return Optional.of(new MethodParameter(method, -1).getGenericParameterType());
+		}
 
 		Type returnType = method.getGenericReturnType();
 
