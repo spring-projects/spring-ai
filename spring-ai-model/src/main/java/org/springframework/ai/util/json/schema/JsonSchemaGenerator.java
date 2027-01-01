@@ -50,7 +50,8 @@ import org.springframework.util.StringUtils;
  * <p>
  * <ul>
  * <li>{@code @ToolParam(required = ..., description = ...)}</li>
- * <li>{@code @JsonProperty(required = ...)}</li>
+ * <li>{@code @JsonProperty(isRequired = ...)} or
+ * {@code @JsonProperty(required = ...)}</li>
  * <li>{@code @JsonClassDescription(...)}</li>
  * <li>{@code @JsonPropertyDescription(...)}</li>
  * <li>{@code @Schema(required = ..., description = ...)}</li>
@@ -209,7 +210,8 @@ public final class JsonSchemaGenerator {
 	 * <p>
 	 * <ul>
 	 * <li>{@code @ToolParam(required = ...)}</li>
-	 * <li>{@code @JsonProperty(required = ...)}</li>
+	 * <li>{@code @JsonProperty(isRequired = ...)} or
+	 * {@code @JsonProperty(required = ...)}</li>
 	 * <li>{@code @Schema(required = ...)}</li>
 	 * <li>{@code @Nullable}</li>
 	 * </ul>
@@ -228,7 +230,11 @@ public final class JsonSchemaGenerator {
 
 		var propertyAnnotation = parameter.getAnnotation(JsonProperty.class);
 		if (propertyAnnotation != null) {
-			return propertyAnnotation.required();
+			return switch (propertyAnnotation.isRequired()) {
+				case TRUE -> true;
+				case FALSE -> false;
+				case DEFAULT -> propertyAnnotation.required();
+			};
 		}
 
 		var schemaAnnotation = parameter.getAnnotation(Schema.class);

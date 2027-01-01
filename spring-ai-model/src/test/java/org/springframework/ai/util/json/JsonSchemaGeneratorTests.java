@@ -25,6 +25,7 @@ import com.fasterxml.jackson.annotation.JsonClassDescription;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -615,6 +616,25 @@ class JsonSchemaGeneratorTests {
 	}
 
 	@Test
+	void generateSchemaForTypeWithJacksonIsRequired() {
+		String schema = JsonSchemaGenerator.generateForType(JacksonIsRequiredPerson.class);
+
+		JsonNode required = JacksonUtils.getDefaultJsonMapper().readTree(schema).get("required");
+		assertThat(required.valueStream().map(JsonNode::asString)).containsExactlyInAnyOrder("id", "name");
+	}
+
+	@Test
+	void generateSchemaForMethodWithJacksonIsRequired() throws Exception {
+		Method method = TestMethods.class.getDeclaredMethod("jacksonIsRequiredMethod", String.class, String.class,
+				String.class);
+
+		String schema = JsonSchemaGenerator.generateForMethodInput(method);
+
+		JsonNode required = JacksonUtils.getDefaultJsonMapper().readTree(schema).get("required");
+		assertThat(required.valueStream().map(JsonNode::asString)).containsExactly("username");
+	}
+
+	@Test
 	void generateSchemaForTypeWithNullableAnnotation() {
 		String schema = JsonSchemaGenerator.generateForType(JacksonPerson.class);
 		String expectedJsonSchema = """
@@ -997,6 +1017,10 @@ class JsonSchemaGeneratorTests {
 				@JsonProperty(required = true) String password) {
 		}
 
+		public void jacksonIsRequiredMethod(@JsonProperty(isRequired = OptBoolean.TRUE) String username,
+				@JsonProperty(isRequired = OptBoolean.FALSE) String nickname, @JsonProperty String email) {
+		}
+
 		public void nullableMethod(@Nullable String username, String password) {
 		}
 
@@ -1088,6 +1112,12 @@ class JsonSchemaGeneratorTests {
 
 	record JacksonPerson(@JsonProperty(required = true) int id, @JsonProperty(required = true) String name,
 			@JsonProperty String email) {
+
+	}
+
+	record JacksonIsRequiredPerson(@JsonProperty(isRequired = OptBoolean.TRUE) int id,
+			@JsonProperty(isRequired = OptBoolean.TRUE) String name,
+			@JsonProperty(isRequired = OptBoolean.FALSE) String nickname, @JsonProperty String email) {
 
 	}
 

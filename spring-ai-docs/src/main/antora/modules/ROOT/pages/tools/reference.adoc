@@ -109,7 +109,7 @@ By default every parameter is required.
 Make a parameter optional via (in order of precedence):
 
 * `@ToolParam(required = false)` — Spring AI
-* `@JsonProperty(required = false)` — Jackson; note that a `@JsonProperty` without `required` also makes the parameter optional, because Jackson's default is `false`
+* `@JsonProperty(required = false)` or `@JsonProperty(isRequired = OptBoolean.FALSE)` — Jackson; note that a `@JsonProperty` without `required` or `isRequired` also makes the parameter optional, because Jackson's default is `false`
 * `@Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED)` — Swagger; the default mode, `AUTO`, counts as required
 * `@Nullable` — Spring Framework / JSpecify
 
