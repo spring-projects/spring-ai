@@ -35,8 +35,8 @@ import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
  * <p>
  * <b>Type handling:</b> Numbers are promoted to {@code double} so that mixed
  * {@code Integer}/{@code Long}/{@code Double} metadata values compare correctly.
- * {@link Date} filter values are normalised to their ISO-8601 UTC string representation
- * (matching the format used to store dates in metadata).
+ * {@link Date} filter values are compared directly with date metadata and formatted as
+ * ISO-8601 UTC strings when compared with string metadata.
  *
  * <p>
  * <b>Missing-key semantics:</b> A metadata key that is absent is treated as {@code null}.
@@ -95,12 +95,12 @@ final class SimpleVectorStoreFilterExpressionEvaluator {
 			case IN -> {
 				Object metaVal = metadataValue(left(expression), metadata);
 				List<?> list = asList(filterValue(right(expression)), expression);
-				yield list.stream().anyMatch(item -> compare(metaVal, normalizeFilterValue(item)) == 0);
+				yield list.stream().anyMatch(item -> compare(metaVal, item) == 0);
 			}
 			case NIN -> {
 				Object metaVal = metadataValue(left(expression), metadata);
 				List<?> list = asList(filterValue(right(expression)), expression);
-				yield list.stream().noneMatch(item -> compare(metaVal, normalizeFilterValue(item)) == 0);
+				yield list.stream().noneMatch(item -> compare(metaVal, item) == 0);
 			}
 			// Unary operators: only the left operand (the key) is used.
 			// A non-null right operand is silently ignored here.
@@ -145,19 +145,13 @@ final class SimpleVectorStoreFilterExpressionEvaluator {
 	}
 
 	/**
-	 * Extracts the constant value from a {@link Filter.Value} operand. {@link Date}
-	 * instances are formatted to their ISO-8601 UTC string so they can be compared
-	 * directly with metadata strings stored in the same format.
+	 * Extracts the constant value from a {@link Filter.Value} operand.
 	 */
 	private Object filterValue(Filter.Operand operand) {
 		if (operand instanceof Filter.Value filterValue) {
-			return normalizeFilterValue(filterValue.value());
+			return filterValue.value();
 		}
 		throw new IllegalArgumentException("Expected a Value operand but got: " + operand.getClass().getName());
-	}
-
-	private Object normalizeFilterValue(Object value) {
-		return (value instanceof Date date) ? DATE_FORMATTER.format(date.toInstant()) : value;
 	}
 
 	/**
@@ -185,6 +179,9 @@ final class SimpleVectorStoreFilterExpressionEvaluator {
 		}
 		if (metaVal instanceof Number n1 && filterVal instanceof Number n2) {
 			return Double.compare(n1.doubleValue(), n2.doubleValue());
+		}
+		if (metaVal instanceof String text && filterVal instanceof Date date) {
+			return text.compareTo(DATE_FORMATTER.format(date.toInstant()));
 		}
 		if (Objects.equals(metaVal, filterVal)) {
 			return 0;
