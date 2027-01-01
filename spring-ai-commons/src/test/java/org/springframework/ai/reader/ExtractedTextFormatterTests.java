@@ -10,6 +10,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -74,6 +75,28 @@ class ExtractedTextFormatterTests {
 
 		assertThat(trimmed).isEqualTo("a\n\nb");
 		assertThat(aligned).isEqualTo("a\nb");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "\n", "\r\n" })
+	void topLineDeletionCountsLeadingEmptyLine(String separator) {
+		var formatter = ExtractedTextFormatter.builder()
+			.overrideLineSeparator(separator)
+			.withNumberOfTopTextLinesToDelete(1)
+			.build();
+		String body = "Title" + separator + "Body";
+
+		assertThat(formatter.format(separator + body)).isEqualTo(body);
+		assertThat(formatter.format("Header" + separator + body)).isEqualTo(separator + body);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "\n", "\r\n" })
+	void topLineDeletionCountsHeaderAfterLeadingEmptyLine(String separator) {
+		String page = separator + "Header" + separator + "Title" + separator + "Body";
+
+		assertThat(ExtractedTextFormatter.deleteTopTextLines(page, 2, separator))
+			.isEqualTo(separator + "Title" + separator + "Body");
 	}
 
 	static Stream<Integer> largeBlankRunSizes() {
