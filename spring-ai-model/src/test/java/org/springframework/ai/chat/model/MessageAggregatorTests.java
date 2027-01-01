@@ -142,6 +142,22 @@ class MessageAggregatorTests {
 	}
 
 	@Test
+	void unindexedToolCallKeepsPayloadAndAttributesAlongsideLegacyMetadataCalls() {
+		ToolCallPart part = new ToolCallPart(new ToolCall("call_1", "function", "getWeather", "{}"),
+				new OpaquePayload("google", "thought_signature", "c2ln"), Map.of("key", "value"));
+		ToolCall legacy = new ToolCall("call_2", "function", "getTime", "{}");
+		ChatResponse chunk = ChatResponse.builder()
+			.generations(List.of(new Generation(AssistantMessage.builder().part(part).build())))
+			.metadata("toolCalls", List.of(legacy))
+			.build();
+
+		AssistantMessage output = aggregate(Flux.just(chunk));
+
+		assertThat(output.getParts()).containsExactly(TextPart.of(""), part, ToolCallPart.of(legacy));
+		assertThat(output.getToolCalls()).containsExactly(part.toolCall(), legacy);
+	}
+
+	@Test
 	void unindexedToolCallDeltasAreSkipped() {
 		ToolCallPart delta = new ToolCallPart(new ToolCall("call_1", "function", "getWeather", "{}"), null,
 				Map.of(StreamingParts.PARTIAL_ATTRIBUTE, "true"));

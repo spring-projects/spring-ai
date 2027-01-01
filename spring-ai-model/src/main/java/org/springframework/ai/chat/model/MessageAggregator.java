@@ -69,7 +69,7 @@ public class MessageAggregator {
 		AtomicReference<StringBuilder> thoughtsRef = new AtomicReference<>(new StringBuilder());
 		AtomicReference<StringBuilder> outputWithoutThoughtsRef = new AtomicReference<>(new StringBuilder());
 		AtomicReference<Map<String, Object>> messageMetadataMapRef = new AtomicReference<>();
-		AtomicReference<List<ToolCall>> toolCallsRef = new AtomicReference<>(new ArrayList<>());
+		AtomicReference<List<ToolCallPart>> toolCallPartsRef = new AtomicReference<>(new ArrayList<>());
 		// Unindexed parts other than text, tool calls and media, in arrival order.
 		AtomicReference<List<MessagePart>> carriedPartsRef = new AtomicReference<>(new ArrayList<>());
 		// Indexed parts: one group per response, in first-seen order.
@@ -95,7 +95,7 @@ public class MessageAggregator {
 			thoughtsRef.set(new StringBuilder());
 			outputWithoutThoughtsRef.set(new StringBuilder());
 			messageMetadataMapRef.set(new HashMap<>());
-			toolCallsRef.set(new ArrayList<>());
+			toolCallPartsRef.set(new ArrayList<>());
 			carriedPartsRef.set(new ArrayList<>());
 			indexedGroupsRef.set(new ArrayList<>());
 			metadataIdRef.set("");
@@ -141,7 +141,7 @@ public class MessageAggregator {
 						}
 					}
 					else if (part instanceof ToolCallPart toolCallPart) {
-						toolCallsRef.get().add(toolCallPart.toolCall());
+						toolCallPartsRef.get().add(toolCallPart);
 					}
 					else if (!(part instanceof MediaPart)) {
 						carriedPartsRef.get().add(part);
@@ -178,7 +178,7 @@ public class MessageAggregator {
 				if (toolCallsFromMetadata instanceof List) {
 					@SuppressWarnings("unchecked")
 					List<ToolCall> toolCallsList = (List<ToolCall>) toolCallsFromMetadata;
-					toolCallsRef.get().addAll(toolCallsList);
+					toolCallsList.forEach(call -> toolCallPartsRef.get().add(ToolCallPart.of(call)));
 				}
 
 			}
@@ -212,9 +212,7 @@ public class MessageAggregator {
 				// Legacy streams always end with a text part, possibly empty, as before.
 				parts.add(TextPart.of(legacyText));
 			}
-			for (ToolCall toolCall : toolCallsRef.get()) {
-				parts.add(ToolCallPart.of(toolCall));
-			}
+			parts.addAll(toolCallPartsRef.get());
 
 			var messageMetadata = messageMetadataMapRef.get();
 			if (!thoughtsRef.get().isEmpty()) {
@@ -237,7 +235,7 @@ public class MessageAggregator {
 			thoughtsRef.set(new StringBuilder());
 			outputWithoutThoughtsRef.set(new StringBuilder());
 			messageMetadataMapRef.set(new HashMap<>());
-			toolCallsRef.set(new ArrayList<>());
+			toolCallPartsRef.set(new ArrayList<>());
 			carriedPartsRef.set(new ArrayList<>());
 			indexedGroupsRef.set(new ArrayList<>());
 			metadataIdRef.set("");

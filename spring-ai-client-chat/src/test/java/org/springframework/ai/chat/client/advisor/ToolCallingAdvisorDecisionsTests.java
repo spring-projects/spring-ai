@@ -298,7 +298,9 @@ class ToolCallingAdvisorDecisionsTests {
 	void streamedPauseWithMemoryOutsideTheLoopStoresValidConversation() {
 		// The memory advisor aggregates the stream before it stores the reply: the reply
 		// it stores holds the paused tool calls, the resumption's tool results follow
-		AssistantMessage paused = call("c1", "book_flight");
+		ToolCallPart call = new ToolCallPart(new AssistantMessage.ToolCall("c1", "function", "book_flight", "{}"),
+				new OpaquePayload("google", "thought_signature", "c2ln"), Map.of("key", "value"));
+		AssistantMessage paused = AssistantMessage.builder().part(StreamingParts.complete(call, 0)).build();
 		this.model.thenCall(paused).thenAnswer("Booked.");
 		ChatMemory memory = MessageWindowChatMemory.builder().build();
 		ChatClient client = ChatClient.builder(this.model)
@@ -318,6 +320,9 @@ class ToolCallingAdvisorDecisionsTests {
 		ChatResponse last = chunks.get(chunks.size() - 1);
 		assertThat(ToolCallDecisions.awaitingDecision(last)).containsExactly("c1");
 		assertThat(describe(memory.get("conv"))).containsExactly("Book VX205", "call:c1");
+
+		AssistantMessage stored = (AssistantMessage) memory.get("conv").get(1);
+		assertThat(stored.getParts()).contains(call);
 
 		ToolExecutionResult result = this.toolCallingManager.executeToolCalls(prompt(question), last,
 				ToolCallDecisions.of(ToolCallDecision.allow("c1")));
