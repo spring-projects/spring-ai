@@ -295,6 +295,26 @@ public class AssistantMessage extends AbstractMessage implements MediaContent {
 		}
 
 		/**
+		 * Replaces every explicit part on this builder. Legacy setters already called on
+		 * this builder, such as {@link #content(String)}, no longer apply, so the given
+		 * parts are the ones {@link #build()} uses.
+		 * @param parts the replacement parts
+		 * @return this builder
+		 * @since 2.1.2
+		 */
+		public B replaceParts(List<MessagePart> parts) {
+			Assert.notNull(parts, "Content parts must not be null");
+			this.explicitParts.clear();
+			this.content = null;
+			this.contentSet = false;
+			this.toolCalls = List.of();
+			this.toolCallsSet = false;
+			this.media = List.of();
+			this.mediaSet = false;
+			return parts(parts);
+		}
+
+		/**
 		 * Appends a reasoning part. Equivalent to {@link #part(MessagePart)}, since
 		 * {@link ReasoningPart} is a {@link MessagePart}.
 		 * @param reasoning the reasoning part
