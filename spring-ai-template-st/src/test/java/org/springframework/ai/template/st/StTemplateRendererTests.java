@@ -9,8 +9,11 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import org.springframework.ai.template.ValidationMode;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -113,7 +116,8 @@ class StTemplateRendererTests {
 	}
 
 	@Test
-	void shouldContinueRenderingWithMissingVariablesInWarnMode() {
+	@ExtendWith(OutputCaptureExtension.class)
+	void shouldContinueRenderingWithMissingVariablesInWarnMode(CapturedOutput output) {
 		StTemplateRenderer renderer = StTemplateRenderer.builder().validationMode(ValidationMode.WARN).build();
 		Map<String, Object> variables = new HashMap<>();
 		variables.put("greeting", "Hello");
@@ -121,6 +125,8 @@ class StTemplateRendererTests {
 		String result = renderer.apply("{greeting} {name}!", variables);
 
 		assertThat(result).isEqualTo("Hello !");
+		assertThat(output).contains("Missing variable names are: [name]")
+			.doesNotContain("attribute name isn't defined");
 	}
 
 	@Test
