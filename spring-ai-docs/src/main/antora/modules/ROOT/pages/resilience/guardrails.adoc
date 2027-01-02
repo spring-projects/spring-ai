@@ -75,6 +75,59 @@ Treat it as a starting point for a more advanced security barrier, not as a comp
 
 To build a stricter guardrail, write your own advisor as described in xref:advisors/custom.adoc[Writing an Advisor].
 
+[[data-minimization]]
+== Data Minimization
+
+`DataMinimizationPolicy` detects sensitive spans in text and rewrites them without calling a model.
+The built-in `RegexSensitiveDataDetector` covers common emails, US phone numbers, US SSNs, card-like digit groups, IPv4 addresses, AWS access key ids, JWTs, bearer tokens, and generic API key assignments.
+`ReplacementStyle.MASK` replaces each match with a category placeholder such as `[REDACTED:email]`.
+`ReplacementStyle.REMOVE` deletes the match.
+This is regex redaction, not a compliance control and not a named-entity recognizer.
+
+The same policy can be used in retrieval and in `ChatClient`:
+
+[source,java]
+----
+DataMinimizationPolicy policy = DataMinimizationPolicy.builder()
+    .detector(RegexSensitiveDataDetector.defaults())
+    .replacement(ReplacementStyle.MASK)
+    .build();
+
+ChatClient chatClient = ChatClient.builder(chatModel)
+    .defaultAdvisors(DataMinimizationAdvisor.builder(policy).build())
+    .build();
+----
+
+`DataMinimizationAdvisor` rewrites user, system, assistant, tool-response, and unsigned reasoning text in the assembled prompt.
+It also rewrites replayed reasoning metadata, including `reasoningContent`, `thinking`, and `thinking_content`, when those keys hold strings, and the JSON held in `openai.tool_calls.additional_properties`.
+Tool-call arguments that are JSON are rewritten key by key and value by value, so the JSON stays valid.
+A simple value is redacted when its key and value together match, such as `api_key`.
+An object or array is redacted as a whole when its key marks it, such as `api_key` or `clientSecret`.
+A tool result that is one JSON string is decoded, rewritten, and encoded again.
+JSON with duplicate keys is blocked, because a parser keeps only the last value.
+Signed reasoning, signed text, signed tool calls, signed tool results, unknown parts, and part payloads cannot be rewritten.
+A match there blocks the call.
+Media content and part attributes are not inspected.
+Its default order is close to the model, so it also sees documents added by retrieval advisors.
+With `failClosed(true)`, a match blocks the model call and the advisor returns a `GuardrailRefusal`.
+Retrieval runs before that advisor.
+Register `SanitizingQueryTransformer` first when a query transformer calls a model.
+Document post-processors still receive the original query, so one that calls a model, such as `DecisionDocumentReranker`, sends that query unredacted.
+
+For retrieved chunks, add `SanitizingDocumentPostProcessor` to `RetrievalAugmentationAdvisor`:
+
+[source,java]
+----
+Advisor ragAdvisor = RetrievalAugmentationAdvisor.builder()
+    .queryTransformers(new SanitizingQueryTransformer(policy))
+    .documentRetriever(retriever)
+    .documentPostProcessors(new SanitizingDocumentPostProcessor(policy))
+    .build();
+----
+
+Redacting at ingest belongs in Spring AI Ingestion, so the splitter and any later model call see the rewritten document.
+Until that step is available, redact documents before they are embedded.
+
 == Decision Models
 
 A xref:models/decision.adoc[decision model] answers a fixed question about a text, such as whether a message tries to override the instructions of the assistant, with a probability.

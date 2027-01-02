@@ -16,6 +16,18 @@ such as poorly formed queries, ambiguous terms, complex vocabulary, or unsupport
 IMPORTANT: When using a `QueryTransformer`, it's recommended to configure the `ChatClient.Builder` with a low temperature (e.g., 0.0) to ensure more deterministic and accurate results, improving retrieval quality.
 The default temperature for most chat models is typically too high for optimal query transformation, leading to reduced retrieval effectiveness.
 
+==== SanitizingQueryTransformer
+
+The `SanitizingQueryTransformer` rewrites sensitive spans in the query and the conversation history with a `DataMinimizationPolicy`.
+History is rewritten part by part, including tool-call arguments, tool results, and unsigned reasoning.
+Register it before any transformer that calls a model.
+See xref:resilience/guardrails.adoc#data-minimization[Data Minimization].
+
+[source,java]
+----
+QueryTransformer sanitizer = new SanitizingQueryTransformer(policy);
+----
+
 ==== CompressionQueryTransformer
 
 A `CompressionQueryTransformer` uses a large language model to compress a conversation history and a follow-up query
@@ -207,6 +219,17 @@ A component for post-processing retrieved documents based on a query, addressing
 For example, it could rank documents based on their relevance to the query, remove irrelevant or redundant documents, or compress the content of each document to reduce noise and redundancy.
 
 For example, the xref:integrations/models/jinfer/embeddings.adoc#reranking[Quixotic AI Jinfer] integration provides `JinferDocumentPostProcessor`, which reranks the retrieved documents with a local reranker model.
+
+==== SanitizingDocumentPostProcessor
+
+The `SanitizingDocumentPostProcessor` rewrites retrieved text with a `DataMinimizationPolicy` before the documents are added to the prompt.
+Media documents are left unchanged.
+See xref:resilience/guardrails.adoc#data-minimization[Data Minimization].
+
+[source,java]
+----
+DocumentPostProcessor sanitizer = new SanitizingDocumentPostProcessor(policy);
+----
 
 ==== DecisionDocumentReranker
 

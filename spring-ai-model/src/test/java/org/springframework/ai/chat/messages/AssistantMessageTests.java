@@ -10,6 +10,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.content.Media;
 
@@ -60,6 +61,40 @@ class AssistantMessageTests {
 		assertThat(copy.getText()).isEqualTo("hello");
 		assertThat(copy.getMetadata()).containsEntry("k", "v");
 		assertThat(copy.getToolCalls()).containsExactly(toolCall);
+	}
+
+	@Test
+	void replacePartsRewritesAMutatedMessage() {
+		AssistantMessage original = AssistantMessage.builder().content("hello").properties(Map.of("k", "v")).build();
+
+		AssistantMessage rewritten = original.mutate().replaceParts(List.of(TextPart.of("rewritten"))).build();
+
+		assertThat(rewritten.getText()).isEqualTo("rewritten");
+		assertThat(rewritten.getMetadata()).containsEntry("k", "v");
+	}
+
+	@Test
+	void replacePartsIgnoresContentAlreadySetOnTheBuilder() {
+		AssistantMessage original = AssistantMessage.builder().content("hello").build();
+
+		AssistantMessage rewritten = original.mutate()
+			.content("hello")
+			.replaceParts(List.of(TextPart.of("rewritten")))
+			.build();
+
+		assertThat(rewritten.getText()).isEqualTo("rewritten");
+	}
+
+	@Test
+	void replacePartsWithNoPartsDropsContentAlreadySetOnTheBuilder() {
+		AssistantMessage rewritten = AssistantMessage.builder()
+			.content("hello")
+			.toolCalls(List.of(new AssistantMessage.ToolCall("1", "function", "lookup", "{}")))
+			.replaceParts(List.of())
+			.build();
+
+		assertThat(rewritten.getParts()).isEmpty();
+		assertThat(rewritten.getToolCalls()).isEmpty();
 	}
 
 	@Test

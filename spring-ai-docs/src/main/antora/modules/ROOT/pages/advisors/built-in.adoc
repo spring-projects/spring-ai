@@ -20,6 +20,12 @@ See xref:chatclient/advisors.adoc[Advisors and Memory in ChatClient].
 | Blocks the call to the model when the user input contains one of a list of sensitive words.
 See xref:resilience/guardrails.adoc[Guardrails].
 
+| `DataMinimizationAdvisor`
+| `spring-ai-client-chat`
+| `LOWEST_PRECEDENCE - 1000`
+| Rewrites sensitive spans in the assembled prompt, including JSON tool-call arguments, or blocks the call when the policy is fail-closed, or when signed reasoning, an unknown part, or a tool-call payload contains a match.
+See xref:resilience/guardrails.adoc#data-minimization[Data Minimization].
+
 | `StructuredOutputValidationAdvisor`
 | `spring-ai-client-chat`
 | `LOWEST_PRECEDENCE - 2000`

@@ -94,6 +94,10 @@ The same holds for any other recursive advisor, and the rounds multiply: an advi
 | `LOWEST_PRECEDENCE - 2000`
 | Close to the model, so that a retry repeats only the model call
 
+| `DataMinimizationAdvisor`
+| `LOWEST_PRECEDENCE - 1000`
+| Closest to the model, after retrieval, so the assembled prompt is redacted last
+
 | `ChatModelCallAdvisor`, `ChatModelStreamAdvisor`
 | `LOWEST_PRECEDENCE`
 | Last: call the model
