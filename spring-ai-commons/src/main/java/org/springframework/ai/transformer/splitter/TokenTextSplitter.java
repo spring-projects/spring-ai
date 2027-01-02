@@ -280,7 +280,7 @@ public class TokenTextSplitter extends TextSplitter {
 
 	private List<Integer> getEncodedTokens(String text) {
 		Assert.notNull(text, "Text must not be null");
-		return this.encoding.encode(text).boxed();
+		return this.encoding.encodeOrdinary(text).boxed();
 	}
 
 	private String decodeTokens(List<Integer> tokens) {
