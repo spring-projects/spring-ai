@@ -163,6 +163,39 @@ public class PgVectorStoreTests {
 	}
 
 	@Test
+	void emptyQueryWithFilterSkipsEmbeddingAndLimitsResultsById() {
+		var jdbcTemplate = mock(JdbcTemplate.class);
+		var embeddingModel = mock(EmbeddingModel.class);
+		var store = PgVectorStore.builder(jdbcTemplate, embeddingModel)
+			.schemaName("library")
+			.vectorTableName("books")
+			.contentFieldName("body")
+			.metadataFieldName("meta")
+			.build();
+
+		store.similaritySearch(SearchRequest.builder().filterExpression("author == 'jane'").topK(2).build());
+
+		verify(embeddingModel, never()).embed(anyString());
+		var sql = ArgumentCaptor.forClass(String.class);
+		verify(jdbcTemplate).query(sql.capture(), ArgumentMatchers.<RowMapper<Document>>any(), eq(2));
+		assertThat(sql.getValue()).contains("body", "meta", "FROM library.books WHERE meta::jsonb @@", "jane")
+			.endsWith("ORDER BY id LIMIT ?")
+			.doesNotContain("embedding");
+	}
+
+	@Test
+	void emptyQueryWithoutFilterStillUsesEmbeddingSearch() {
+		var jdbcTemplate = mock(JdbcTemplate.class);
+		var embeddingModel = mock(EmbeddingModel.class);
+		when(embeddingModel.embed("")).thenReturn(new float[] { 0.1f, 0.2f, 0.3f });
+		var store = PgVectorStore.builder(jdbcTemplate, embeddingModel).build();
+
+		store.similaritySearch(SearchRequest.builder().build());
+
+		verify(embeddingModel).embed("");
+	}
+
+	@Test
 	void upsertReadsVectorSizeFromCustomEmbeddingColumn() {
 		var jdbcTemplate = mock(JdbcTemplate.class);
 		var embeddingModel = mock(EmbeddingModel.class);
