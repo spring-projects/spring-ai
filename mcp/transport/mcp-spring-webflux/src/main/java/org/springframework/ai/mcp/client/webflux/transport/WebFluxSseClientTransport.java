@@ -7,6 +7,7 @@ package org.springframework.ai.mcp.client.webflux.transport;
 
 import java.io.IOException;
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -39,6 +40,8 @@ import reactor.util.retry.Retry.RetrySignal;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.util.backoff.BackOffExecution;
+import org.springframework.util.backoff.ExponentialBackOff;
 import org.springframework.web.reactive.function.client.WebClient;
 
 /**
@@ -110,7 +113,19 @@ public class WebFluxSseClientTransport implements McpClientTransport {
 	 * WebClient instance for handling both SSE connections and HTTP POST requests. Used
 	 * for establishing the SSE connection and sending outbound messages.
 	 */
+	private static final long RETRY_INITIAL_INTERVAL_MILLIS = 100;
+
+	private static final double RETRY_MULTIPLIER = 2.0;
+
+	private static final long RETRY_MAX_INTERVAL_MILLIS = 10_000;
+
 	private final WebClient webClient;
+
+	/**
+	 * Back off for reconnecting the inbound SSE stream, so that a server or proxy that
+	 * keeps cutting the stream is not reopened as fast as it answers.
+	 */
+	private final ExponentialBackOff retryBackOff = retryBackOff();
 
 	/**
 	 * JSON mapper for serializing outbound messages and deserializing inbound messages.
@@ -326,6 +341,7 @@ public class WebFluxSseClientTransport implements McpClientTransport {
 	 */
 	// visible for tests
 	protected Flux<ServerSentEvent<String>> eventStream() { // @formatter:off
+		BackOffExecution backOff = this.retryBackOff.start();
 		return this.webClient
 			.get()
 			.uri(this.sseEndpoint)
@@ -335,8 +351,26 @@ public class WebFluxSseClientTransport implements McpClientTransport {
 				this.sseUri.set(exchange.request().getURI());
 				return exchange.bodyToFlux(SSE_TYPE);
 			})
-			.retryWhen(Retry.from(retrySignal -> retrySignal.handle(this.inboundRetryHandler)));
+			.retryWhen(Retry.from(retrySignal -> retrySignal.handle(this.inboundRetryHandler)
+					.delayUntil(signal -> Mono.delay(Duration.ofMillis(nextRetryDelayMillis(backOff))))));
 	} // @formatter:on
+
+	/**
+	 * Back off used to reconnect the inbound SSE stream, capped at
+	 * {@link #RETRY_MAX_INTERVAL_MILLIS} so that a server which keeps failing is not
+	 * retried faster than that interval.
+	 * @return the back off for the inbound SSE stream
+	 */
+	static ExponentialBackOff retryBackOff() {
+		ExponentialBackOff backOff = new ExponentialBackOff(RETRY_INITIAL_INTERVAL_MILLIS, RETRY_MULTIPLIER);
+		backOff.setMaxInterval(RETRY_MAX_INTERVAL_MILLIS);
+		return backOff;
+	}
+
+	private static long nextRetryDelayMillis(BackOffExecution backOff) {
+		long delay = backOff.nextBackOff();
+		return delay == BackOffExecution.STOP ? RETRY_MAX_INTERVAL_MILLIS : delay;
+	}
 
 	/**
 	 * Retry handler for the inbound SSE stream. Implements the retry logic for handling
